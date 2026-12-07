@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "session-logbook": {
+      "command": "__SESSION_LOGBOOK_MCP_PATH__"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "session-logbook": {
+      "command": "/bin/sh",
+      "args": [
+        "-c",
+        "__SESSION_LOGBOOK_GROK_MCP_LAUNCH__"
+      ],
+      "env": {
+        "SESSIONLOGBOOK_HARNESS": "grok"
+      }
+    }
+  }
+}

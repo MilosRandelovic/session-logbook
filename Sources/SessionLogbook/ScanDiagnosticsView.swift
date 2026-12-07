@@ -1,0 +1,85 @@
+import Foundation
+import LogbookCore
+import SwiftUI
+
+struct ScanDiagnosticGroup: Identifiable {
+  let scope: ScanDiagnostic.Scope
+  let title: String
+  let path: String?
+  let issues: [ScanDiagnostic]
+  var id: ScanDiagnostic.Scope { scope }
+
+  static func groups(issues: [ScanDiagnostic], workspaces: [WorkspaceRoot]) -> [ScanDiagnosticGroup] {
+    var order: [ScanDiagnostic.Scope] = []
+    var grouped: [ScanDiagnostic.Scope: [ScanDiagnostic]] = [:]
+    for issue in issues {
+      if grouped[issue.scope] == nil { order.append(issue.scope) }
+      if grouped[issue.scope]?.contains(issue) != true { grouped[issue.scope, default: []].append(issue) }
+    }
+    return order.map { scope in
+      let title: String
+      let path: String?
+      switch scope {
+      case .general:
+        title = "Scan"
+        path = nil
+      case .workspace(let value):
+        title = "Workspace · \(workspaceName(containing: value, workspaces: workspaces) ?? URL(fileURLWithPath: value).lastPathComponent)"
+        path = value
+      case .repository(let value):
+        let repository = URL(fileURLWithPath: value).lastPathComponent
+        title = workspaceName(containing: value, workspaces: workspaces).map { "\($0) · \(repository)" } ?? "Repository · \(repository)"
+        path = value
+      case .harnessStore(let value):
+        title = "Harness activity"
+        path = value
+      }
+      return ScanDiagnosticGroup(scope: scope, title: title, path: path, issues: grouped[scope] ?? [])
+    }
+  }
+
+  // Display association is lexical only and never authorizes inspection of a diagnostic path.
+  private static func workspaceName(containing path: String, workspaces: [WorkspaceRoot]) -> String? {
+    workspaces.first { root in ([root.path] + root.aliases).contains { path == $0 || path.utf8.starts(with: ($0 + "/").utf8) } }?.name
+  }
+}
+
+struct ScanDiagnosticsView: View {
+  let issues: [ScanDiagnostic]
+  let workspaces: [WorkspaceRoot]
+  let retry: () -> Void
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 16) {
+      Text("Scan details").font(.headline)
+      Text(
+        issues.contains { $0.kind == .inventory }
+          ? "Some repositories, branches or worktrees could not be inspected. Saved claims remain available; missing discoveries are not proof that no work exists."
+          : "Branch inventory is available, but some activity evidence could not be verified. Stale and Drifted may miss recent work."
+      ).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      ScrollView {
+        VStack(alignment: .leading, spacing: 16) {
+          ForEach(ScanDiagnosticGroup.groups(issues: issues, workspaces: workspaces)) { group in
+            VStack(alignment: .leading, spacing: 6) {
+              Text(group.title).font(.subheadline.weight(.semibold))
+              if let path = group.path { Text((path as NSString).abbreviatingWithTildeInPath).font(.caption).foregroundStyle(.secondary) }
+              ForEach(Array(group.issues.enumerated()), id: \.offset) { _, issue in
+                VStack(alignment: .leading, spacing: 2) {
+                  Text(issue.kind == .inventory ? "Inventory" : "Activity").font(.caption).foregroundStyle(.secondary)
+                  Text(issue.message).font(.callout).fixedSize(horizontal: false, vertical: true)
+                }
+              }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+          }
+        }.padding(.trailing, 8).textSelection(.enabled)
+      }.frame(maxHeight: 300)
+      Text(
+        "Reload retries the selected locations. Unavailable folders need restoring or reselection; historical sessions may remain unverifiable."
+      ).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      HStack {
+        Spacer()
+        Button("Reload", action: retry).accessibilityIdentifier("scan-diagnostics-reload")
+      }
+    }.padding(20).frame(width: 440)
+  }
+}

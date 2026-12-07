@@ -1,0 +1,78 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  release:
+    runs-on: macos-latest
+    env:
+      HAS_SIGNING_CERT: ${{ secrets.MACOS_CERT_P12 != '' }}
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout session-logbook
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Checkout Homebrew tap
+        uses: actions/checkout@v7
+        with:
+          repository: MilosRandelovic/homebrew-session-logbook
+          path: homebrew-session-logbook
+          token: ${{ secrets.HOMEBREW_SESSIONLOGBOOK_PAT }}
+
+      - name: Extract and validate version
+        id: version
+        run: |
+          VERSION=$(sed -n 's/^SHORT_VERSION="\(.*\)"$/\1/p' scripts/common.sh)
+          TAG="v$VERSION"
+          if git show-ref --verify --quiet "refs/tags/$TAG"; then
+            echo "::error::Tag $TAG already exists. Bump SHORT_VERSION before merging to main."
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Require notarized public releases
+        if: env.HAS_SIGNING_CERT != 'true'
+        run: |
+          echo "::error::MACOS_CERT_P12 is required. Public cask releases must be signed and notarized."
+          exit 1
+
+      - name: Import Developer ID certificate
+        if: env.HAS_SIGNING_CERT == 'true'
+        uses: apple-actions/import-codesign-certs@v7
+        with:
+          p12-file-base64: ${{ secrets.MACOS_CERT_P12 }}
+          p12-password: ${{ secrets.MACOS_CERT_PASSWORD }}
+
+      - name: Build release and update cask
+        run: make release
+        env:
+          NOTARY_APPLE_ID: ${{ secrets.APPLE_ID }}
+          NOTARY_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          NOTARY_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          TAP_CASK: homebrew-session-logbook/Casks/session-logbook.rb
+          ALLOW_UNSIGNED: 0
+
+      - name: Create GitHub release
+        run: gh release create "$RELEASE_TAG" SessionLogbook.zip --target "$GITHUB_SHA" --generate-notes --title "$RELEASE_TAG"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+
+      - name: Open cask update pull request
+        uses: peter-evans/create-pull-request@v8
+        with:
+          token: ${{ secrets.HOMEBREW_SESSIONLOGBOOK_PAT }}
+          path: homebrew-session-logbook
+          commit-message: "Update Homebrew cask for release ${{ steps.version.outputs.tag }}"
+          title: "Update Homebrew cask for release ${{ steps.version.outputs.tag }}"
+          body: "Automated cask version and checksum update for ${{ steps.version.outputs.tag }}."
+          branch: release/update_cask_${{ steps.version.outputs.tag }}
+          delete-branch: true

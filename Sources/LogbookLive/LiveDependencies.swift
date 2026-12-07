@@ -1,0 +1,125 @@
+import CSQLite
+import Foundation
+import LogbookCore
+import SessionLogbook
+import SessionLogbookMCP
+
+package enum LiveDependencies {
+  static var runtime: LogbookRuntime {
+    LogbookRuntime(
+      now: { Date() }, monotonicNow: { ContinuousClock().now }, wait: { sqlite3_sleep($0) }, sleep: { try await Task.sleep(for: $0) },
+      environment: ProcessInfo.processInfo.environment)
+  }
+
+  static func databaseURL(environment: [String: String], home: URL) -> URL {
+    if let override = environment["SESSIONLOGBOOK_DATABASE_PATH"], !override.isEmpty {
+      return URL(fileURLWithPath: NSString(string: override).expandingTildeInPath)
+    }
+    return home.appendingPathComponent("Library/Application Support/SessionLogbook/logbook.sqlite3")
+  }
+
+  static func harnessDiscovery(runtime: LogbookRuntime) -> HarnessActivityDiscovery {
+    let home = FileManager.default.homeDirectoryForCurrentUser
+    return HarnessActivityDiscovery(
+      runtime: runtime, codexSessionsURL: home.appendingPathComponent(".codex/sessions", isDirectory: true),
+      claudeProjectsURL: home.appendingPathComponent(".claude/projects", isDirectory: true),
+      grokSessionsURL: home.appendingPathComponent(".grok/sessions", isDirectory: true))
+  }
+
+  @MainActor package static func makeModel() -> LogbookModel {
+    let runtime = runtime
+    let store = LogbookStore(
+      runtime: runtime, databaseURL: databaseURL(environment: runtime.environment, home: FileManager.default.homeDirectoryForCurrentUser),
+      codexTitleDirectory: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex"))
+    return LogbookModel(
+      runtime: runtime, store: store, discovery: GitDiscovery(runtime: runtime),
+      harnessActivityDiscovery: harnessDiscovery(runtime: runtime), reviewService: claimReviewService)
+  }
+
+  @MainActor package static func makeMessages() -> MessagesModel {
+    let runtime = runtime
+    return MessagesModel(
+      runtime: runtime,
+      store: LogbookStore(
+        runtime: runtime, databaseURL: databaseURL(environment: runtime.environment, home: FileManager.default.homeDirectoryForCurrentUser),
+        codexTitleDirectory: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex")),
+      startCodexDaemon: {
+        guard let executable = CodexQueuePolicy.executable(isExecutable: FileManager.default.isExecutableFile(atPath:)) else {
+          throw LogbookError.invalid("Install the Homebrew Codex CLI to enable automatic wake-up.")
+        }
+        let result = try SubprocessCapture(runtime: runtime).run(
+          executable: executable, arguments: ["app-server", "daemon", "start"], timeout: 10, maximumOutputBytes: 16 * 1024)
+        guard result.status == 0 else {
+          throw LogbookError.invalid("Could not start the local Codex daemon. Run codex app-server daemon start to diagnose it.")
+        }
+      }, queueCodex: { try queueCodex(sessionID: $0, notice: $1, runtime: runtime) })
+  }
+
+  @MainActor package static func makeIntegrations() -> HarnessIntegrationModel {
+    let bundle = Bundle.main
+    let resources =
+      bundle.resourceURL?.appendingPathComponent("Integrations", isDirectory: true)
+      ?? URL(fileURLWithPath: "/missing-session-logbook-resources")
+    let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(
+      "SessionLogbook/Integrations", isDirectory: true)
+    let directory = bundle.executableURL?.deletingLastPathComponent() ?? URL(fileURLWithPath: "/missing-session-logbook-executable")
+    var environment = runtime.environment
+    environment["HOME"] = environment["HOME"] ?? FileManager.default.homeDirectoryForCurrentUser.path
+    return HarnessIntegrationModel(
+      service: HarnessIntegrationService(
+        resourcesURL: resources, stagingURL: support, mcpExecutableURL: directory.appendingPathComponent("session-logbook-mcp"),
+        bundledVersion: bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0", environment: environment,
+        runner: ProcessCommandRunner(runtime: runtime), fileManager: .default))
+  }
+
+  package static var appMetadata: AppMetadata { AppMetadata(infoDictionary: Bundle.main.infoDictionary) }
+  package static var preferences: UserDefaults { .standard }
+
+  package static func runMCP() {
+    let runtime = runtime
+    let store = LogbookStore(
+      runtime: runtime, databaseURL: databaseURL(environment: runtime.environment, home: FileManager.default.homeDirectoryForCurrentUser),
+      codexTitleDirectory: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex"))
+    if CommandLine.arguments.dropFirst().first == "--watch-grok-inbox" {
+      guard CommandLine.arguments.count == 3 else { return }
+      do {
+        try store.monitorGrokInbox(
+          sessionID: CommandLine.arguments[2],
+          waitForNextCheck: {
+            runtime.wait(1_000);
+            return true
+          }
+        ) { try FileHandle.standardOutput.write(contentsOf: Data(($0 + "\n").utf8)) }
+      } catch { FileHandle.standardError.write(Data("Session Logbook inbox monitor stopped. Reconnect your inbox to retry.\n".utf8)) }
+      return
+    }
+    if CommandLine.arguments.dropFirst().first == "--observe-grok" {
+      do {
+        let input = try GrokActivityHook.readInput { try MCPInput.read(descriptor: STDIN_FILENO, maximumCount: $0) }
+        _ = try GrokActivityHook.observe(input: input, environment: runtime.environment, store: store)
+      } catch { FileHandle.standardError.write(Data("Session Logbook activity hook: \(error.localizedDescription)\n".utf8)) }
+      return
+    }
+    let key = "CFBundleShortVersionString"
+    let executable = Bundle.main.executableURL?.resolvingSymlinksInPath()
+    let bundleURL = executable?.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let version =
+      bundleURL.flatMap(Bundle.init(url:))?.object(forInfoDictionaryKey: key) as? String ?? Bundle.main.object(forInfoDictionaryKey: key)
+      as? String ?? "0.0.0"
+    var server = MCPServer(
+      store: store, environment: runtime.environment, now: runtime.now, discovery: GitDiscovery(runtime: runtime),
+      harnessActivityDiscovery: harnessDiscovery(runtime: runtime), writeResponse: { FileHandle.standardOutput.write($0) },
+      serverVersion: version, channelEnabled: CommandLine.arguments.contains("--channel"), grokMonitorExecutable: executable,
+      queueCodexMessage: { try queueCodex(sessionID: $0, notice: $1, runtime: runtime) })
+    server.runEvents(readEvent: { try MCPInput.readEvent(descriptor: STDIN_FILENO, maximumCount: $0) })
+  }
+  private static func queueCodex(sessionID: String, notice: String, runtime: LogbookRuntime) throws -> Bool {
+    try CodexQueuePolicy.enqueue(
+      sessionID: sessionID, notice: notice, isExecutable: { FileManager.default.isExecutableFile(atPath: $0) },
+      run: { executable, arguments, timeout, maximumOutputBytes in
+        try SubprocessCapture(runtime: runtime).run(
+          executable: executable, arguments: arguments, timeout: timeout, maximumOutputBytes: maximumOutputBytes
+        ).status
+      })
+  }
+}

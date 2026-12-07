@@ -1,0 +1,41 @@
+{
+  "fill" : {
+    "automatic-gradient" : "extended-srgb:0.11373,0.16863,0.36078,1.00000"
+  },
+  "groups" : [
+    {
+      "layers" : [
+        {
+          "glass" : false,
+          "image-name" : "marker.svg",
+          "name" : "Workspace marker"
+        }
+      ],
+      "name" : "Workspace marker"
+    },
+    {
+      "layers" : [
+        {
+          "glass" : false,
+          "image-name" : "routes.svg",
+          "name" : "Sessions"
+        }
+      ],
+      "name" : "Sessions"
+    },
+    {
+      "layers" : [
+        {
+          "image-name" : "page.svg",
+          "name" : "Logbook"
+        }
+      ],
+      "name" : "Logbook"
+    }
+  ],
+  "supported-platforms" : {
+    "squares" : [
+      "macOS"
+    ]
+  }
+}

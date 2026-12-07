@@ -1,0 +1,151 @@
+import Darwin
+import Foundation
+import XCTest
+
+@testable import LogbookCore
+
+// The lock guards the mutable date shared between the test and injected clock closure.
+final class TestDateProvider: @unchecked Sendable {
+  private let lock = NSLock()
+  private var value: Date
+
+  init(_ value: Date) { self.value = value }
+
+  func callAsFunction() -> Date { lock.withLock { value } }
+
+  func set(_ value: Date) { lock.withLock { self.value = value } }
+}
+
+func makeTemporaryDirectory(prefix: String = "SessionLogbookTests") throws -> URL {
+  let directory = FileManager.default.temporaryDirectory.appendingPathComponent("\(prefix)-\(UUID().uuidString)", isDirectory: true)
+  try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+  return directory
+}
+
+func canonicalPath(_ url: URL) -> String {
+  let standardized = url.standardizedFileURL.path
+  guard let resolved = realpath(standardized, nil) else { return standardized }
+  defer { free(resolved) }
+  return String(cString: resolved)
+}
+
+func assertNativePOSIXRefusal(_ error: Error, code: Int32, operation: String, file: StaticString = #filePath, line: UInt = #line) {
+  let wrapped = error as NSError
+  let native = NSError(domain: NSPOSIXErrorDomain, code: Int(code))
+  XCTAssertEqual(wrapped.domain, NSPOSIXErrorDomain, file: file, line: line)
+  XCTAssertEqual(wrapped.code, Int(code), file: file, line: line)
+  XCTAssertEqual(wrapped.localizedDescription, "\(operation): \(native.localizedDescription)", file: file, line: line)
+  let cause = wrapped.userInfo[NSUnderlyingErrorKey] as? NSError
+  XCTAssertEqual(cause?.domain, NSPOSIXErrorDomain, file: file, line: line)
+  XCTAssertEqual(cause?.code, Int(code), file: file, line: line)
+  XCTAssertEqual(cause?.localizedDescription, native.localizedDescription, file: file, line: line)
+}
+
+func verifiedCheckout(path: String, branch: String, activityAt: Date) -> GitCheckout {
+  GitCheckout(path: path, branch: branch, headChangedAt: activityAt.addingTimeInterval(-1), verifiedAt: activityAt.addingTimeInterval(1))
+}
+
+func makeTemporaryStore(now: @escaping @Sendable () -> Date) throws -> (LogbookStore, URL) {
+  let directory = try makeTemporaryDirectory()
+  return (
+    LogbookStore(runtime: fixtureRuntime.replacingNow(now), databaseURL: directory.appendingPathComponent("logbook.sqlite3")), directory
+  )
+}
+
+@discardableResult func registerWork(
+  in store: LogbookStore, sessionID: String = "session-1", harness: String = "codex", theme: String = "Theme",
+  repositoryPath: String = "/work/Repo", branch: String = "feature/work", summary: String = "Implement work", worktreePath: String? = nil,
+  pullRequestURL: String? = nil, pullRequestState: PullRequestState? = nil, checkStatus: CheckStatus = .unknown
+) throws -> WorkItem {
+  try store.register(
+    WorkRegistration(
+      sessionID: sessionID, harness: harness, theme: theme, repositoryPath: repositoryPath, branch: branch, summary: summary,
+      worktreePath: worktreePath, pullRequestURL: pullRequestURL, pullRequestState: pullRequestState, checkStatus: checkStatus))
+}
+
+struct FixtureGitOptions {
+  var inherited = fixtureRuntime.environment
+  var commitDate: String? = nil
+  var timeout: TimeInterval = 10
+  var maximumOutputBytes = 64 * 1_024
+  var errorDomain = "SessionLogbookTests.Git"
+}
+
+func captureFixtureGit(_ arguments: [String], directory: OwnedDirectory, options: FixtureGitOptions = FixtureGitOptions()) throws
+  -> SubprocessOutput
+{
+  var environment = GitDiscoveryEnvironment.restricted(inherited: options.inherited)
+  if let date = options.commitDate {
+    environment["GIT_AUTHOR_DATE"] = date
+    environment["GIT_COMMITTER_DATE"] = date
+  }
+  return try SubprocessCapture(runtime: fixtureRuntime).run(
+    executable: URL(fileURLWithPath: "/usr/bin/git"), arguments: ["-C", "."] + arguments, timeout: options.timeout,
+    maximumOutputBytes: options.maximumOutputBytes, workingDirectoryDescriptor: directory.descriptor, environment: environment,
+    afterLaunch: nil)
+}
+
+@discardableResult func fixtureGit(_ arguments: [String], at directory: URL, options: FixtureGitOptions = FixtureGitOptions()) throws
+  -> Data
+{
+  let owned = try OwnedDirectory.open(path: directory.path)
+  let output = try captureFixtureGit(arguments, directory: owned, options: options)
+  guard output.status == 0 else {
+    throw NSError(
+      domain: options.errorDomain, code: Int(output.status),
+      userInfo: [NSLocalizedDescriptionKey: "\(arguments): \(String(decoding: output.standardError, as: UTF8.self))"])
+  }
+  return output.standardOutput
+}
+
+func runGit(_ arguments: [String], at directory: URL, inherited: [String: String] = fixtureRuntime.environment) throws {
+  try fixtureGit(arguments, at: directory, options: FixtureGitOptions(inherited: inherited))
+}
+
+func initializeRepository(at url: URL, branch: String = "main") throws {
+  try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+  try runGit(["init", "-b", branch], at: url)
+  try runGit(["config", "user.name", "Session Logbook Tests"], at: url)
+  try runGit(["config", "user.email", "tests@session-logbook.local"], at: url)
+  try Data("initial\n".utf8).write(to: url.appendingPathComponent("README.md"))
+  try runGit(["add", "README.md"], at: url)
+  try runGit(["commit", "-m", "Initial commit"], at: url)
+}
+
+@discardableResult func runSQLite(databaseURL: URL, sql: String) throws -> String {
+  let process = Process()
+  let output = Pipe()
+  let error = Pipe()
+  let input = Pipe()
+  process.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
+  process.arguments = [databaseURL.path]
+  process.standardInput = input
+  process.standardOutput = output
+  process.standardError = error
+  try process.run()
+  input.fileHandleForWriting.write(Data((sql + "\n").utf8))
+  try input.fileHandleForWriting.close()
+  process.waitUntilExit()
+  if process.terminationStatus != 0 {
+    let message = String(data: error.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "SQLite failed"
+    throw NSError(
+      domain: "SessionLogbookTests.SQLite", code: Int(process.terminationStatus), userInfo: [NSLocalizedDescriptionKey: message])
+  }
+  return String(data: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+}
+
+@MainActor func waitUntil(
+  timeout: Duration = .seconds(3), pollEvery: Duration = .milliseconds(20), file: StaticString = #filePath, line: UInt = #line,
+  recordFailure: @MainActor (_ message: String, _ file: StaticString, _ line: UInt) -> Void = { XCTFail($0, file: $1, line: $2) },
+  _ condition: @MainActor () -> Bool
+) async throws {
+  let clock = ContinuousClock()
+  let deadline = clock.now.advanced(by: timeout)
+  while !condition() {
+    if clock.now >= deadline {
+      recordFailure("Timed out waiting for condition", file, line)
+      return
+    }
+    try await Task.sleep(for: pollEvery)
+  }
+}

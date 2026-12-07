@@ -1,2 +1,217 @@
-# session-logbook
-A native macOS app for keeping agentic in-progress work organized
+# Session Logbook
+
+A native macOS app for keeping in-progress work organized across themes, repositories, branches, pull requests, and coding sessions.
+
+Session Logbook combines bounded local Git discovery with explicit claims from coding agents. It shows what work exists, which session is responsible for it, and which discoveries still need to be claimed.
+
+A **theme** is a workstream spanning repositories. A **claim** is a durable work item owned by a coding session; a **discovery** is a branch or worktree found locally, whether or not it has been claimed. **Unclaimed** means no open claim matches a discovery. **Drifted** flags work that continued after its owner's last deliberate heartbeat; **Stale** flags work with no recent matching activity. The timing rules are described under Workspaces and discovery below.
+
+## Features
+
+- First-class **Themes**, **Repositories**, and **Sessions** views
+- Cross-repository pull-request and check-status summaries for each theme
+- Collapsible Themes, Repositories, and Sessions with persistent, view-specific sorting
+- Choose **Pin Theme** from a theme’s menu to keep it above other matching themes. Use the pin button in the Themes toolbar to show only pinned themes. Pins persist across launches and follow your workspace, scope, search, and attention filters.
+- Separate pull-request, local-branch, and worktree information per repository
+- Explicit workspace folders that filter every view
+- Bounded discovery of local Git repositories, branches, linked worktrees, dirty state, upstreams, and detached worktrees
+- Reconciliation between discovered Git work and active MCP session claims
+- Current, archived, and all-work scopes
+- Reversible theme archives independent of session completion
+- Explicit PR numbers and states, with verified main-checkout or linked-worktree indicators
+- Guarded manual cleanup of local branches and linked worktrees
+- Unclaimed, stale, and drifted attention filters
+- Search across themes, repositories, paths, branches, pull requests, sessions, harnesses, statuses, and discoveries
+- Persistent workspace ordering and removal
+- SQLite WAL storage designed for concurrent app and MCP-process access
+- Codex, Claude Code and Grok Build integrations with a bundled MCP server and activity hooks
+- A bundled writable MCP server for registration, updates, heartbeats, activity observation, handoffs, completion, and listing
+- Native app versioning and an About window
+
+## Install
+
+Session Logbook requires macOS 14 or later.
+
+```sh
+brew tap MilosRandelovic/session-logbook
+brew trust MilosRandelovic/session-logbook
+brew install --cask session-logbook
+```
+
+Homebrew installs `SessionLogbook.app` and places the bundled `session-logbook-mcp` executable on your `PATH`.
+
+## Set up agent access
+
+On first launch, Session Logbook offers to install its Codex, Claude Code and Grok Build integrations. You can also install or update them later from **Session Logbook → Settings**. Codex and Claude Code use their supported plugin marketplaces and replace an older standalone `session-logbook` MCP registration if one exists. Grok uses its local-plugin installer; **Install & Trust** explicitly trusts the bundled plugin and enables its MCP connection and activity hook. Grok uses the plugin name `session-logbook-grok` so it can load alongside the Claude integration. The MCP server is still named `session-logbook`. Choose **Repair & Trust** once for an earlier Grok install. Repair reinstalls only the plugin staged by this app; a conflicting plugin or a shared plugin repository requires manual resolution in Grok.
+
+Codex and Claude Code installation checks the harness's plugin and marketplace lists before replacing staged integration files. If those lists are unreadable or ambiguous, it leaves the existing staged files in place. Claude Code reuses a marketplace whose declared directory source matches the staged integration; its cache location does not determine that identity. If the source changes, Session Logbook checks that removal will not uninstall another plugin from its marketplace, verifies the new source after replacement, then reinstalls its own plugin. A failed check after a marketplace change may require another repair attempt.
+
+The plugins contain both the MCP connection and a lightweight activity hook. Codex requires you to review and approve a newly installed hook before it runs; Session Logbook does not bypass that trust step.
+
+Harness commands launch MCP subprocesses with independent stdio connections sharing the same durable database. The server uses a harness-provided session ID when one is available; otherwise it creates a stable ID for that server instance. The desktop app does not need to be running for agents to record work.
+
+### MCP tools
+
+- `register_work` — claim a repository branch and describe its intended outcome
+- `update_work` — update status, theme, summary, pull-request information, or check status
+- `heartbeat` — renew a session's responsibility for an entry
+- `observe_activity` — record local harness activity without renewing the entry's deliberate heartbeat
+- `handoff_work` — transfer responsibility to another coding session
+- `complete_work` — close an entry as completed or abandoned
+- `list_work` — inspect current or historical entries
+
+Pull-request and check metadata is supplied by the session that owns the work. The app separately queries GitHub during [reviewed claim completion](#reviewing-claims-that-are-ready-to-close).
+
+Use `list_work` for activity reconciled with local Git and harness observations, and treat incomplete scans as provisional. See the canonical [MCP contract](docs/mcp-contract.md) for mutation acknowledgements, ownership, filtering and scan completeness.
+
+## Finding and messaging a session
+
+Themes show their owning sessions even when collapsed. Expand a theme and click the session badge on a work item to message its owner. The Sessions view has the same action beside each session. Search matches chat titles as well as harness names and session IDs.
+
+Codex supplies titles through its local title index. During workspace discovery, verified Claude Code sessions can supply a custom or generated chat title, and Grok sessions can supply their generated title. Sessions using any harness can set `sessionTitle` on `register_work` or `update_work`. Give the chat its visible title, or choose a short descriptive name when the harness does not expose one. The same title follows that session across repositories and themes. An untitled session displays its ID.
+
+## Workspaces and discovery
+
+Use the add button beside **Workspaces** to select one or more folders, such as `~/dev/personal`. Git repository discovery searches only those roots, stops after four directory levels, and skips common generated dependency and build folders. A selected symlink is resolved before it is accepted as a workspace.
+
+Select a workspace to filter Themes, Repositories, Sessions, search results, counts, and attention filters to that root. Select **All Workspaces** to clear the filter.
+
+Drag workspace rows to reorder them. To remove a workspace, right-click its row and choose **Remove Workspace**, or select it and use **Remove Selected Workspace** from the File menu. Ordering and removal persist across launches.
+
+Discovery queries Git for branch, worktree, commit, and status information and reads dirty-file modification times. Git may read repository contents while answering those queries. Discovery refreshes periodically and when **Rescan Workspaces** is used. A repository can report a linked worktree outside the selected roots; Session Logbook may display that metadata, but it never recursively scans the external location.
+
+Discovered branches remain marked **Unclaimed** until an open MCP entry matches their effective repository or worktree identity and branch. An explicit worktree claim requires an actual discovered checkout path; a repository-level claim does not. For claimed work, the app and MCP readers combine persisted activity reported by the Codex, Claude Code and Grok hooks with read-only inferred activity from a bounded Git scan and recent task metadata from the harnesses' local session stores. This lets tasks that were already open when an integration was installed contribute activity without being restarted. Historical transcript activity is credited only when a current stable selected workspace authorizes the checkout and checkout evidence shows it occurred on the current branch. The precise attribution and chronology rules are in [AGENTS.md](AGENTS.md).
+
+MCP claims outside selected workspaces remain path metadata. Hook writes require a selected workspace and a matching current checkout. A symlinked workspace folder explicitly selected in the app remains a recognized alias for its canonical workspace. When a previously selected fixed workspace is unavailable, its claims remain visible in workspace filters and counts, but no filesystem activity is inferred until its original folder is restored. A missing or unresolved child path also retains its claims in those filters and counts under a stable selected root, without discovery or inferred activity. A child path that resolves outside a stable selected root is excluded from that workspace's display. Legacy workspace paths requiring reselection remain inert. Older claim paths that are relative or contain NUL remain literal metadata and receive no discovery or activity credit.
+
+The Git scan considers commit timestamps and modification times for dirty files. Ordinary staged and unstaged deletions remain dirty without a file timestamp; the scan does not invent when a deletion occurred. The harness fallback separately enumerates recent metadata files in the fixed `~/.codex/sessions`, `~/.claude/projects` and `~/.grok/sessions` stores, which may be outside selected workspaces. It refuses redirected store roots before recursion and only credits recorded working directories inside selected workspaces. The precise traversal rules are in [AGENTS.md](AGENTS.md).
+
+The sidebar reports **Ready** after a completed scan without unexpected omissions, **Activity limited** when branch inventory is available but some activity evidence could not be verified, and **Scan incomplete** when repositories, branches or worktrees could not be inspected, or no scan has completed for the current workspaces. Click either warning for details grouped by location and a Reload button. Saved claims remain available; activity-based indicators and missing discoveries are provisional when the relevant evidence is unavailable. Reload retries the selected locations, but a moved folder or unverifiable historical session may need attention before the warning clears.
+
+An entry becomes **Drifted** when work has continued after its last deliberate logbook heartbeat and the session has had an hour to update it. It becomes **Stale** only when neither the entry, its harness, nor its matching Git work has shown activity for 48 hours. Neither state completes or abandons work automatically. All attention filters remain visible, including when their count is zero.
+
+## Archive and local cleanup
+
+Leftover local branches and worktree folders need a separate review from hiding a workstream. Archiving keeps session ownership and history intact while cleanup lets you inspect those resources before deciding what to remove.
+
+Use a theme's actions menu to **Archive Theme** or **Restore Theme**. An archive applies to that theme across workspaces: Current hides its claims, Archived includes them, and All retains them. Archiving never completes a session, renews its heartbeat, deletes local files, or changes PR state. Open archived claims still own their discoveries, so those discoveries do not reappear as Unclaimed. The archive confirmation offers Clean Up First when local resources may remain.
+
+Use **Clean Up…** from a theme's actions menu or a repository or entry's context menu. Theme cleanup covers its recorded claims across workspaces; repository cleanup inventories that repository's local branches and linked worktrees; entry cleanup targets its branch. The sheet lists recorded session owners, resource paths, and reasons unsafe targets are blocked. Nothing is selected automatically. Select resources and confirm to act; results are reported individually, so one refusal does not hide another operation's outcome.
+
+Cleanup inspects only currently authorised workspace roots. Main checkouts, locked worktrees and submodule worktrees remain blocked. Protected default or base branch refs cannot be deleted. Modified or untracked files block ordinary removal. The separate **Discard modified and untracked files** option permits reviewed force removal of an eligible linked worktree. Dirty linked checkouts of protected default or base branches are ineligible for force removal. Finish or abort any in-progress Git operation before force removal. The preview omits branches and checkout folders whose absence it can verify. A checkout folder that also served as the recorded repository can leave a blocked branch entry when the surviving repository cannot be verified. A stale Git worktree registration still blocks deletion of its branch. Resources in an unavailable workspace remain blocked until you restore access and reopen cleanup. Worktree removal keeps its branch unless that branch is separately selected. Branch deletion requires local ancestry proof or a verified merged GitHub PR whose head exactly matches the local branch tip and repository origin. The PR route also requires `refs/remotes/origin/HEAD` to identify origin’s default branch. Local `main` or `master` can independently prove ancestry when that reference is absent. Cleanup preserves session records and remote resources.
+
+Stop sessions using the selected checkouts before cleanup. Grants, owners and Git state are rechecked before each operation, and worktrees are handled before branches, but these checks are not an atomic filesystem or Git snapshot. Removal has no app-level Undo; preserve files and commits first. Force removal requires explicit consent and confirmation; there is no automatic cleanup based on age.
+
+Claim rows distinguish a **PR #** link and its reported state from a **Branch**. Checkout labels distinguish **Main checkout**, **Worktree**, **Not checked out**, **Missing worktree**, and **Checkout unknown**. A missing recorded checkout is not inferred from absent claim metadata, and an unavailable inventory is never treated as proof that no checkout exists. Checkout indicators reflect the last completed scan, not a live lock on another session's activity.
+
+Cleanup can verify merged PRs for current and completed claims using your configured GitHub account. A squash merge is eligible when the PR’s branch tip exactly matches the local branch. If a worktree contains ignored files, expand its ignored-file list and enable **Include ignored files**, then select the resources and confirm removal. To discard modified or untracked files, enable **Discard modified and untracked files**, review the affected paths, select the worktree and confirm **Force Remove Selected Resources**. This permanently removes those files and any further edits to them; it does not save a backup. Ignored files still require their separate opt-in. New or changed path/status inventories require reopening cleanup. The local branch remains unless separately selected. Already-removed resources disappear from the preview.
+
+## Reviewing claims that are ready to close
+
+A claim can remain open after its linked PR merges. Review these claims separately to complete their Logbook records while preserving history and local resources.
+
+Choose **Attention → Ready to close** to check the current workspace’s claims with linked GitHub PRs. For private repositories, map the repository owner to **Work MCP** or **Personal MCP** in **Settings → GitHub**. These profiles read the bearer header from the existing executable `~/.local/bin/github-work-mcp-headers` or `~/.local/bin/github-personal-mcp-headers`. Logbook remembers the owner mapping and reads the current credential when checking GitHub. Owners using another setup can still use a separate fine-grained token with read access to pull requests. **Check Again** or **Refresh Logbook** rechecks the results; checks also repeat periodically while this filter is visible.
+
+Choose **Clean Up Local Git…** beside a verified branch to inspect its local resources. In **Review Claims…**, you can also select several claims and open one cleanup preview. Select the worktrees and branches you want to remove, then confirm in the cleanup sheet. Claims stay open when you clean up Git. A row marked **No local branch** has no local branch to remove.
+
+Choose **Review Claims…** to see the theme, repository, branch, session, merged PR and local evidence for each visible claim. Select individual claims or **Select All**, then choose **Close Selected**. Logbook rechecks the selection, reports skipped claims and preserves completed claims in history. This action changes only the selected Logbook records.
+
+A claim qualifies when its linked PR merged from the same repository and branch, the branch has no open replacement PR, and its local ref is absent or matches the merged PR head. A dirty or unverifiable checkout, recorded harness activity after merge, or inaccessible GitHub repository keeps the claim out of the selection. Forks, compare links and claims without a numbered GitHub PR are outside this filter.
+
+## Local data
+
+The database is stored at:
+
+```text
+~/Library/Application Support/SessionLogbook/logbook.sqlite3
+```
+
+Set `SESSIONLOGBOOK_DATABASE_PATH` to use another database during development or automated tests.
+
+The app and MCP processes access the same local SQLite database in WAL mode. MCP processes and activity hooks can continue writing while the UI is closed. Codex and Claude hooks send session identity, harness, working directory, and event type. Grok sends a complete bounded native event to the local hook on stdin; the adapter ignores other fields and passes only session identity, working directory, and harness-derived activity to the store. The harness fallback reads bounded transcript bytes in chunks, up to 2 MiB per file; those bytes can include prompts and tool data. It extracts session identity, working directory, and branch from those bytes, and takes the activity date from the opened file's modification time. Grok discovery instead reads only bounded `summary.json` files in its session store, extracting `info.id`, `info.cwd` and `last_active_at`; it does not read Grok conversation logs or use title-edit times as activity. For title display on verified sessions, the scan also reads Grok’s optional `generated_title` or up to the last 64 KiB of the already opened Claude transcript for matching `custom-title` and `ai-title` records. It checks Claude's `isSidechain` marker to filter sidechain records. The marker is used transiently and is not retained or displayed. Other fields are ignored and are not retained or displayed. For Codex chat names, Session Logbook also reads up to the most recent 1 MiB of `~/.codex/session_index.jsonl` and matches titles to existing Codex session IDs. A title supplied by the session takes precedence. Session Logbook does not upload the database.
+
+## Build from source
+
+Building requires macOS 14+, Swift 6, and Xcode 16 or later.
+
+```sh
+make build       # compile the app and MCP server
+make test        # run the tests in parallel
+make coverage    # run the tests in parallel and enforce coverage thresholds
+make format      # format Swift sources
+make lint        # check formatting and lint rules
+make app         # assemble an ad-hoc signed SessionLogbook.app
+```
+
+Launch the assembled app with:
+
+```sh
+open SessionLogbook.app
+```
+
+The test suite covers the SQLite lifecycle and migrations, concurrent writers, model filtering and search, real Git repositories and worktrees, and MCP JSON-RPC subprocess behavior. Its isolated fixtures check legacy path preservation, bounded input staging and cleanup, and cancellation while subprocess readers finish. Coverage gates apply to the shared core, application model, and MCP server. SwiftUI views are validated by compiling and assembling the complete app bundle.
+
+## Architecture
+
+```text
+Sources/LogbookCore/          shared models, Git discovery, and SQLite storage
+Sources/SessionLogbook/       testable SwiftUI views, models and integration logic
+Sources/SessionLogbookMCP/    testable stdio MCP request engine
+Sources/LogbookLive/          production dependencies and composition
+Sources/*Launcher/           app and MCP executable entry points
+Sources/CSQLite/              system-library bridge to macOS SQLite
+Integrations/                 bundled Codex, Claude Code and Grok Build plugins
+Assets/AppIcon.icon/          layered Icon Composer source
+Assets/AppIcon.png            rendered fallback for older toolchains
+```
+
+`LogbookCore` is independent of SwiftUI and MCP wire types. The launcher targets assemble production services through `LogbookLive`; the test target depends only on the core and testable consumer modules. The app is primarily a reader with lightweight status editing; MCP servers own the session-registration workflow.
+
+## Versioning
+
+The current version is **1.0.0**. `SHORT_VERSION` in `scripts/common.sh` is the release version source. Bundle assembly writes it to `CFBundleShortVersionString`, and the About window and bundled MCP server read the version from the assembled app bundle. Release notes are maintained in [CHANGELOG.md](CHANGELOG.md).
+
+## Release
+
+Pull requests to `main` run formatting, coverage, and app assembly in CI. Merge only when those checks pass and the branch is up to date with `main`, admins included; use merge or squash rather than rebase merging. Every push to `main` starts the release-only workflow. It rejects a version whose tag already exists; an untagged version can retry after a failed release. A version without an existing tag proceeds to a signed and notarized release artifact and GitHub release, then opens an update for the [Homebrew cask](https://github.com/MilosRandelovic/homebrew-session-logbook/blob/main/Casks/session-logbook.rb). Publishing requires the configured signing credentials; local builds remain ad-hoc signed. The cask is maintained in the sibling [`homebrew-session-logbook`](https://github.com/MilosRandelovic/homebrew-session-logbook) repository.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
+
+## Cross-harness messages (preview)
+
+In **Settings → Session Messaging**, enable communication, then choose **Codex**, **Claude Code**, or **Grok** for automatic wake-up. An eligible session connects its inbox when it calls `register_work`. An existing session can register its work again. Other harnesses can use `open_inbox` for manual delivery. Waking a session can consume model quota. Turning off a harness switches its connected inboxes to manual delivery. Turning off communication disconnects all inboxes.
+
+Use **Send test to session…** to test a registered recipient. Refresh sessions and receipts to see its acknowledgement. **File → Session Messages… → New Message…** lets you choose a connected session and send it a message. Refresh Session Messages to see acknowledgements and replies. A pull-only session receives your message when it next reads its inbox. A session with automatic delivery enabled gets the usual wake notice. The message is attributed to you and the separate automated notice identifies Session Logbook as its author.
+
+Codex uses the local Homebrew CLI and its app-server daemon. Enabling Codex starts the daemon. If it has stopped, run `codex app-server daemon start`. An unattended recipient needs its normal Codex tool policy to permit `open_inbox`, `read_messages` and `acknowledge_message` in the resumed chat. Configure these specific tools for the trusted project or integration. A CLI override on the setup turn may be lost on resume. Receipt in the intended chat is the end-to-end check.
+
+For a **standalone MCP server named `session-logbook`**, these are the narrow Codex permissions used by the idle-chat test. Put them in your Codex config, or in `.codex/config.toml` in a trusted project to limit their scope. The registration permission is only needed for unattended work registration.
+
+```toml
+[mcp_servers.session-logbook.tools.register_work]
+approval_mode = "approve"
+[mcp_servers.session-logbook.tools.open_inbox]
+approval_mode = "approve"
+[mcp_servers.session-logbook.tools.read_messages]
+approval_mode = "approve"
+[mcp_servers.session-logbook.tools.acknowledge_message]
+approval_mode = "approve"
+```
+
+For a plugin-owned server, use Codex’s [plugin-scoped MCP tool policy](https://developers.openai.com/plugins/build/plugins) with the installed plugin ID and server name. Managed policy still applies.
+
+Grok uses its native persistent monitor in a running session. When the Grok preference is enabled, the registration result asks Grok to start the bundled inbox monitor. Approve that monitor if Grok prompts. An idle session can then wake and acknowledge messages while Session Logbook is closed. If the monitor stops, register again or reopen the inbox to start it. For unattended receipts, allow the following tools in your Grok permission configuration. Merge the entries into the existing allow list.
+
+```toml
+[permission]
+allow = [
+  "MCPTool(session-logbook__read_messages)",
+  "MCPTool(session-logbook__acknowledge_message)",
+]
+```
+
+Claude Code recipients can select `claude-channel` after repairing the bundled Claude integration and starting Claude Code with `--dangerously-load-development-channels plugin:session-logbook@session-logbook-app`. The bundled server advertises the channel capability; Claude still requires its own explicit startup consent for custom channels. Channels remain in research preview. For managed organizations, an administrator must set `channelsEnabled: true` in managed settings. When policy blocks channels, use `pull`. Existing sessions without that startup option use `pull` delivery once the updated MCP tools are available, reading their inbox at checkpoints. Registering MCP alone does not wake a session. See [Claude's channel reference](https://code.claude.com/docs/en/channels-reference).
+
+See the [messaging contract](docs/mcp-contract.md#session-messaging-preview) for retention, cleanup and capacity policy. Deletion is not secure erasure or a promise that the database file immediately shrinks. The mailbox works while the app is closed through the shared MCP database.

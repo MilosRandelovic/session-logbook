@@ -1,0 +1,23 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Bash|Edit|Write|apply_patch|register_work$",
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "session-logbook",
+            "tool": "observe_activity",
+            "input": {
+              "sessionId": "${session_id}",
+              "harness": "codex",
+              "workingDirectory": "${cwd}",
+              "event": "${tool_name}"
+            },
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,72 @@
+import Foundation
+
+public protocol WorkDiscovering: Sendable { func scan(in workspaces: [WorkspaceRoot]) -> DiscoveryScan<DiscoveredWork> }
+
+extension GitDiscovery: WorkDiscovering {}
+
+public protocol HarnessActivityDiscovering: Sendable {
+  func scan(in workspaces: [WorkspaceRoot], since: Date) -> DiscoveryScan<DetectedHarnessActivity>
+}
+
+extension HarnessActivityDiscovery: HarnessActivityDiscovering {}
+
+public struct DiscoveryScan<Item: Sendable>: Sendable {
+  public let items: [Item]
+  public let issues: [ScanDiagnostic]
+  public var diagnostics: [String] { issues.map(\.message) }
+
+  public init(items: [Item], diagnostics: [String] = []) {
+    self.items = items
+    issues = diagnostics.map { ScanDiagnostic(message: $0) }
+  }
+
+  public init(items: [Item], issues: [ScanDiagnostic]) {
+    self.items = items
+    self.issues = issues
+  }
+}
+
+public struct ScanDiagnostic: Equatable, Sendable {
+  public enum Kind: Sendable { case inventory, activity }
+  public enum Scope: Hashable, Sendable {
+    case general
+    case workspace(String)
+    case repository(String)
+    case harnessStore(String)
+  }
+
+  public let message: String
+  public let kind: Kind
+  public let scope: Scope
+
+  /// Unclassified provider diagnostics remain inventory omissions; consumers must not infer completeness from their wording.
+  public init(message: String, kind: Kind = .inventory, scope: Scope = .general) {
+    self.message = message
+    self.kind = kind
+    switch scope {
+    case .general: self.scope = .general
+    case .workspace(let path): self.scope = .workspace(macOSRootAlias(path))
+    case .repository(let path): self.scope = .repository(macOSRootAlias(path))
+    case .harnessStore(let path): self.scope = .harnessStore(macOSRootAlias(path))
+    }
+  }
+}
+
+public func discoveryRootIdentity(_ roots: [WorkspaceRoot]) -> [String: [String]] {
+  Dictionary(
+    uniqueKeysWithValues: roots.map {
+      ($0.id, [$0.path, $0.requiresReselection ? "requires-reselection" : "authorized"] + $0.aliases.sorted())
+    })
+}
+
+final class ScanDiagnostics {
+  var issues: [ScanDiagnostic] = []
+  var kind: ScanDiagnostic.Kind
+  var scope: ScanDiagnostic.Scope = .general
+
+  init(kind: ScanDiagnostic.Kind = .inventory) { self.kind = kind }
+
+  func record(_ message: String, kind: ScanDiagnostic.Kind? = nil, scope: ScanDiagnostic.Scope? = nil) {
+    issues.append(ScanDiagnostic(message: message, kind: kind ?? self.kind, scope: scope ?? self.scope))
+  }
+}
