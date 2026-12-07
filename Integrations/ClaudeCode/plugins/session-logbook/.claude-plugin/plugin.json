@@ -1,0 +1,8 @@
+{
+  "name": "session-logbook",
+  "description": "Connects Claude Code to Session Logbook and observes local tool activity for claimed work.",
+  "version": "1.0.0",
+  "author": {
+    "name": "Miloš Ranđelović"
+  }
+}

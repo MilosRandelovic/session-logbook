@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check formatting
+        run: make lint
+
+  build-test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      # swift test has no per-test time limit, so this is the floor for a test a regression leaves waiting:
+      # without it the job would run to GitHub's six-hour default. The bound is well above a passing run and far below GitHub's default.
+      - name: Test and enforce coverage
+        timeout-minutes: 25
+        run: make coverage
+      - name: Assemble app bundle
+        run: make app

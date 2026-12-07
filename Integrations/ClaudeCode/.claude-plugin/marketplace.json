@@ -1,0 +1,19 @@
+{
+  "name": "session-logbook-app",
+  "description": "Local integrations bundled with the Session Logbook macOS app.",
+  "owner": {
+    "name": "Miloš Ranđelović"
+  },
+  "plugins": [
+    {
+      "name": "session-logbook",
+      "description": "Track Claude Code work and local harness activity in Session Logbook.",
+      "version": "1.0.0",
+      "author": {
+        "name": "Miloš Ranđelović"
+      },
+      "source": "./plugins/session-logbook",
+      "category": "productivity"
+    }
+  ]
+}

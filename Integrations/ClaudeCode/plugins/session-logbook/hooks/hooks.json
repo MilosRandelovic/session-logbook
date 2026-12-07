@@ -1,0 +1,23 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Bash|Edit|Write|NotebookEdit|mcp__session-logbook__register_work$",
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "plugin:session-logbook:session-logbook",
+            "tool": "observe_activity",
+            "input": {
+              "sessionId": "${session_id}",
+              "harness": "claude-code",
+              "workingDirectory": "${cwd}",
+              "event": "${tool_name}"
+            },
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

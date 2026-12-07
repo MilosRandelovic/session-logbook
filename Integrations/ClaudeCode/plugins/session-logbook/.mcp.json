@@ -1,0 +1,6 @@
+{
+  "session-logbook": {
+    "command": "__SESSION_LOGBOOK_MCP_PATH__",
+    "args": ["--channel"]
+  }
+}
