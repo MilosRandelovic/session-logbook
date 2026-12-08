@@ -30,7 +30,7 @@ final class IconPackagingTests: XCTestCase {
     try files.copyItem(
       at: ScriptFixture.repository.appendingPathComponent("Assets/AppIcon.icon"), to: assets.appendingPathComponent("AppIcon.icon"))
     try Data("fixture".utf8).write(to: assets.appendingPathComponent("AppIcon.png"))
-    let contents = root.appendingPathComponent("SessionLogbook.app/Contents")
+    let contents = root.appendingPathComponent("Session Logbook.app/Contents")
     try ScriptFixture.makeDirectory(contents.appendingPathComponent("Resources"))
     let stubs = root.appendingPathComponent("bin")
     try ScriptFixture.makeDirectory(stubs)
@@ -186,6 +186,7 @@ final class IconPackagingTests: XCTestCase {
       XCTAssertEqual(message.components(separatedBy: "==>").count - 1, 1, message)
       XCTAssertFalse(message.contains("Icon Composer unavailable"), message)
     }
-    XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("SessionLogbook.app").path))
+    let bundles = try FileManager.default.contentsOfDirectory(atPath: root.path).filter { $0.hasSuffix(".app") }
+    XCTAssertEqual(bundles, [], "A failed build left a bundle behind")
   }
 }

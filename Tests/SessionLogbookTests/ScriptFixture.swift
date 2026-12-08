@@ -15,6 +15,9 @@ enum ScriptFixture {
 
   static func script(_ name: String) -> URL { repository.appendingPathComponent("scripts").appendingPathComponent(name) }
 
+  /// A `codesign` stand-in that succeeds only when its last argument is an existing path, so a bundle path split at a space fails.
+  static let codesignStub = "#!/bin/sh\nfor last; do :; done\n[ -e \"$last\" ]\n"
+
   static func bash(
     _ arguments: [String], environment: [String: String] = [:], stubs: URL? = nil, timeout: TimeInterval = 60,
     maximumOutputBytes: Int = 8 * 1_024 * 1_024
@@ -79,13 +82,13 @@ enum BundleFixture {
       touch "$target/AppIcon.icns" "$target/Assets.car"
 
       """#, to: stubs.appendingPathComponent("xcrun"))
-    try ScriptFixture.writeExecutable("#!/bin/sh\nexit 0\n", to: stubs.appendingPathComponent("codesign"))
+    try ScriptFixture.writeExecutable(ScriptFixture.codesignStub, to: stubs.appendingPathComponent("codesign"))
     let result = try ScriptFixture.bash(
       [scripts.appendingPathComponent("build-app.sh").path],
       environment: ["FAKE_BIN": binaries.path, "FAIL_SWIFT_BUILD": failIntermediate ? "1" : "0", "ICON_SOURCE": icon.path], stubs: stubs)
     guard result.status == 0 else {
       throw BundleFixtureError(description: "assemble_bundle failed: \(result.standardOutput)\n\(result.standardError)")
     }
-    return root.appendingPathComponent("SessionLogbook.app/Contents")
+    return root.appendingPathComponent("Session Logbook.app/Contents")
   }
 }

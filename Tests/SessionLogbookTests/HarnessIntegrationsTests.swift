@@ -1726,7 +1726,7 @@ final class HarnessIntegrationsTests: XCTestCase {
   private func makeIntegrationFixture(mcpName: String = "session-logbook-mcp", useAssembledBundle: Bool = false) throws -> Fixture {
     let directory = try makeTemporaryDirectory(prefix: "HarnessIntegrations")
     let resources = directory.appendingPathComponent(
-      useAssembledBundle ? "assembly/SessionLogbook.app/Contents/Resources/Integrations" : "Resources/Integrations", isDirectory: true)
+      useAssembledBundle ? "assembly/Session Logbook.app/Contents/Resources/Integrations" : "Resources/Integrations", isDirectory: true)
     let staging = directory.appendingPathComponent("Application Support/Integrations", isDirectory: true)
     let bin = directory.appendingPathComponent("bin", isDirectory: true)
     try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)

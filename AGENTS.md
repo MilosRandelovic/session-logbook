@@ -38,7 +38,7 @@ Session Logbook is a native macOS SwiftUI app plus a bundled stdio MCP server. I
 - Internal wire-test input is bounded and staged in an owned, immediately unlinked regular file before launch; never synchronously fill a stdin pipe before starting the subprocess deadline. Both launch routes honor the fixture's input and environment without global environment mutation.
 - `InputStagingOperations` is the fault-injection seam for create, unlink, close-on-exec, write and rewind. Its handle-created observer runs after native handle construction, before unlinking. Failure fixtures retain the actual handle where explicit closure must be observed and clean only their tracked temporary path; cancellation after the pipe-read grace must still win while joined readers finish. The signal-entry observer supports controlled completion-lock fixtures without replacing native ownership.
 - App scans and store actions run in owned off-main tasks: cancellation propagates to their workers, awaits their successful or failed result, and prevents late publication, generic errors or another root-change retry. View lifecycle cleanup cancels and joins model-owned actions; mutations already committed stay durable. Optimistic workspace reorder writes are serialized in invocation order; only the latest invocation may publish an error or recovered order, rechecking ownership after a recovery await so an earlier failure cannot erase the newer requested order. Subprocess cleanup obeys the joined-or-owned-pending contract above. Signal and reap descriptor-launched children under the same lock so a reused PID is never signaled.
-- User-facing name: `Session Logbook`. App bundle: `SessionLogbook`. Repository/cask: `session-logbook`. MCP executable: `session-logbook-mcp`.
+- User-facing name: `Session Logbook`. App bundle: `Session Logbook.app`. Executable inside the bundle and release archive: `SessionLogbook`. Repository/cask: `session-logbook`. MCP executable: `session-logbook-mcp`.
 
 ## Contracts and fixtures
 
@@ -156,7 +156,7 @@ Ready to close verifies the linked GitHub PR head against an authorized reposito
 
 - Packaging asks for the macOS SDK explicitly; an implicit lookup can retain a removed Command Line Tools SDK even with Xcode selected. The bundle fixture rejects implicit SDK lookup.
 
-- The sibling [`homebrew-session-logbook`](https://github.com/MilosRandelovic/homebrew-session-logbook) repo owns the cask. Its `binary` stanza exposes the bundled `session-logbook-mcp` executable.
+- The sibling [`homebrew-session-logbook`](https://github.com/MilosRandelovic/homebrew-session-logbook) repo owns the cask. Its `binary` stanza exposes the bundled `session-logbook-mcp` executable. Its `app` and `binary` stanzas and its CI name the bundle, and `scripts/release.sh` rewrites only `version` and `sha256`, so a change to the bundle's name is a hand edit to the cask update pull request.
 
 ## Release
 

@@ -2,6 +2,10 @@
 
 Notable changes to Session Logbook are recorded here.
 
+## 1.0.1
+
+- The app is installed as `Session Logbook.app`. After upgrading, open Session Logbook and repair each installed integration from **Session Logbook → Settings**: an integration installed by an earlier version points at the app's previous location and stays disconnected until then.
+
 ## 1.0.0
 
 First release.

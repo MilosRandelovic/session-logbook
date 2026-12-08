@@ -224,5 +224,6 @@ final class ValidationWiringTests: XCTestCase {
     XCTAssertEqual(try recipe("lint"), ["\tswift format lint --strict --recursive $(FORMAT_PATHS)"])
     XCTAssertEqual(try recipe("format"), ["\tswift format --in-place --recursive $(FORMAT_PATHS)"])
     XCTAssertEqual(lines.filter { $0.hasPrefix("FORMAT_PATHS") }, ["FORMAT_PATHS = Package.swift Sources Tests"])
+    XCTAssertEqual(try recipe("clean"), ["\trm -rf .build ./*.app SessionLogbook.zip"])
   }
 }

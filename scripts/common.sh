@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 
+# The executable inside the bundle and the release archive keep this unspaced name, which the cask URL
+# and the build products depend on. The bundle itself is named after DISPLAY_NAME.
 APP_NAME="SessionLogbook"
 DISPLAY_NAME="Session Logbook"
 MCP_NAME="session-logbook-mcp"
 BUNDLE_ID="com.milosrandelovic.sessionlogbook"
-SHORT_VERSION="1.0.0"
+SHORT_VERSION="1.0.1"
 BUILD_VERSION="1"
 MIN_MACOS="14.0"
 COPYRIGHT="Copyright © 2026 Miloš Ranđelović"
@@ -24,7 +26,7 @@ assemble_bundle() {
   local bin_dir
   bin_dir="$(swift build -c release --show-bin-path)"
 
-  APP="$root/$APP_NAME.app"
+  APP="$root/$DISPLAY_NAME.app"
   local contents="$APP/Contents"
   rm -rf "$APP"
   mkdir -p "$contents/MacOS" "$contents/Resources"
