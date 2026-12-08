@@ -2,6 +2,10 @@
 
 Notable changes to Session Logbook are recorded here.
 
+## 1.0.2
+
+- The Claude Code integration's activity hook now runs after a session calls `register_work`. It named the tool in its standalone MCP form, which the plugin-installed server does not use, so it never matched. After upgrading, update the Claude Code integration from **Session Logbook → Settings** to pick up the corrected hook.
+
 ## 1.0.1
 
 - The app is installed as `Session Logbook.app`. After upgrading, open Session Logbook and repair each installed integration from **Session Logbook → Settings**: an integration installed by an earlier version points at the app's previous location and stays disconnected until then.
