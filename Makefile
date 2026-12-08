@@ -31,7 +31,7 @@ format:
 lint:
 	swift format lint --strict --recursive $(FORMAT_PATHS)
 
-# Build SessionLogbook.app for local use (ad-hoc signed)
+# Build Session Logbook.app for local use (ad-hoc signed)
 app:
 	./scripts/build-app.sh
 
@@ -41,7 +41,7 @@ release:
 
 # Clean build artifacts
 clean:
-	rm -rf .build SessionLogbook.app SessionLogbook.zip
+	rm -rf .build "Session Logbook.app" SessionLogbook.zip
 
 # Show help
 help:
@@ -51,7 +51,7 @@ help:
 	@echo "  coverage - Run tests and enforce coverage thresholds"
 	@echo "  format   - Format the sources in place"
 	@echo "  lint     - Check formatting and lint rules (what CI runs)"
-	@echo "  app      - Build SessionLogbook.app (ad-hoc signed, local use)"
+	@echo "  app      - Build Session Logbook.app (ad-hoc signed, local use)"
 	@echo "  release  - Build a distributable release and update the cask"
 	@echo "  clean    - Clean build artifacts"
 	@echo "  help     - Show this help"

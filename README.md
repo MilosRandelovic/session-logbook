@@ -38,7 +38,7 @@ brew trust MilosRandelovic/session-logbook
 brew install --cask session-logbook
 ```
 
-Homebrew installs `SessionLogbook.app` and places the bundled `session-logbook-mcp` executable on your `PATH`.
+Homebrew installs `Session Logbook.app` and places the bundled `session-logbook-mcp` executable on your `PATH`.
 
 ## Set up agent access
 
@@ -140,13 +140,13 @@ make test        # run the tests in parallel
 make coverage    # run the tests in parallel and enforce coverage thresholds
 make format      # format Swift sources
 make lint        # check formatting and lint rules
-make app         # assemble an ad-hoc signed SessionLogbook.app
+make app         # assemble an ad-hoc signed Session Logbook.app
 ```
 
 Launch the assembled app with:
 
 ```sh
-open SessionLogbook.app
+open "Session Logbook.app"
 ```
 
 The test suite covers the SQLite lifecycle and migrations, concurrent writers, model filtering and search, real Git repositories and worktrees, and MCP JSON-RPC subprocess behavior. Its isolated fixtures check legacy path preservation, bounded input staging and cleanup, and cancellation while subprocess readers finish. Coverage gates apply to the shared core, application model, and MCP server. SwiftUI views are validated by compiling and assembling the complete app bundle.
@@ -169,7 +169,7 @@ Assets/AppIcon.png            rendered fallback for older toolchains
 
 ## Versioning
 
-The current version is **1.0.0**. `SHORT_VERSION` in `scripts/common.sh` is the release version source. Bundle assembly writes it to `CFBundleShortVersionString`, and the About window and bundled MCP server read the version from the assembled app bundle. Release notes are maintained in [CHANGELOG.md](CHANGELOG.md).
+The current version is **1.0.1**. `SHORT_VERSION` in `scripts/common.sh` is the release version source. Bundle assembly writes it to `CFBundleShortVersionString`, and the About window and bundled MCP server read the version from the assembled app bundle. Release notes are maintained in [CHANGELOG.md](CHANGELOG.md).
 
 ## Release
 

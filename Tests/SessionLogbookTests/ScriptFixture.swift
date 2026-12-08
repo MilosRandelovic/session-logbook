@@ -86,6 +86,6 @@ enum BundleFixture {
     guard result.status == 0 else {
       throw BundleFixtureError(description: "assemble_bundle failed: \(result.standardOutput)\n\(result.standardError)")
     }
-    return root.appendingPathComponent("SessionLogbook.app/Contents")
+    return root.appendingPathComponent("Session Logbook.app/Contents")
   }
 }
