@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 
+# The executable inside the bundle and the release archive keep this unspaced name, which the cask URL
+# and the build products depend on. The bundle itself is named after DISPLAY_NAME.
 APP_NAME="SessionLogbook"
 DISPLAY_NAME="Session Logbook"
 MCP_NAME="session-logbook-mcp"

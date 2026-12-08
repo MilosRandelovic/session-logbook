@@ -186,6 +186,7 @@ final class IconPackagingTests: XCTestCase {
       XCTAssertEqual(message.components(separatedBy: "==>").count - 1, 1, message)
       XCTAssertFalse(message.contains("Icon Composer unavailable"), message)
     }
-    XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("Session Logbook.app").path))
+    let bundles = try FileManager.default.contentsOfDirectory(atPath: root.path).filter { $0.hasSuffix(".app") }
+    XCTAssertEqual(bundles, [], "A failed build left a bundle behind")
   }
 }

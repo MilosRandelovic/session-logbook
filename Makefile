@@ -41,7 +41,7 @@ release:
 
 # Clean build artifacts
 clean:
-	rm -rf .build "Session Logbook.app" SessionLogbook.zip
+	rm -rf .build ./*.app SessionLogbook.zip
 
 # Show help
 help:
