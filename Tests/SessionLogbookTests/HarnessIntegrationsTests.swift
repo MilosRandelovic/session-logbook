@@ -464,7 +464,7 @@ final class HarnessIntegrationsTests: XCTestCase {
         expectedServer = "session-logbook"
         expectedHarness = "codex"
       case .claudeCode:
-        expectedMatcher = "Bash|Edit|Write|NotebookEdit|mcp__session-logbook__register_work$"
+        expectedMatcher = "Bash|Edit|Write|NotebookEdit|mcp__plugin_session-logbook_session-logbook__register_work$"
         expectedServer = "plugin:session-logbook:session-logbook"
         expectedHarness = "claude-code"
       }
@@ -475,6 +475,15 @@ final class HarnessIntegrationsTests: XCTestCase {
       XCTAssertEqual(hook["server"] as? String, expectedServer)
       XCTAssertEqual(hook["tool"] as? String, "observe_activity")
       XCTAssertEqual(hook["timeout"] as? Int, 5)
+      if harness == .claudeCode {
+        // Claude Code names a plugin's MCP tools after the server the hook calls, with its colons replaced by underscores.
+        let hookServer = try XCTUnwrap(hook["server"] as? String)
+        let registrationTool = "mcp__" + hookServer.replacingOccurrences(of: ":", with: "_") + "__register_work$"
+        let matcher = try XCTUnwrap(postToolUse.first?["matcher"] as? String)
+        XCTAssertTrue(
+          matcher.split(separator: "|").map(String.init).contains(registrationTool),
+          "The matcher must name the register_work tool of the server the hook calls")
+      }
       let input = try XCTUnwrap(hook["input"] as? [String: Any])
       XCTAssertEqual(input["sessionId"] as? String, "${session_id}")
       XCTAssertEqual(input["harness"] as? String, expectedHarness)
