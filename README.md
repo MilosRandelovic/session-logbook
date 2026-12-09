@@ -206,7 +206,7 @@ Assets/AppIcon.png            rendered fallback for older toolchains
 
 ## Versioning
 
-`SHORT_VERSION` in `scripts/common.sh` is the release version source. Bundle assembly writes it to `CFBundleShortVersionString`, and the About window and bundled MCP server read the version from the assembled app bundle. Release notes are maintained in [CHANGELOG.md](CHANGELOG.md).
+`SHORT_VERSION` in `scripts/common.sh` is the release version source. Bundle assembly writes it to `CFBundleShortVersionString` and to the version in each bundled integration's plugin manifest and the Claude Code marketplace entry, and the About window and bundled MCP server read the version from the assembled app bundle. Release notes are maintained in [CHANGELOG.md](CHANGELOG.md).
 
 ## Release
 
