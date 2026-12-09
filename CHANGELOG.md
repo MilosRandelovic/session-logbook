@@ -4,7 +4,7 @@ Notable changes to Session Logbook are recorded here.
 
 ## 1.0.2
 
-- The Claude Code integration's activity hook now runs after a session calls `register_work`. Its `register_work` entry named the tool in its standalone MCP form, which the plugin-installed server does not use, so that entry never matched. After upgrading, update each installed integration from **Session Logbook → Settings**; the Claude Code update carries the corrected hook, which a Claude Code session already running picks up at its next start or after `/reload-plugins`.
+- The Claude Code integration's activity hook now runs after a session calls `register_work`. Its `register_work` entry named the tool in its standalone MCP form, which is not the name Claude Code gives the plugin's tool, so that entry never matched. After upgrading, update each installed integration from **Session Logbook → Settings**; the Claude Code update carries the corrected hook, which a Claude Code session already running picks up at its next start or after `/reload-plugins`.
 
 ## 1.0.1
 
