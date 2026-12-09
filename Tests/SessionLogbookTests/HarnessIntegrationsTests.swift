@@ -476,13 +476,21 @@ final class HarnessIntegrationsTests: XCTestCase {
       XCTAssertEqual(hook["tool"] as? String, "observe_activity")
       XCTAssertEqual(hook["timeout"] as? Int, 5)
       if harness == .claudeCode {
-        // Claude Code names a plugin's MCP tools after the server the hook calls, with its colons replaced by underscores.
-        let hookServer = try XCTUnwrap(hook["server"] as? String)
-        let registrationTool = "mcp__" + hookServer.replacingOccurrences(of: ":", with: "_") + "__register_work$"
+        // hooks.json and the expected literals above are both written by hand, so one wrong name can sit in both and still
+        // agree. Claude Code names a plugin's MCP tools mcp__plugin_<plugin>_<server>__<tool> and an mcp_tool hook addresses
+        // that server as plugin:<plugin>:<server>, so both are derived here from the plugin's manifest name and its .mcp.json
+        // server key. This holds for names made of letters, digits, _ and -, which Claude Code keeps unchanged.
+        let pluginName = try XCTUnwrap(manifest["name"] as? String)
+        let servers = try XCTUnwrap(
+          JSONSerialization.jsonObject(with: Data(contentsOf: plugin.appendingPathComponent(".mcp.json"))) as? [String: Any])
+        XCTAssertEqual(servers.count, 1)
+        let serverKey = try XCTUnwrap(servers.keys.first)
+        XCTAssertEqual(hook["server"] as? String, "plugin:\(pluginName):\(serverKey)")
+        let registrationAlternative = "mcp__plugin_\(pluginName)_\(serverKey)__register_work$"
         let matcher = try XCTUnwrap(postToolUse.first?["matcher"] as? String)
         XCTAssertTrue(
-          matcher.split(separator: "|").map(String.init).contains(registrationTool),
-          "The matcher must name the register_work tool of the server the hook calls")
+          matcher.split(separator: "|").map(String.init).contains(registrationAlternative),
+          "The matcher must name the register_work tool Claude Code generates for the plugin's server")
       }
       let input = try XCTUnwrap(hook["input"] as? [String: Any])
       XCTAssertEqual(input["sessionId"] as? String, "${session_id}")
