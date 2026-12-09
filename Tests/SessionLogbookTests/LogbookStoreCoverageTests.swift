@@ -1808,8 +1808,8 @@ final class LogbookStoreCoverageTests: XCTestCase {
     try FileManager.default.createDirectory(at: repository, withIntermediateDirectories: true)
     let lexical = repository.path
     let real = canonicalWorkspacePath(lexical)
-    guard lexical != real else {
-      return XCTFail("The fixture needs the temporary directory under macOS's fixed /var alias, but \(lexical) has no other spelling")
+    guard lexical.hasPrefix("/var/"), real == "/private" + lexical else {
+      return XCTFail("The fixture needs the temporary directory spelled through macOS's /var alias, but \(lexical) resolves to \(real)")
     }
     let selectedAlias = directory.deletingLastPathComponent().appendingPathComponent("selected-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: selectedAlias) }
