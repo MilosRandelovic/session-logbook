@@ -368,7 +368,9 @@ final class LogbookStoreCoverageTests: XCTestCase {
       let (store, directory) = try makeTemporaryStore(now: { Date(timeIntervalSince1970: 1_000) })
       defer { try? FileManager.default.removeItem(at: directory) }
       let physical = canonicalPath(directory)
-      guard physical.hasPrefix("/private/var/") else { throw XCTSkip("Fixture requires macOS's fixed /var alias") }
+      guard physical.hasPrefix("/private/var/") else {
+        return XCTFail("The fixture needs the temporary directory under macOS's fixed /var alias, but it is \(physical)")
+      }
       let alias = physical.replacingOccurrences(of: "/private/var/", with: "/var/")
       let expectedID = creationTie ? "a-expected" : "z-expected"
       let otherID = creationTie ? "z-other" : "a-other"
@@ -1806,7 +1808,9 @@ final class LogbookStoreCoverageTests: XCTestCase {
     try FileManager.default.createDirectory(at: repository, withIntermediateDirectories: true)
     let lexical = repository.path
     let real = canonicalWorkspacePath(lexical)
-    guard lexical != real else { throw XCTSkip("macOS /var alias unavailable") }
+    guard lexical != real else {
+      return XCTFail("The fixture needs the temporary directory under macOS's fixed /var alias, but \(lexical) has no other spelling")
+    }
     let selectedAlias = directory.deletingLastPathComponent().appendingPathComponent("selected-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: selectedAlias) }
     try FileManager.default.createSymbolicLink(at: selectedAlias, withDestinationURL: repository)

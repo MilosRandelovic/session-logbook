@@ -16,7 +16,7 @@ import XCTest
   }
 
   func testPanelStaysOffEveryScreenAndRefusesTheKeyboard() throws {
-    try XCTSkipIf(NSScreen.screens.isEmpty, "No screen to stay off")
+    guard !NSScreen.screens.isEmpty else { return XCTFail("The machine has no screen for the panel to stay off") }
     let panel = OffscreenPanel(
       contentRect: NSRect(x: 100, y: 100, width: 320, height: 200), styleMask: [.titled, .resizable, .nonactivatingPanel],
       backing: .buffered, defer: false)
