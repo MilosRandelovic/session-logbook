@@ -14,8 +14,8 @@ private struct EmptyMaintenanceHarness: HarnessActivityDiscovering {
 }
 
 @MainActor final class LocalMaintenanceControlTests: XCTestCase {
-  // No public API reads interactive dismissal back from a hosted sheet, so this checks that the cleanup sheet's source attaches the
-  // modifier, with no condition, to its root view's frame chain; with no condition, no state lets the sheet be dismissed mid-cleanup.
+  // No public API reads interactive dismissal back from a hosted sheet, so this checks that the cleanup sheet's source contains its
+  // root view's frame chain with the modifier taking no condition; with no condition, no state lets the sheet be dismissed mid-cleanup.
   func testCleanupSheetBodyConstructsUnconditionalInteractiveDismissalBarrier() throws {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     let source = try String(contentsOf: root.appendingPathComponent("Sources/SessionLogbook/LocalMaintenanceViews.swift"), encoding: .utf8)
