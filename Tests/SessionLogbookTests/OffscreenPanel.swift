@@ -5,11 +5,9 @@ import XCTest
 ///
 /// A command-line test process starts with the `.prohibited` activation policy, which the system never activates, and no
 /// fixture changes it: switching to `.accessory` and back takes focus from the frontmost app. `OffscreenPanel` runs this check
-/// when a panel is created and again when it closes. `testBackgroundObservationNamesEachWayOfLeavingTheBackground` has a case for each answer
-/// `Observation.failures` gives, while the calls to `assertBackground()` and the reading of the live process into an `Observation`
-/// have none, because a failing case would have to show a window or take focus, so those are held by review.
+/// when a panel is created and again when it closes.
 @MainActor enum BackgroundHosting {
-  /// What `assertBackground` judges, as plain values so each answer can be tested without a real window on a screen.
+  /// What `assertBackground` judges.
   struct Observation {
     struct Window {
       var name: String
