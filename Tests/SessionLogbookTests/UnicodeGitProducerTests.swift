@@ -64,9 +64,7 @@ struct UnicodeGitFixture {
 
   @discardableResult static func git(_ arguments: [String], at directory: URL) throws -> Data {
     try fixtureGit(
-      arguments, at: directory,
-      options: FixtureGitOptions(
-        inherited: ProcessInfo.processInfo.environment, commitDate: "1700000000 +0000", errorDomain: "UnicodeGitProducerTests.Git"))
+      arguments, at: directory, options: FixtureGitOptions(commitDate: "1700000000 +0000", errorDomain: "UnicodeGitProducerTests.Git"))
   }
 
   func createPair(composedTarget: String = "main", decomposedTarget: String = "main") throws {

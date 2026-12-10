@@ -18,14 +18,11 @@ enum ScriptFixture {
   /// A `codesign` stand-in that succeeds only when its last argument is an existing path, so a bundle path split at a space fails.
   static let codesignStub = "#!/bin/sh\nfor last; do :; done\n[ -e \"$last\" ]\n"
 
-  static func bash(
-    _ arguments: [String], environment: [String: String] = [:], stubs: URL? = nil, timeout: TimeInterval = 60,
-    maximumOutputBytes: Int = 8 * 1_024 * 1_024
-  ) throws -> ScriptResult {
+  static func bash(_ arguments: [String], environment: [String: String] = [:], stubs: URL? = nil) throws -> ScriptResult {
     var merged = fixtureRuntime.environment.merging(environment) { _, new in new }
     if let stubs { merged["PATH"] = stubs.path + ":" + (merged["PATH"] ?? "/usr/bin:/bin") }
     let output = try SubprocessCapture(runtime: fixtureRuntime).run(
-      executable: URL(fileURLWithPath: "/bin/bash"), arguments: arguments, timeout: timeout, maximumOutputBytes: maximumOutputBytes,
+      executable: URL(fileURLWithPath: "/bin/bash"), arguments: arguments, timeout: 60, maximumOutputBytes: 8 * 1_024 * 1_024,
       environment: merged, afterLaunch: nil)
     return ScriptResult(
       status: output.status, standardOutput: String(decoding: output.standardOutput, as: UTF8.self),

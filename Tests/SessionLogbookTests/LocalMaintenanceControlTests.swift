@@ -14,8 +14,8 @@ private struct EmptyMaintenanceHarness: HarnessActivityDiscovering {
 }
 
 @MainActor final class LocalMaintenanceControlTests: XCTestCase {
-  // No public API reads interactive dismissal back from a hosted sheet, so this reads the cleanup sheet's source for the modifier on
-  // its root view, unconditional so no state lets the sheet be dismissed mid-cleanup.
+  // No public API reads interactive dismissal back from a hosted sheet, so this checks that the cleanup sheet's source attaches the
+  // modifier, with no condition, to its root view's frame chain; with no condition, no state lets the sheet be dismissed mid-cleanup.
   func testCleanupSheetBodyConstructsUnconditionalInteractiveDismissalBarrier() throws {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     let source = try String(contentsOf: root.appendingPathComponent("Sources/SessionLogbook/LocalMaintenanceViews.swift"), encoding: .utf8)
@@ -29,7 +29,7 @@ private struct EmptyMaintenanceHarness: HarnessActivityDiscovering {
       let model = LogbookModel(
         runtime: fixtureRuntime, store: fixture.store, discovery: EmptyMaintenanceDiscovery(),
         harnessActivityDiscovery: EmptyMaintenanceHarness())
-      let gate = StoreConnectionGate(runtime: fixtureRuntime, cancelOnRelease: false)
+      let gate = StoreConnectionGate(runtime: fixtureRuntime)
       gate.arm()
       let invocations = TestDateProvider(Date(timeIntervalSince1970: 0))
       model.maintenance.beforeMutation = { _ in
@@ -72,8 +72,8 @@ private struct EmptyMaintenanceHarness: HarnessActivityDiscovering {
     let model = LogbookModel(
       runtime: fixtureRuntime, store: fixture.store, discovery: EmptyMaintenanceDiscovery(),
       harnessActivityDiscovery: EmptyMaintenanceHarness())
-    let older = StoreConnectionGate(runtime: fixtureRuntime, cancelOnRelease: false, observeCancellationWhileHeld: true)
-    let newer = StoreConnectionGate(runtime: fixtureRuntime, cancelOnRelease: false)
+    let older = StoreConnectionGate(runtime: fixtureRuntime, observeCancellationWhileHeld: true)
+    let newer = StoreConnectionGate(runtime: fixtureRuntime)
     older.arm()
     newer.arm()
     defer {
@@ -130,7 +130,7 @@ private struct EmptyMaintenanceHarness: HarnessActivityDiscovering {
     XCTAssertNil(capability)
     XCTAssertEqual(fcntl(descriptor, F_GETFD), -1)
     XCTAssertEqual(errno, EBADF)
-    let gate = StoreConnectionGate(runtime: fixtureRuntime, cancelOnRelease: false, observeCancellationWhileHeld: true)
+    let gate = StoreConnectionGate(runtime: fixtureRuntime, observeCancellationWhileHeld: true)
     gate.arm()
     defer { gate.resume.signal() }
     let native = model.maintenance.capture
@@ -338,7 +338,7 @@ private struct EmptyMaintenanceHarness: HarnessActivityDiscovering {
       _ = try store.addWorkspace(path: fixture.directory.path)
       let model = LogbookModel(
         runtime: fixtureRuntime, store: store, discovery: EmptyMaintenanceDiscovery(), harnessActivityDiscovery: EmptyMaintenanceHarness())
-      let gate = StoreConnectionGate(runtime: fixtureRuntime, cancelOnRelease: false, observeCancellationWhileHeld: true)
+      let gate = StoreConnectionGate(runtime: fixtureRuntime, observeCancellationWhileHeld: true)
       gate.arm()
       defer { gate.resume.signal() }
       let finished = expectation(description: "Actual owned inspection returns")
