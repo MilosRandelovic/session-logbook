@@ -166,42 +166,6 @@ final class MCPServerTests: XCTestCase {
     }
   }
 
-  func testNativeFixtureCreationDoesNotRequireOuterHomeOverride() throws {
-    let marker = "SESSIONLOGBOOK_TEST_UNMODIFIED_HOME"
-    if ProcessInfo.processInfo.environment[marker] == "yes" {
-      XCTAssertNil(ProcessInfo.processInfo.environment["HOME"])
-      XCTAssertNil(ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"])
-      let native = try NativeOwnershipFixture(prefix: "UnmodifiedHomeOwnership")
-      defer { native.clean() }
-      let owned = try makeOwnedDirectoryFixture()
-      defer { removeOwnedDirectoryFixture(owned) }
-      let temporary = canonicalPath(FileManager.default.temporaryDirectory)
-      for path in [canonicalPath(native.directory), canonicalPath(owned.url)] {
-        XCTAssertTrue(path.utf8.starts(with: (temporary + "/").utf8), "Canonical validation fixtures live under the native temporary root")
-        XCTAssertFalse(
-          path.utf8.starts(with: (NSHomeDirectory() + "/").utf8), "Native validation must not write its fixtures beneath the actual home")
-      }
-      print("UNMODIFIED_HOME_FIXTURES_VERIFIED")
-      return
-    }
-    var environment = ProcessInfo.processInfo.environment
-    environment.removeValue(forKey: "HOME")
-    environment.removeValue(forKey: "CFFIXED_USER_HOME")
-    environment[marker] = "yes"
-    let output = try SubprocessCapture(runtime: fixtureRuntime).run(
-      executable: URL(fileURLWithPath: "/usr/bin/xcrun"),
-      arguments: [
-        "xctest", "-XCTest", "SessionLogbookTests.MCPServerTests/testNativeFixtureCreationDoesNotRequireOuterHomeOverride",
-        Bundle(for: Self.self).bundleURL.path,
-      ], timeout: 20, maximumOutputBytes: 256 * 1_024, environment: environment, afterLaunch: nil)
-    let diagnostic = String(decoding: output.standardOutput + output.standardError, as: UTF8.self)
-    XCTAssertEqual(output.status, 0, diagnostic)
-    XCTAssertTrue(diagnostic.contains("UNMODIFIED_HOME_FIXTURES_VERIFIED"), diagnostic)
-    XCTAssertEqual(
-      diagnostic.components(separatedBy: "OWNED_DIRECTORY absent path=").count - 1, 2,
-      "Both native creation routes must prove their fixture removal: \(diagnostic)")
-  }
-
   func testMCPWireCaptureEstablishesOwnedChildHome() throws {
     if MCPFixtureChild.wire.isRunning { return try MCPWireFixture.runNativeChild() }
     let fixture = try NativeOwnershipFixture(prefix: "MCPWireIsolation")

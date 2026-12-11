@@ -1096,18 +1096,9 @@ final class CompleteAncestryTests: XCTestCase {
   }
 }
 
-struct OwnedFixtureCleanupOperations {
-  var fstat: (_ descriptor: Int32, _ information: UnsafeMutablePointer<stat>) -> Int32 = { Darwin.fstat($0, $1) }
-  var afterPathMatch: ((_ directory: OwnedDirectory) -> Void)?
-  var removal = NativeFixtureRemovalOperations()
-}
-
-func removeOwnedDirectoryFixture(
-  _ directory: OwnedDirectory, operations: OwnedFixtureCleanupOperations = OwnedFixtureCleanupOperations(), file: StaticString = #filePath,
-  line: UInt = #line
-) {
+func removeOwnedDirectoryFixture(_ directory: OwnedDirectory, file: StaticString = #filePath, line: UInt = #line) {
   var information = stat()
-  let result = operations.fstat(directory.descriptor, &information)
+  let result = Darwin.fstat(directory.descriptor, &information)
   let errorNumber = errno
   guard result == 0 else {
     let error = contextualError(
@@ -1117,7 +1108,6 @@ func removeOwnedDirectoryFixture(
   }
   XCTAssertEqual(information.st_uid, getuid(), file: file, line: line)
   guard directory.matchesCurrentPath else { return XCTFail("Owned fixture identity changed before cleanup", file: file, line: line) }
-  operations.afterPathMatch?(directory)
   do {
     let current = try NativeDirectoryCreationIdentity(at: directory.url)
     XCTAssertEqual(current.device, information.st_dev, file: file, line: line)
@@ -1126,8 +1116,7 @@ func removeOwnedDirectoryFixture(
     guard current.device == information.st_dev, current.inode == information.st_ino, current.uid == information.st_uid else {
       return XCTFail("Native fixture identity changed before cleanup", file: file, line: line)
     }
-    try current.remove(at: directory.url, operations: operations.removal)
-    print("OWNED_FIXTURE_REMOVED \(directory.url.path) \(information.st_dev) \(information.st_ino) \(information.st_uid)")
+    try current.remove(at: directory.url)
   } catch { XCTFail("Owned fixture cleanup failed: \(error)", file: file, line: line) }
 }
 

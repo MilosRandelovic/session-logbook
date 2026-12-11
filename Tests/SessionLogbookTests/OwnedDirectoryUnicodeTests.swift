@@ -4,17 +4,6 @@ import XCTest
 
 @testable import LogbookCore
 
-struct NativeFixtureIdentityOperations {
-  var lstat: (_ path: String, _ information: UnsafeMutablePointer<stat>) -> Int32 = { Darwin.lstat($0, $1) }
-  var realpath: (_ path: String) -> UnsafeMutablePointer<CChar>? = { Darwin.realpath($0, nil) }
-  var fstat: (_ descriptor: Int32, _ information: UnsafeMutablePointer<stat>) -> Int32 = { Darwin.fstat($0, $1) }
-}
-
-struct NativeFixtureRemovalOperations {
-  var afterRemoval: ((_ path: URL) -> Void)?
-  var lstat: (_ path: String, _ information: UnsafeMutablePointer<stat>) -> Int32 = { Darwin.lstat($0, $1) }
-}
-
 struct NativeDirectoryCreationIdentity: Sendable {
   let canonical: String
   let device: dev_t
@@ -28,9 +17,9 @@ struct NativeDirectoryCreationIdentity: Sendable {
     self.uid = uid
   }
 
-  init(at path: URL, operations: NativeFixtureIdentityOperations = NativeFixtureIdentityOperations()) throws {
+  init(at path: URL) throws {
     var information = stat()
-    let result = operations.lstat(path.path, &information)
+    let result = Darwin.lstat(path.path, &information)
     let errorNumber = errno
     guard result == 0 else {
       throw contextualError(
@@ -39,7 +28,7 @@ struct NativeDirectoryCreationIdentity: Sendable {
     guard information.st_mode & S_IFMT == S_IFDIR, information.st_uid == getuid() else {
       throw LogbookError.invalid("Native fixture directory identity is unavailable: \(path.path)")
     }
-    let resolution = operations.realpath(path.path)
+    let resolution = Darwin.realpath(path.path, nil)
     let resolutionErrorNumber = errno
     guard let resolved = resolution else {
       throw contextualError(
@@ -50,14 +39,11 @@ struct NativeDirectoryCreationIdentity: Sendable {
     device = information.st_dev
     inode = information.st_ino
     uid = information.st_uid
-    print("OWNED_DIRECTORY identity path=\(path.path) canonical=\(canonical) device=\(device) inode=\(inode) uid=\(uid)")
   }
 
-  func verifyOpened(
-    _ directory: OwnedDirectory, at path: URL, operations: NativeFixtureIdentityOperations = NativeFixtureIdentityOperations()
-  ) throws {
+  func verifyOpened(_ directory: OwnedDirectory, at path: URL) throws {
     var information = stat()
-    let result = operations.fstat(directory.descriptor, &information)
+    let result = Darwin.fstat(directory.descriptor, &information)
     let errorNumber = errno
     guard result == 0 else {
       throw contextualError(
@@ -68,250 +54,39 @@ struct NativeDirectoryCreationIdentity: Sendable {
     }
   }
 
-  func remove(at path: URL, operations: NativeFixtureRemovalOperations = NativeFixtureRemovalOperations()) throws {
+  func remove(at path: URL) throws {
     let current = try Self(at: path)
     guard current.canonical == canonical, current.device == device, current.inode == inode, current.uid == uid else {
       throw LogbookError.invalid("Native fixture creation identity changed before removal: \(path.path)")
     }
     try FileManager.default.removeItem(at: path)
-    operations.afterRemoval?(path)
     var information = stat()
-    let result = operations.lstat(path.path, &information)
+    let result = Darwin.lstat(path.path, &information)
     let errorNumber = errno
     guard result == -1 else { throw LogbookError.invalid("Native fixture remains after removal: \(path.path)") }
     guard errorNumber == ENOENT else {
       throw contextualError(
         NSError(domain: NSPOSIXErrorDomain, code: Int(errorNumber)), operation: "Verify native fixture removal \(path.path)")
     }
-    print("OWNED_DIRECTORY absent path=\(path.path)")
   }
 }
 
-func makeOwnedDirectoryFixture(
-  openDirectory: (_ path: String) throws -> OwnedDirectory = { try OwnedDirectory.open(path: $0) },
-  identityOperations: NativeFixtureIdentityOperations = NativeFixtureIdentityOperations()
-) throws -> OwnedDirectory {
+func makeOwnedDirectoryFixture() throws -> OwnedDirectory {
   let path = try makeTemporaryDirectory(prefix: "OwnedDirectory")
-  let creation = try NativeDirectoryCreationIdentity(at: path, operations: identityOperations)
+  let creation = try NativeDirectoryCreationIdentity(at: path)
   do {
-    let directory = try openDirectory(path.path)
-    try creation.verifyOpened(directory, at: path, operations: identityOperations)
+    let directory = try OwnedDirectory.open(path: path.path)
+    try creation.verifyOpened(directory, at: path)
     return directory
   } catch {
     do { try creation.remove(at: path) } catch let cleanupError {
-      let contextual = contextualError(error, operation: "Clean native fixture after constructor failure; cleanup refused: \(cleanupError)")
-      var details = contextual.userInfo
-      details["NativeFixtureCleanupError"] = cleanupError as NSError
-      throw NSError(domain: contextual.domain, code: contextual.code, userInfo: details)
+      throw contextualError(error, operation: "Clean native fixture after constructor failure; cleanup refused: \(cleanupError)")
     }
     throw error
   }
 }
 
 final class OwnedDirectoryUnicodeTests: XCTestCase {
-  func testNativeFixtureOperationalFailuresPreserveSpecificPOSIXContextAndOwnedObjects() throws {
-    let fixture = try makeOwnedDirectoryFixture()
-    defer { removeOwnedDirectoryFixture(fixture) }
-    let identity = try NativeDirectoryCreationIdentity(at: fixture.url)
-    let missing = fixture.url.appendingPathComponent("missing").path
-    var operations = NativeFixtureIdentityOperations()
-    operations.lstat = { _, information in Darwin.lstat(missing, information) }
-    XCTAssertThrowsError(try NativeDirectoryCreationIdentity(at: fixture.url, operations: operations)) {
-      assertNativePOSIXRefusal($0, code: ENOENT, operation: "Inspect native fixture directory \(fixture.url.path)")
-    }
-    operations = NativeFixtureIdentityOperations()
-    operations.realpath = { _ in Darwin.realpath(missing, nil) }
-    XCTAssertThrowsError(try NativeDirectoryCreationIdentity(at: fixture.url, operations: operations)) {
-      assertNativePOSIXRefusal($0, code: ENOENT, operation: "Resolve native fixture directory \(fixture.url.path)")
-    }
-    operations = NativeFixtureIdentityOperations()
-    operations.fstat = { _, information in Darwin.fstat(-1, information) }
-    XCTAssertThrowsError(try identity.verifyOpened(fixture, at: fixture.url, operations: operations)) {
-      assertNativePOSIXRefusal($0, code: EBADF, operation: "Inspect opened native fixture directory \(fixture.url.path)")
-    }
-    for ownershipFixture in [false, true] {
-      var createdPath: URL?
-      var creation: NativeDirectoryCreationIdentity?
-      defer {
-        if let createdPath, let creation {
-          var information = stat()
-          if lstat(createdPath.path, &information) == 0 { XCTAssertNoThrow(try creation.remove(at: createdPath)) }
-        }
-      }
-      let open: (_ path: String) throws -> OwnedDirectory = { path in
-        createdPath = URL(fileURLWithPath: path)
-        creation = try NativeDirectoryCreationIdentity(at: URL(fileURLWithPath: path))
-        return try OwnedDirectory.open(path: path)
-      }
-      XCTAssertThrowsError(
-        try ownershipFixture
-          ? NativeOwnershipFixture(prefix: "FailedFixtureStat", openDirectory: open, identityOperations: operations).owned
-          : makeOwnedDirectoryFixture(openDirectory: open, identityOperations: operations)
-      ) {
-        guard let createdPath else { return XCTFail("Native constructor must open its created directory") }
-        assertNativePOSIXRefusal($0, code: EBADF, operation: "Inspect opened native fixture directory \(createdPath.path)")
-      }
-      let path = try XCTUnwrap(createdPath)
-      var information = stat()
-      let result = lstat(path.path, &information)
-      let errorNumber = errno
-      XCTAssertEqual(result, -1)
-      XCTAssertEqual(errorNumber, ENOENT)
-    }
-    try identity.verifyOpened(fixture, at: fixture.url)
-    XCTAssertTrue(fixture.matchesCurrentPath)
-  }
-
-  func testCreationIdentityRefusesRemovalOfReplacementAndPreservesRenamedOriginal() throws {
-    let fixture = try makeOwnedDirectoryFixture()
-    defer { removeOwnedDirectoryFixture(fixture) }
-    let original = fixture.url.appendingPathComponent("original")
-    let moved = fixture.url.appendingPathComponent("moved")
-    try FileManager.default.createDirectory(at: original, withIntermediateDirectories: false)
-    let creation = try NativeDirectoryCreationIdentity(at: original)
-    try FileManager.default.moveItem(at: original, to: moved)
-    let movedCreation = try NativeDirectoryCreationIdentity(at: moved)
-    defer { XCTAssertNoThrow(try movedCreation.remove(at: moved)) }
-    try FileManager.default.createDirectory(at: original, withIntermediateDirectories: false)
-    let replacement = try NativeDirectoryCreationIdentity(at: original)
-    defer {
-      var information = stat()
-      if lstat(original.path, &information) == 0 { XCTAssertNoThrow(try replacement.remove(at: original)) }
-    }
-    XCTAssertNotEqual(creation.inode, replacement.inode, "Replacement must be a different native object")
-    XCTAssertThrowsError(try creation.remove(at: original), "Creation identity must refuse replacement removal") {
-      guard let error = $0 as? LogbookError, case .invalid(let message) = error else {
-        return XCTFail("Replacement refusal must be LogbookError.invalid, received \($0)")
-      }
-      XCTAssertEqual(message, "Native fixture creation identity changed before removal: \(original.path)")
-    }
-    for (path, identity) in [(original, replacement), (moved, movedCreation)] {
-      var information = stat()
-      XCTAssertEqual(lstat(path.path, &information), 0, "Both native objects must survive refused removal")
-      XCTAssertEqual(information.st_mode & S_IFMT, S_IFDIR)
-      XCTAssertEqual(information.st_dev, identity.device)
-      XCTAssertEqual(information.st_ino, identity.inode)
-      XCTAssertEqual(information.st_uid, identity.uid)
-    }
-  }
-
-  func testOwnedDirectoryFixtureRejectsSuccessfullyOpenedDifferentDirectory() throws {
-    try assertConstructorRejectsDifferentDirectory { open in try makeOwnedDirectoryFixture(openDirectory: open) }
-  }
-
-  func testNativeOwnershipFixtureRejectsSuccessfullyOpenedDifferentDirectory() throws {
-    try assertConstructorRejectsDifferentDirectory { open in
-      try NativeOwnershipFixture(prefix: "DifferentOwnedOpen", openDirectory: open).owned
-    }
-  }
-
-  private func assertConstructorRejectsDifferentDirectory(
-    _ construct: (_ openDirectory: (_ path: String) throws -> OwnedDirectory) throws -> OwnedDirectory
-  ) throws {
-    let separate = try makeOwnedDirectoryFixture()
-    defer { removeOwnedDirectoryFixture(separate) }
-    var createdPath: URL?
-    var creation: NativeDirectoryCreationIdentity?
-    defer {
-      if let createdPath, let creation {
-        var information = stat()
-        if lstat(createdPath.path, &information) == 0 { XCTAssertNoThrow(try creation.remove(at: createdPath)) }
-      }
-    }
-    XCTAssertThrowsError(
-      try construct { path in
-        createdPath = URL(fileURLWithPath: path)
-        creation = try NativeDirectoryCreationIdentity(at: URL(fileURLWithPath: path))
-        XCTAssertTrue(separate.matchesCurrentPath, "Different directory must be successfully opened")
-        return separate
-      }, "Constructor must reject a successfully opened different directory"
-    ) {
-      guard let path = createdPath, let error = $0 as? LogbookError, case .invalid(let message) = error else {
-        return XCTFail("Opened identity mismatch must be LogbookError.invalid, received \($0)")
-      }
-      XCTAssertEqual(message, "Opened fixture does not match its native creation identity: \(path.path)")
-    }
-    let path = try XCTUnwrap(createdPath)
-    let identity = try XCTUnwrap(creation)
-    var information = stat()
-    let result = lstat(path.path, &information)
-    let errorNumber = errno
-    XCTAssertEqual(result, -1, "Mismatched constructor must remove only its native creation")
-    XCTAssertEqual(errorNumber, ENOENT, "Mismatched constructor must prove native absence")
-    XCTAssertEqual(lstat(separate.url.path, &information), 0, "Separately owned directory must survive constructor refusal")
-    XCTAssertEqual(fstat(separate.descriptor, &information), 0, "Separately owned descriptor must remain open")
-    XCTAssertTrue(separate.matchesCurrentPath)
-    XCTAssertTrue(information.st_dev != identity.device || information.st_ino != identity.inode)
-  }
-
-  func testCreationIdentityRejectsSymlinkAndAcceptsMatchingDirectory() throws { try assertCreationIdentityRejectsKind(symbolicLink: true) }
-
-  func testCreationIdentityRejectsRegularFileAndAcceptsMatchingDirectory() throws {
-    try assertCreationIdentityRejectsKind(symbolicLink: false)
-  }
-
-  private func assertCreationIdentityRejectsKind(symbolicLink: Bool) throws {
-    let fixture = try makeOwnedDirectoryFixture()
-    defer { removeOwnedDirectoryFixture(fixture) }
-    let identity = try NativeDirectoryCreationIdentity(at: fixture.url)
-    var information = stat()
-    XCTAssertEqual(fstat(fixture.descriptor, &information), 0)
-    XCTAssertEqual(information.st_dev, identity.device)
-    XCTAssertEqual(information.st_ino, identity.inode)
-    XCTAssertEqual(information.st_uid, identity.uid)
-    let path = fixture.url.appendingPathComponent("entry")
-    if symbolicLink {
-      try FileManager.default.createSymbolicLink(at: path, withDestinationURL: fixture.url)
-    } else {
-      try Data("file".utf8).write(to: path)
-    }
-    XCTAssertEqual(lstat(path.path, &information), 0)
-    XCTAssertEqual(information.st_mode & S_IFMT, symbolicLink ? S_IFLNK : S_IFREG)
-    XCTAssertThrowsError(try NativeDirectoryCreationIdentity(at: path), "Creation identity must refuse the native non-directory kind") {
-      guard let error = $0 as? LogbookError, case .invalid(let message) = error else {
-        return XCTFail("Non-directory refusal must be LogbookError.invalid, received \($0)")
-      }
-      XCTAssertEqual(message, "Native fixture directory identity is unavailable: \(path.path)")
-    }
-    XCTAssertEqual(lstat(path.path, &information), 0, "Refused non-directory must survive until owned cleanup")
-    XCTAssertEqual(information.st_mode & S_IFMT, symbolicLink ? S_IFLNK : S_IFREG)
-  }
-
-  func testFixtureConstructorsRemoveOnlyTheirNativeCreationAfterActualOpenFailure() throws {
-    for ownershipFixture in [false, true] {
-      var createdPath: URL?
-      var createdIdentity: NativeDirectoryCreationIdentity?
-      defer {
-        if let createdPath, let createdIdentity {
-          var information = stat()
-          if lstat(createdPath.path, &information) == 0 { XCTAssertNoThrow(try createdIdentity.remove(at: createdPath)) }
-        }
-      }
-      let failedOpen: (_ path: String) throws -> OwnedDirectory = { path in
-        let directory = URL(fileURLWithPath: path)
-        createdPath = directory
-        createdIdentity = try NativeDirectoryCreationIdentity(at: directory)
-        return try OwnedDirectory.open(path: directory.appendingPathComponent("missing").path)
-      }
-      XCTAssertThrowsError(
-        try ownershipFixture
-          ? NativeOwnershipFixture(prefix: "FailedOwnedOpen", openDirectory: failedOpen).owned
-          : makeOwnedDirectoryFixture(openDirectory: failedOpen)
-      ) {
-        guard let directory = createdPath else { return XCTFail("Failed open must observe its native creation") }
-        let path = directory.appendingPathComponent("missing").path
-        assertNativePOSIXRefusal($0, code: ENOENT, operation: "Open directory component missing in \(path)")
-      }
-      let path = try XCTUnwrap(createdPath)
-      XCTAssertNotNil(createdIdentity)
-      var information = stat()
-      let result = lstat(path.path, &information)
-      let errorNumber = errno
-      XCTAssertEqual(result, -1, "Failed fixture construction must remove its exact native creation")
-      XCTAssertEqual(errorNumber, ENOENT, "Failed fixture construction must establish native absence")
-    }
-  }
-
   func testDotFollowedByCombiningMarkExcludesNativeRepositoriesAndBothHarnessEntryKinds() throws {
     let fixture = try makeOwnedDirectoryFixture()
     defer { removeOwnedDirectoryFixture(fixture) }

@@ -98,9 +98,7 @@ func captureFixtureGit(_ arguments: [String], directory: OwnedDirectory, options
   return output.standardOutput
 }
 
-func runGit(_ arguments: [String], at directory: URL, inherited: [String: String] = fixtureRuntime.environment) throws {
-  try fixtureGit(arguments, at: directory, options: FixtureGitOptions(inherited: inherited))
-}
+func runGit(_ arguments: [String], at directory: URL) throws { try fixtureGit(arguments, at: directory, options: FixtureGitOptions()) }
 
 func initializeRepository(at url: URL, branch: String = "main") throws {
   try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
