@@ -71,12 +71,10 @@ final class StoreConnectionGate: @unchecked Sendable {
   private var entered = false
   private var cancellationObserved = false
   private let runtime: LogbookRuntime
-  let cancelOnRelease: Bool
   let observeCancellationWhileHeld: Bool
   let resume = DispatchSemaphore(value: 0)
-  init(runtime: LogbookRuntime, cancelOnRelease: Bool = true, observeCancellationWhileHeld: Bool = false) {
+  init(runtime: LogbookRuntime, observeCancellationWhileHeld: Bool = false) {
     self.runtime = runtime
-    self.cancelOnRelease = cancelOnRelease
     self.observeCancellationWhileHeld = observeCancellationWhileHeld
   }
   func arm() { lock.withLock { armed = true } }
@@ -91,7 +89,6 @@ final class StoreConnectionGate: @unchecked Sendable {
       while resume.wait(timeout: .now() + 0.01) == .timedOut && runtime.monotonicNow() < deadline {
         if observeCancellationWhileHeld { lock.withLock { cancellationObserved = Task.isCancelled } }
       }
-      if cancelOnRelease { withUnsafeCurrentTask { $0?.cancel() } }
       lock.withLock { cancellationObserved = Task.isCancelled }
     }
   }
@@ -148,7 +145,7 @@ private final class PausedSecondDiscovery: WorkDiscovering, @unchecked Sendable 
 private final class HeldDiagnosticDiscovery: WorkDiscovering, @unchecked Sendable {
   private let lock = NSLock()
   private var scans = 0
-  let gate = StoreConnectionGate(runtime: fixtureRuntime, cancelOnRelease: false, observeCancellationWhileHeld: true)
+  let gate = StoreConnectionGate(runtime: fixtureRuntime, observeCancellationWhileHeld: true)
   let holdScan: Int
   let issues: [ScanDiagnostic]
   init(holdScan: Int = 2, issues: [ScanDiagnostic] = []) {
@@ -269,8 +266,8 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
       try FileManager.default.createDirectory(at: path, withIntermediateDirectories: false)
       _ = try seed.addWorkspace(path: path.path)
     }
-    let earlier = StoreConnectionGate(runtime: fixtureRuntime, cancelOnRelease: false)
-    let latest = StoreConnectionGate(runtime: fixtureRuntime, cancelOnRelease: false)
+    let earlier = StoreConnectionGate(runtime: fixtureRuntime)
+    let latest = StoreConnectionGate(runtime: fixtureRuntime)
     let writes = SnapshotReadCount()
     let armWrite = DispatchSemaphore(value: 0)
     let store = LogbookStore(
@@ -317,7 +314,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
       try FileManager.default.createDirectory(at: path, withIntermediateDirectories: false)
       _ = try seed.addWorkspace(path: path.path)
     }
-    let gate = StoreConnectionGate(runtime: fixtureRuntime, cancelOnRelease: false)
+    let gate = StoreConnectionGate(runtime: fixtureRuntime)
     let failOnce = DispatchSemaphore(value: 0)
     let reads = SnapshotReadCount()
     let store = LogbookStore(
@@ -378,8 +375,8 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
       try FileManager.default.createDirectory(at: path, withIntermediateDirectories: false)
       return try seed.addWorkspace(path: path.path)
     }
-    let writeGate = StoreConnectionGate(runtime: fixtureRuntime, cancelOnRelease: false)
-    let recoveryGate = StoreConnectionGate(runtime: fixtureRuntime, cancelOnRelease: false)
+    let writeGate = StoreConnectionGate(runtime: fixtureRuntime)
+    let recoveryGate = StoreConnectionGate(runtime: fixtureRuntime)
     let failOnce = DispatchSemaphore(value: 0)
     let workspaceReads = SnapshotReadCount()
     let store = LogbookStore(
@@ -441,7 +438,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
       try FileManager.default.createDirectory(at: path, withIntermediateDirectories: false)
       return try seed.addWorkspace(path: path.path)
     }
-    let gate = StoreConnectionGate(runtime: fixtureRuntime, cancelOnRelease: false)
+    let gate = StoreConnectionGate(runtime: fixtureRuntime)
     let entries = SnapshotReadCount()
     let earlyConnection = expectation(description: "Later reorder must not enter storage while its predecessor is held")
     earlyConnection.isInverted = true
@@ -491,7 +488,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
       let first = try seed.addWorkspace(path: roots[0].path)
       let second = try seed.addWorkspace(path: roots[1].path)
       let claim = try registerWork(in: seed, repositoryPath: roots[0].path)
-      let gate = StoreConnectionGate(runtime: fixtureRuntime, cancelOnRelease: false)
+      let gate = StoreConnectionGate(runtime: fixtureRuntime)
       let store = LogbookStore(
         runtime: fixtureRuntime, databaseURL: seed.databaseURL,
         testHooks: LogbookStoreTestHooks(connectionPrepared: { _ in gate.pauseIfArmed() }))
@@ -1655,7 +1652,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     let fixture = try await makeFixture()
     defer { try? FileManager.default.removeItem(at: fixture.directory) }
     let model = fixture.model
-    let gate = StoreConnectionGate(runtime: fixtureRuntime, cancelOnRelease: false)
+    let gate = StoreConnectionGate(runtime: fixtureRuntime)
     gate.arm()
     defer { gate.resume.signal() }
     model.inventoryPrepared = { if $0 == .store { gate.pauseIfArmed() } }
@@ -1697,7 +1694,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
       runtime: fixtureRuntime.replacingNow({ fixture.now }), store: fixture.store, discovery: discovery,
       harnessActivityDiscovery: StubHarnessActivityDiscovery())
     await model.refresh()
-    let gate = StoreConnectionGate(runtime: fixtureRuntime, cancelOnRelease: false)
+    let gate = StoreConnectionGate(runtime: fixtureRuntime)
     gate.arm()
     defer { gate.resume.signal() }
     model.inventoryPrepared = { if $0 == .store { gate.pauseIfArmed() } }
@@ -1729,7 +1726,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     let fixture = try await makeFixture()
     defer { try? FileManager.default.removeItem(at: fixture.directory) }
     let model = fixture.model
-    let gate = StoreConnectionGate(runtime: fixtureRuntime, cancelOnRelease: false)
+    let gate = StoreConnectionGate(runtime: fixtureRuntime)
     gate.arm()
     defer { gate.resume.signal() }
     model.inventoryPrepared = { if $0 == .scan { gate.pauseIfArmed() } }
@@ -1770,7 +1767,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     let model = LogbookModel(
       runtime: fixtureRuntime, store: store, discovery: discovery, harnessActivityDiscovery: StubHarnessActivityDiscovery())
     await model.refresh()
-    let gate = StoreConnectionGate(runtime: fixtureRuntime, cancelOnRelease: false)
+    let gate = StoreConnectionGate(runtime: fixtureRuntime)
     gate.arm()
     defer { gate.resume.signal() }
     model.inventoryPrepared = { if $0 == .scan { gate.pauseIfArmed() } }
@@ -1804,7 +1801,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
   func testFailedReorderRecoveryInvalidatesInventoryForChangedGrants() async throws {
     let fixture = try await makeFixture(refresh: false)
     defer { try? FileManager.default.removeItem(at: fixture.directory) }
-    let gate = StoreConnectionGate(runtime: fixtureRuntime, cancelOnRelease: false)
+    let gate = StoreConnectionGate(runtime: fixtureRuntime)
     defer { gate.resume.signal() }
     let failOnce = DispatchSemaphore(value: 0)
     let store = LogbookStore(
@@ -1855,7 +1852,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
       harnessActivityDiscovery: harnessActivityDiscovery)
 
     let completion = fixture.now.addingTimeInterval(120)
-    let gate = StoreConnectionGate(runtime: fixtureRuntime, cancelOnRelease: false)
+    let gate = StoreConnectionGate(runtime: fixtureRuntime)
     gate.arm()
     defer { gate.resume.signal() }
     model.inventoryPrepared = { if $0 == .scan { gate.pauseIfArmed() } }
@@ -2220,7 +2217,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
       workspaceID: workspace.id, repositoryPath: first.repositoryPath, repositoryName: "repo", branch: "feature/second",
       lastCommitSubject: "Second")
     let discovery = PausedSecondDiscovery(item: first, secondItem: second)
-    let gate = StoreConnectionGate(runtime: fixtureRuntime, cancelOnRelease: false)
+    let gate = StoreConnectionGate(runtime: fixtureRuntime)
     defer {
       gate.resume.signal()
       discovery.resume.signal()
@@ -2279,7 +2276,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
         workspaceID: workspace.id, repositoryPath: root.appendingPathComponent("repo").path, repositoryName: "repo", branch: "feature",
         lastCommitSubject: "Work"), pausedScanNumber: 3)
     defer { discovery.resume.signal() }
-    let gate = StoreConnectionGate(runtime: fixtureRuntime, cancelOnRelease: false)
+    let gate = StoreConnectionGate(runtime: fixtureRuntime)
     defer { gate.resume.signal() }
     let store = LogbookStore(
       runtime: fixtureRuntime.replacingNow(clock.callAsFunction), databaseURL: seed.databaseURL,
@@ -2333,7 +2330,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
       item: DiscoveredWork(
         workspaceID: workspace.id, repositoryPath: root.appendingPathComponent("repo").path, repositoryName: "repo", branch: "feature",
         lastCommitSubject: "Work"), secondDiagnostics: ["Replacement discovery omission"], pausedScanNumber: 3)
-    let gate = StoreConnectionGate(runtime: fixtureRuntime, cancelOnRelease: false)
+    let gate = StoreConnectionGate(runtime: fixtureRuntime)
     defer {
       gate.resume.signal()
       discovery.resume.signal()

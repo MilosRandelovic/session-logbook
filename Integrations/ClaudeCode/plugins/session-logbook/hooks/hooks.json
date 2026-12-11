@@ -2,7 +2,7 @@
   "hooks": {
     "PostToolUse": [
       {
-        "matcher": "Bash|Edit|Write|NotebookEdit|mcp__session-logbook__register_work$",
+        "matcher": "Bash|Edit|Write|NotebookEdit|mcp__plugin_session-logbook_session-logbook__register_work$",
         "hooks": [
           {
             "type": "mcp_tool",

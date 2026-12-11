@@ -1257,7 +1257,7 @@ private struct HostedMenuUpdates: View {
       runtime: fixtureRuntime, store: fixture.store, discovery: NativeControlDiscovery(),
       harnessActivityDiscovery: NativeControlHarnessDiscovery())
     await model.refresh()
-    let gate = StoreConnectionGate(runtime: fixtureRuntime, cancelOnRelease: false)
+    let gate = StoreConnectionGate(runtime: fixtureRuntime)
     gate.arm()
     model.maintenance.beforeMutation = { _ in gate.pauseIfArmed() }
     let defaults = try XCTUnwrap(UserDefaults(suiteName: fixture.directory.appendingPathComponent("preferences").path))
@@ -1437,7 +1437,7 @@ private struct HostedMenuUpdates: View {
 
   func testHostedComposerRefreshTeardownCancelsAndJoinsItsTask() async throws {
     let f = try MailboxFixture()
-    let gate = StoreConnectionGate(runtime: fixtureRuntime, cancelOnRelease: false, observeCancellationWhileHeld: true)
+    let gate = StoreConnectionGate(runtime: fixtureRuntime, observeCancellationWhileHeld: true)
     defer { gate.resume.signal() }
     let store = LogbookStore(
       runtime: fixtureRuntime, databaseURL: f.store.databaseURL,
@@ -1472,7 +1472,7 @@ private struct HostedMenuUpdates: View {
     let seed = LogbookStore(runtime: fixtureRuntime, databaseURL: fixture.directory.appendingPathComponent("logbook.sqlite3"))
     _ = try seed.addWorkspace(path: fixture.directory.path)
     let claim = try registerWork(in: seed, repositoryPath: fixture.directory.path)
-    let gate = StoreConnectionGate(runtime: fixtureRuntime, cancelOnRelease: false, observeCancellationWhileHeld: true)
+    let gate = StoreConnectionGate(runtime: fixtureRuntime, observeCancellationWhileHeld: true)
     let hostRefresh = expectation(description: "Hosted ContentView starts its actual refresh task")
     let observeRefresh = DispatchSemaphore(value: 0)
     let store = LogbookStore(
@@ -2480,7 +2480,7 @@ extension NativeControlAccessibilityTests {
     let host = try NeverOrderedCleanupHost(model: model, defaults: defaults)
     defer { host.close() }
     let panel = host.panel
-    let gate = StoreConnectionGate(runtime: fixtureRuntime, cancelOnRelease: false)
+    let gate = StoreConnectionGate(runtime: fixtureRuntime)
     model.maintenance.beforeMutation = { _ in gate.pauseIfArmed() }
     do {
       model.showCleanup(.entry(repository: fixture.repository.path, branch: "feature/finished", worktreePath: fixture.checkout.path))

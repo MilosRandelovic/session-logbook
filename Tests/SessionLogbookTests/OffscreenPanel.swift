@@ -5,48 +5,22 @@ import XCTest
 ///
 /// A command-line test process starts with the `.prohibited` activation policy, which the system never activates, and no
 /// fixture changes it: switching to `.accessory` and back takes focus from the frontmost app. `OffscreenPanel` runs this check
-/// when a panel is created and again when it closes. `testBackgroundObservationNamesEachWayOfLeavingTheBackground` has a case for each answer
-/// `Observation.failures` gives, while the calls to `assertBackground()` and the reading of the live process into an `Observation`
-/// have none, because a failing case would have to show a window or take focus, so those are held by review.
+/// when a panel is created and again when it closes.
 @MainActor enum BackgroundHosting {
-  /// What `assertBackground` judges, as plain values so each answer can be tested without a real window on a screen.
-  struct Observation {
-    struct Window {
-      var name: String
-      var isKey: Bool
-      var frame: NSRect
-    }
-
-    var policy: NSApplication.ActivationPolicy
-    var isActive: Bool
-    var visibleWindows: [Window]
-    var screens: [NSRect]
-
-    /// One message for each way the process could have taken focus or shown a window; empty when it stayed in the background.
-    var failures: [String] {
-      var failures: [String] = []
-      if policy != .prohibited { failures.append("activation policy is not prohibited") }
-      if isActive { failures.append("application is active") }
-      for window in visibleWindows {
-        if window.isKey { failures.append("\(window.name) is key") }
-        if screens.contains(where: { $0.intersects(window.frame) }) {
-          failures.append("\(window.name) touches a screen at \(window.frame)")
-        }
-      }
-      return failures
-    }
-  }
-
   /// Fails when the process could have taken focus or shown a window: it is not `.prohibited`, it is active, or a visible window
   /// is key or touches a screen.
   static func assertBackground(file: StaticString = #filePath, line: UInt = #line) {
     let application = NSApplication.shared
-    let observation = Observation(
-      policy: application.activationPolicy(), isActive: application.isActive,
-      visibleWindows: application.windows.filter(\.isVisible).map {
-        Observation.Window(name: String(describing: type(of: $0)), isKey: $0.isKeyWindow, frame: $0.frame)
-      }, screens: NSScreen.screens.map(\.frame))
-    XCTAssertEqual(observation.failures, [], file: file, line: line)
+    let screens = NSScreen.screens.map(\.frame)
+    var failures: [String] = []
+    if application.activationPolicy() != .prohibited { failures.append("activation policy is not prohibited") }
+    if application.isActive { failures.append("application is active") }
+    for window in application.windows where window.isVisible {
+      let name = String(describing: type(of: window))
+      if window.isKeyWindow { failures.append("\(name) is key") }
+      if screens.contains(where: { $0.intersects(window.frame) }) { failures.append("\(name) touches a screen at \(window.frame)") }
+    }
+    XCTAssertEqual(failures, [], file: file, line: line)
   }
 }
 

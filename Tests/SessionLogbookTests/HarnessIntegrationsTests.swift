@@ -464,7 +464,7 @@ final class HarnessIntegrationsTests: XCTestCase {
         expectedServer = "session-logbook"
         expectedHarness = "codex"
       case .claudeCode:
-        expectedMatcher = "Bash|Edit|Write|NotebookEdit|mcp__session-logbook__register_work$"
+        expectedMatcher = "Bash|Edit|Write|NotebookEdit|mcp__plugin_session-logbook_session-logbook__register_work$"
         expectedServer = "plugin:session-logbook:session-logbook"
         expectedHarness = "claude-code"
       }
@@ -475,14 +475,31 @@ final class HarnessIntegrationsTests: XCTestCase {
       XCTAssertEqual(hook["server"] as? String, expectedServer)
       XCTAssertEqual(hook["tool"] as? String, "observe_activity")
       XCTAssertEqual(hook["timeout"] as? Int, 5)
+      let configuration = try XCTUnwrap(
+        JSONSerialization.jsonObject(with: Data(contentsOf: plugin.appendingPathComponent(".mcp.json"))) as? [String: Any])
+      if harness == .claudeCode {
+        // hooks.json and the test's expectedServer and expectedMatcher are hand-written, so one wrong name can sit in both and still agree.
+        // Claude Code names a plugin's MCP tools mcp__plugin_<plugin>_<server>__<tool>, and an mcp_tool hook addresses that server
+        // as plugin:<plugin>:<server>. So the hook's server must be the one built from the plugin's manifest name and its .mcp.json
+        // server key, and the matcher must name register_work under the hook's server, its colons written as underscores. This
+        // holds for names made of ASCII letters, digits, _ and -, which Claude Code keeps unchanged.
+        let pluginName = try XCTUnwrap(manifest["name"] as? String)
+        XCTAssertEqual(configuration.count, 1)
+        let serverKey = try XCTUnwrap(configuration.keys.first)
+        let hookServer = try XCTUnwrap(hook["server"] as? String)
+        XCTAssertEqual(hookServer, "plugin:\(pluginName):\(serverKey)")
+        let registrationAlternative = "mcp__" + hookServer.replacingOccurrences(of: ":", with: "_") + "__register_work$"
+        let matcher = try XCTUnwrap(postToolUse.first?["matcher"] as? String)
+        XCTAssertTrue(
+          matcher.split(separator: "|").map(String.init).contains(registrationAlternative),
+          "The matcher must name the register_work tool Claude Code generates for the server the hook calls")
+      }
       let input = try XCTUnwrap(hook["input"] as? [String: Any])
       XCTAssertEqual(input["sessionId"] as? String, "${session_id}")
       XCTAssertEqual(input["harness"] as? String, expectedHarness)
       XCTAssertEqual(input["workingDirectory"] as? String, "${cwd}")
       XCTAssertEqual(input["event"] as? String, "${tool_name}")
 
-      let configuration = try XCTUnwrap(
-        JSONSerialization.jsonObject(with: Data(contentsOf: plugin.appendingPathComponent(".mcp.json"))) as? [String: Any])
       let server: [String: Any]
       switch harness {
       case .grok: throw LogbookError.invalid("Grok direct plugin is tested separately")

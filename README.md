@@ -130,6 +130,43 @@ Set `SESSIONLOGBOOK_DATABASE_PATH` to use another database during development or
 
 The app and MCP processes access the same local SQLite database in WAL mode. MCP processes and activity hooks can continue writing while the UI is closed. Codex and Claude hooks send session identity, harness, working directory, and event type. Grok sends a complete bounded native event to the local hook on stdin; the adapter ignores other fields and passes only session identity, working directory, and harness-derived activity to the store. The harness fallback reads bounded transcript bytes in chunks, up to 2 MiB per file; those bytes can include prompts and tool data. It extracts session identity, working directory, and branch from those bytes, and takes the activity date from the opened file's modification time. Grok discovery instead reads only bounded `summary.json` files in its session store, extracting `info.id`, `info.cwd` and `last_active_at`; it does not read Grok conversation logs or use title-edit times as activity. For title display on verified sessions, the scan also reads Grok’s optional `generated_title` or up to the last 64 KiB of the already opened Claude transcript for matching `custom-title` and `ai-title` records. It checks Claude's `isSidechain` marker to filter sidechain records. The marker is used transiently and is not retained or displayed. Other fields are ignored and are not retained or displayed. For Codex chat names, Session Logbook also reads up to the most recent 1 MiB of `~/.codex/session_index.jsonl` and matches titles to existing Codex session IDs. A title supplied by the session takes precedence. Session Logbook does not upload the database.
 
+## Cross-harness messages (preview)
+
+In **Settings → Session Messaging**, enable communication, then choose **Codex**, **Claude Code**, or **Grok** for automatic wake-up. An eligible session connects its inbox when it calls `register_work`. An existing session can register its work again. Other harnesses can use `open_inbox` for manual delivery. Waking a session can consume model quota. Turning off a harness switches its connected inboxes to manual delivery. Turning off communication disconnects all inboxes.
+
+Use **Send test to session…** to test a registered recipient. Refresh sessions and receipts to see its acknowledgement. **File → Session Messages… → New Message…** lets you choose a connected session and send it a message. Refresh Session Messages to see acknowledgements and replies. A pull-only session receives your message when it next reads its inbox. A session with automatic delivery enabled gets the usual wake notice. The message is attributed to you and the separate automated notice identifies Session Logbook as its author.
+
+Codex uses the local Homebrew CLI and its app-server daemon. Enabling Codex starts the daemon. If it has stopped, run `codex app-server daemon start`. An unattended recipient needs its normal Codex tool policy to permit `open_inbox`, `read_messages` and `acknowledge_message` in the resumed chat. Configure these specific tools for the trusted project or integration. A CLI override on the setup turn may be lost on resume. Receipt in the intended chat is the end-to-end check.
+
+For a **standalone MCP server named `session-logbook`**, these are the narrow Codex permissions used by the idle-chat test. Put them in your Codex config, or in `.codex/config.toml` in a trusted project to limit their scope. The registration permission is only needed for unattended work registration.
+
+```toml
+[mcp_servers.session-logbook.tools.register_work]
+approval_mode = "approve"
+[mcp_servers.session-logbook.tools.open_inbox]
+approval_mode = "approve"
+[mcp_servers.session-logbook.tools.read_messages]
+approval_mode = "approve"
+[mcp_servers.session-logbook.tools.acknowledge_message]
+approval_mode = "approve"
+```
+
+For a plugin-owned server, use Codex’s [plugin-scoped MCP tool policy](https://developers.openai.com/plugins/build/plugins) with the installed plugin ID and server name. Managed policy still applies.
+
+Grok uses its native persistent monitor in a running session. When the Grok preference is enabled, the registration result asks Grok to start the bundled inbox monitor. Approve that monitor if Grok prompts. An idle session can then wake and acknowledge messages while Session Logbook is closed. If the monitor stops, register again or reopen the inbox to start it. For unattended receipts, allow the following tools in your Grok permission configuration. Merge the entries into the existing allow list.
+
+```toml
+[permission]
+allow = [
+  "MCPTool(session-logbook__read_messages)",
+  "MCPTool(session-logbook__acknowledge_message)",
+]
+```
+
+Claude Code recipients can select `claude-channel` after repairing the bundled Claude integration and starting Claude Code with `--dangerously-load-development-channels plugin:session-logbook@session-logbook-app`. The bundled server advertises the channel capability; Claude still requires its own explicit startup consent for custom channels. Channels remain in research preview. For managed organizations, an administrator must set `channelsEnabled: true` in managed settings. When policy blocks channels, use `pull`. Existing sessions without that startup option use `pull` delivery once the updated MCP tools are available, reading their inbox at checkpoints. Registering MCP alone does not wake a session. See [Claude's channel reference](https://code.claude.com/docs/en/channels-reference).
+
+See the [messaging contract](docs/mcp-contract.md#session-messaging-preview) for retention, cleanup and capacity policy. Deletion is not secure erasure or a promise that the database file immediately shrinks. The mailbox works while the app is closed through the shared MCP database.
+
 ## Build from source
 
 Building requires macOS 14+, Swift 6, and Xcode 16 or later.
@@ -169,7 +206,7 @@ Assets/AppIcon.png            rendered fallback for older toolchains
 
 ## Versioning
 
-The current version is **1.0.1**. `SHORT_VERSION` in `scripts/common.sh` is the release version source. Bundle assembly writes it to `CFBundleShortVersionString`, and the About window and bundled MCP server read the version from the assembled app bundle. Release notes are maintained in [CHANGELOG.md](CHANGELOG.md).
+`SHORT_VERSION` in `scripts/common.sh` is the release version source. Bundle assembly writes it to `CFBundleShortVersionString` and to the version in each bundled integration's plugin manifest and the Claude Code marketplace entry, and the About window and bundled MCP server read the version from the assembled app bundle. Release notes are maintained in [CHANGELOG.md](CHANGELOG.md).
 
 ## Release
 
@@ -178,40 +215,3 @@ Pull requests to `main` run formatting, coverage, and app assembly in CI. Merge 
 ## License
 
 MIT — see [LICENSE](LICENSE).
-
-## Cross-harness messages (preview)
-
-In **Settings → Session Messaging**, enable communication, then choose **Codex**, **Claude Code**, or **Grok** for automatic wake-up. An eligible session connects its inbox when it calls `register_work`. An existing session can register its work again. Other harnesses can use `open_inbox` for manual delivery. Waking a session can consume model quota. Turning off a harness switches its connected inboxes to manual delivery. Turning off communication disconnects all inboxes.
-
-Use **Send test to session…** to test a registered recipient. Refresh sessions and receipts to see its acknowledgement. **File → Session Messages… → New Message…** lets you choose a connected session and send it a message. Refresh Session Messages to see acknowledgements and replies. A pull-only session receives your message when it next reads its inbox. A session with automatic delivery enabled gets the usual wake notice. The message is attributed to you and the separate automated notice identifies Session Logbook as its author.
-
-Codex uses the local Homebrew CLI and its app-server daemon. Enabling Codex starts the daemon. If it has stopped, run `codex app-server daemon start`. An unattended recipient needs its normal Codex tool policy to permit `open_inbox`, `read_messages` and `acknowledge_message` in the resumed chat. Configure these specific tools for the trusted project or integration. A CLI override on the setup turn may be lost on resume. Receipt in the intended chat is the end-to-end check.
-
-For a **standalone MCP server named `session-logbook`**, these are the narrow Codex permissions used by the idle-chat test. Put them in your Codex config, or in `.codex/config.toml` in a trusted project to limit their scope. The registration permission is only needed for unattended work registration.
-
-```toml
-[mcp_servers.session-logbook.tools.register_work]
-approval_mode = "approve"
-[mcp_servers.session-logbook.tools.open_inbox]
-approval_mode = "approve"
-[mcp_servers.session-logbook.tools.read_messages]
-approval_mode = "approve"
-[mcp_servers.session-logbook.tools.acknowledge_message]
-approval_mode = "approve"
-```
-
-For a plugin-owned server, use Codex’s [plugin-scoped MCP tool policy](https://developers.openai.com/plugins/build/plugins) with the installed plugin ID and server name. Managed policy still applies.
-
-Grok uses its native persistent monitor in a running session. When the Grok preference is enabled, the registration result asks Grok to start the bundled inbox monitor. Approve that monitor if Grok prompts. An idle session can then wake and acknowledge messages while Session Logbook is closed. If the monitor stops, register again or reopen the inbox to start it. For unattended receipts, allow the following tools in your Grok permission configuration. Merge the entries into the existing allow list.
-
-```toml
-[permission]
-allow = [
-  "MCPTool(session-logbook__read_messages)",
-  "MCPTool(session-logbook__acknowledge_message)",
-]
-```
-
-Claude Code recipients can select `claude-channel` after repairing the bundled Claude integration and starting Claude Code with `--dangerously-load-development-channels plugin:session-logbook@session-logbook-app`. The bundled server advertises the channel capability; Claude still requires its own explicit startup consent for custom channels. Channels remain in research preview. For managed organizations, an administrator must set `channelsEnabled: true` in managed settings. When policy blocks channels, use `pull`. Existing sessions without that startup option use `pull` delivery once the updated MCP tools are available, reading their inbox at checkpoints. Registering MCP alone does not wake a session. See [Claude's channel reference](https://code.claude.com/docs/en/channels-reference).
-
-See the [messaging contract](docs/mcp-contract.md#session-messaging-preview) for retention, cleanup and capacity policy. Deletion is not secure erasure or a promise that the database file immediately shrinks. The mailbox works while the app is closed through the shared MCP database.
