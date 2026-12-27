@@ -1432,7 +1432,7 @@ final class LogbookStoreCoverageTests: XCTestCase {
       capture: { query in
         clock.record(query)
         if query.arguments.first == "rev-parse" {
-          clock.advance(by: .seconds(2.8))
+          clock.advance(by: .seconds(1))
           return SubprocessOutput(status: 0, standardOutput: Data("\(repository.path)\n".utf8), standardError: Data())
         }
         return SubprocessOutput(status: 0, standardOutput: Data("refs/heads/main\n".utf8), standardError: Data())
@@ -1445,8 +1445,7 @@ final class LogbookStoreCoverageTests: XCTestCase {
     XCTAssertEqual(clock.queries.map(\.arguments), [["rev-parse", "--show-toplevel"], ["symbolic-ref", "--quiet", "HEAD"]])
     // A smaller cap per query would drop an observation when one Git query stalls on a busy Mac while the budget still has room.
     XCTAssertEqual(clock.queries.first?.timeout ?? 0, 3 - SubprocessCapture.readerCleanupReserve, accuracy: 0.001)
-    XCTAssertLessThan(clock.queries[1].timeout, 0.25)
-    XCTAssertGreaterThan(clock.queries[1].timeout, 0)
+    XCTAssertEqual(clock.queries[1].timeout, 3 - 1 - SubprocessCapture.readerCleanupReserve, accuracy: 0.001)
   }
 
   func testExpiredCheckoutEvidenceCannotAdoptOrMutateWork() throws {
