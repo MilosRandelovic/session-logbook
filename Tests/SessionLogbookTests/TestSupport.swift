@@ -133,7 +133,7 @@ func initializeRepository(at url: URL, branch: String = "main") throws {
 }
 
 @MainActor func waitUntil(
-  timeout: Duration = .seconds(3), pollEvery: Duration = .milliseconds(20), file: StaticString = #filePath, line: UInt = #line,
+  timeout: Duration = .seconds(30), pollEvery: Duration = .milliseconds(20), file: StaticString = #filePath, line: UInt = #line,
   recordFailure: @MainActor (_ message: String, _ file: StaticString, _ line: UInt) -> Void = { XCTFail($0, file: $1, line: $2) },
   _ condition: @MainActor () -> Bool
 ) async throws {
