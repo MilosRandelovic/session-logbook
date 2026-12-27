@@ -18,14 +18,11 @@ enum ScriptFixture {
   /// A `codesign` stand-in that succeeds only when its last argument is an existing path, so a bundle path split at a space fails.
   static let codesignStub = "#!/bin/sh\nfor last; do :; done\n[ -e \"$last\" ]\n"
 
-  static func bash(
-    _ arguments: [String], environment: [String: String] = [:], stubs: URL? = nil, timeout: TimeInterval = 60,
-    maximumOutputBytes: Int = 8 * 1_024 * 1_024
-  ) throws -> ScriptResult {
+  static func bash(_ arguments: [String], environment: [String: String] = [:], stubs: URL? = nil) throws -> ScriptResult {
     var merged = fixtureRuntime.environment.merging(environment) { _, new in new }
     if let stubs { merged["PATH"] = stubs.path + ":" + (merged["PATH"] ?? "/usr/bin:/bin") }
     let output = try SubprocessCapture(runtime: fixtureRuntime).run(
-      executable: URL(fileURLWithPath: "/bin/bash"), arguments: arguments, timeout: timeout, maximumOutputBytes: maximumOutputBytes,
+      executable: URL(fileURLWithPath: "/bin/bash"), arguments: arguments, timeout: 60, maximumOutputBytes: 8 * 1_024 * 1_024,
       environment: merged, afterLaunch: nil)
     return ScriptResult(
       status: output.status, standardOutput: String(decoding: output.standardOutput, as: UTF8.self),
@@ -44,7 +41,7 @@ struct BundleFixtureError: Error, CustomStringConvertible { let description: Str
 
 enum BundleFixture {
   /// Assembles the app bundle in `root` with the repository's own scripts and stubbed build tools, and returns its `Contents` directory.
-  static func assemble(at root: URL, failIntermediate: Bool = false) throws -> URL {
+  static func assemble(at root: URL) throws -> URL {
     let files = FileManager.default
     let scripts = root.appendingPathComponent("scripts")
     try ScriptFixture.makeDirectory(scripts)
@@ -65,7 +62,6 @@ enum BundleFixture {
     try ScriptFixture.writeExecutable(
       #"""
       #!/bin/sh
-      if [ "$FAIL_SWIFT_BUILD" = 1 ] && [ "$1" = build ] && [ "$4" != --show-bin-path ]; then echo "SWIFT_BUILD_FAILURE_SENTINEL" >&2; exit 9; fi
       if [ "$1" = build ] && [ "$4" = --show-bin-path ]; then echo "$FAKE_BIN"; fi
 
       """#, to: stubs.appendingPathComponent("swift"))
@@ -84,8 +80,8 @@ enum BundleFixture {
       """#, to: stubs.appendingPathComponent("xcrun"))
     try ScriptFixture.writeExecutable(ScriptFixture.codesignStub, to: stubs.appendingPathComponent("codesign"))
     let result = try ScriptFixture.bash(
-      [scripts.appendingPathComponent("build-app.sh").path],
-      environment: ["FAKE_BIN": binaries.path, "FAIL_SWIFT_BUILD": failIntermediate ? "1" : "0", "ICON_SOURCE": icon.path], stubs: stubs)
+      [scripts.appendingPathComponent("build-app.sh").path], environment: ["FAKE_BIN": binaries.path, "ICON_SOURCE": icon.path],
+      stubs: stubs)
     guard result.status == 0 else {
       throw BundleFixtureError(description: "assemble_bundle failed: \(result.standardOutput)\n\(result.standardError)")
     }

@@ -368,7 +368,9 @@ final class LogbookStoreCoverageTests: XCTestCase {
       let (store, directory) = try makeTemporaryStore(now: { Date(timeIntervalSince1970: 1_000) })
       defer { try? FileManager.default.removeItem(at: directory) }
       let physical = canonicalPath(directory)
-      guard physical.hasPrefix("/private/var/") else { throw XCTSkip("Fixture requires macOS's fixed /var alias") }
+      guard physical.hasPrefix("/private/var/") else {
+        return XCTFail("The fixture needs the temporary directory under macOS's fixed /var alias, but it is \(physical)")
+      }
       let alias = physical.replacingOccurrences(of: "/private/var/", with: "/var/")
       let expectedID = creationTie ? "a-expected" : "z-expected"
       let otherID = creationTie ? "z-other" : "a-other"
@@ -1430,7 +1432,7 @@ final class LogbookStoreCoverageTests: XCTestCase {
       capture: { query in
         clock.record(query)
         if query.arguments.first == "rev-parse" {
-          clock.advance(by: .seconds(2.8))
+          clock.advance(by: .seconds(1))
           return SubprocessOutput(status: 0, standardOutput: Data("\(repository.path)\n".utf8), standardError: Data())
         }
         return SubprocessOutput(status: 0, standardOutput: Data("refs/heads/main\n".utf8), standardError: Data())
@@ -1441,9 +1443,9 @@ final class LogbookStoreCoverageTests: XCTestCase {
         runtime: fixtureRuntime, timeSource: clock.now, checkoutDiscovery: discovery, busyWait: fixtureRuntime.wait))
     XCTAssertEqual(try store.observeActivity(sessionID: "owner", harness: "codex", workingDirectory: repository.path).map(\.id), [claim.id])
     XCTAssertEqual(clock.queries.map(\.arguments), [["rev-parse", "--show-toplevel"], ["symbolic-ref", "--quiet", "HEAD"]])
-    XCTAssertEqual(clock.queries.first?.timeout ?? 0, 0.5, accuracy: 0.001)
-    XCTAssertLessThan(clock.queries[1].timeout, 0.25)
-    XCTAssertGreaterThan(clock.queries[1].timeout, 0)
+    // A smaller cap per query would drop an observation when one Git query stalls on a busy Mac while the budget still has room.
+    XCTAssertEqual(clock.queries.first?.timeout ?? 0, 3 - SubprocessCapture.readerCleanupReserve, accuracy: 0.001)
+    XCTAssertEqual(clock.queries[1].timeout, 3 - 1 - SubprocessCapture.readerCleanupReserve, accuracy: 0.001)
   }
 
   func testExpiredCheckoutEvidenceCannotAdoptOrMutateWork() throws {
@@ -1806,7 +1808,9 @@ final class LogbookStoreCoverageTests: XCTestCase {
     try FileManager.default.createDirectory(at: repository, withIntermediateDirectories: true)
     let lexical = repository.path
     let real = canonicalWorkspacePath(lexical)
-    guard lexical != real else { throw XCTSkip("macOS /var alias unavailable") }
+    guard lexical.hasPrefix("/var/"), real == "/private" + lexical else {
+      return XCTFail("The fixture needs the temporary directory spelled through macOS's /var alias, but \(lexical) resolves to \(real)")
+    }
     let selectedAlias = directory.deletingLastPathComponent().appendingPathComponent("selected-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: selectedAlias) }
     try FileManager.default.createSymbolicLink(at: selectedAlias, withDestinationURL: repository)

@@ -71,3 +71,36 @@ final class NativeChildIdentityTests: XCTestCase {
     try assertNativeObject(at: home, identity: native, descriptor: fixture.owned.descriptor)
   }
 }
+
+private func assertNativeObject(at path: URL, identity: NativeDirectoryCreationIdentity, descriptor: Int32) throws {
+  var pathInformation = stat()
+  var descriptorInformation = stat()
+  let pathResult = Darwin.lstat(path.path, &pathInformation)
+  let pathError = errno
+  guard pathResult == 0 else {
+    throw contextualError(
+      NSError(domain: NSPOSIXErrorDomain, code: Int(pathError)), operation: "Inspect independent native recovery path \(path.path)")
+  }
+  let descriptorResult = Darwin.fstat(descriptor, &descriptorInformation)
+  let descriptorError = errno
+  guard descriptorResult == 0 else {
+    throw contextualError(
+      NSError(domain: NSPOSIXErrorDomain, code: Int(descriptorError)),
+      operation: "Inspect independent native recovery descriptor \(path.path)")
+  }
+  guard pathInformation.st_mode & S_IFMT == S_IFDIR, descriptorInformation.st_mode & S_IFMT == S_IFDIR,
+    pathInformation.st_dev == identity.device, descriptorInformation.st_dev == identity.device, pathInformation.st_ino == identity.inode,
+    descriptorInformation.st_ino == identity.inode, pathInformation.st_uid == identity.uid, descriptorInformation.st_uid == identity.uid,
+    identity.uid == getuid()
+  else { throw LogbookError.invalid("Independent native recovery proof failed: \(path.path)") }
+  let resolution = Darwin.realpath(path.path, nil)
+  let resolutionError = errno
+  guard let resolved = resolution else {
+    throw contextualError(
+      NSError(domain: NSPOSIXErrorDomain, code: Int(resolutionError)), operation: "Resolve independent native recovery path \(path.path)")
+  }
+  defer { free(resolved) }
+  guard Data(String(cString: resolved).utf8) == Data(identity.canonical.utf8) else {
+    throw LogbookError.invalid("Independent canonical recovery proof failed: \(path.path)")
+  }
+}

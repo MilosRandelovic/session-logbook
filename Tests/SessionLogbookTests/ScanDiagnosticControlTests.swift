@@ -77,7 +77,7 @@ private struct EmptyDiagnosticHarness: HarnessActivityDiscovering {
         ScanDiagnostic(message: "Repository evidence unavailable", kind: kind, scope: .repository(repository)),
         ScanDiagnostic(message: "Workspace evidence unavailable", kind: kind, scope: .workspace(workspace.path)),
       ]
-      let gate = StoreConnectionGate(runtime: fixtureRuntime, cancelOnRelease: false, observeCancellationWhileHeld: true)
+      let gate = StoreConnectionGate(runtime: fixtureRuntime, observeCancellationWhileHeld: true)
       gate.arm()
       let discovery = RetryDiagnosticDiscovery(issues: issues, secondGate: gate)
       let model = LogbookModel(

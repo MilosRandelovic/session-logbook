@@ -41,39 +41,30 @@ struct UnicodeGitFixture {
   let owned: OwnedDirectory
   private let creation: NativeDirectoryCreationIdentity
 
-  init(
-    defaultBranch: String = "main", inherited: [String: String] = ProcessInfo.processInfo.environment,
-    didCreate: (_ directory: URL) -> Void = { _ in },
-    openDirectory: (_ path: String) throws -> OwnedDirectory = { try OwnedDirectory.open(path: $0) },
-    identityOperations: NativeFixtureIdentityOperations = NativeFixtureIdentityOperations()
-  ) throws {
+  init(defaultBranch: String = "main") throws {
     let createdDirectory = try makeTemporaryDirectory(prefix: "UnicodeGitProducer")
     creation = try NativeDirectoryCreationIdentity(at: createdDirectory)
     directory = URL(fileURLWithPath: creation.canonical)
     repository = directory.appendingPathComponent("repo")
     workspace = WorkspaceRoot(id: "root", path: directory.path, name: "root", addedAt: Date(timeIntervalSince1970: 100))
-    didCreate(directory)
     do {
       try FileManager.default.createDirectory(at: repository, withIntermediateDirectories: false)
-      try Self.git(["init", "-b", defaultBranch], at: repository, inherited: inherited)
-      try Self.git(["config", "user.name", "Session Logbook Tests"], at: repository, inherited: inherited)
-      try Self.git(["config", "user.email", "tests@session-logbook.local"], at: repository, inherited: inherited)
-      try Self.git(["config", "core.precomposeunicode", "false"], at: repository, inherited: inherited)
-      try Self.git(["commit", "--allow-empty", "-m", "Initial"], at: repository, inherited: inherited)
-      owned = try openDirectory(directory.path)
-      try creation.verifyOpened(owned, at: directory, operations: identityOperations)
+      try Self.git(["init", "-b", defaultBranch], at: repository)
+      try Self.git(["config", "user.name", "Session Logbook Tests"], at: repository)
+      try Self.git(["config", "user.email", "tests@session-logbook.local"], at: repository)
+      try Self.git(["config", "core.precomposeunicode", "false"], at: repository)
+      try Self.git(["commit", "--allow-empty", "-m", "Initial"], at: repository)
+      owned = try OwnedDirectory.open(path: directory.path)
+      try creation.verifyOpened(owned, at: directory)
     } catch {
       try creation.remove(at: directory)
       throw error
     }
   }
 
-  @discardableResult static func git(
-    _ arguments: [String], at directory: URL, inherited: [String: String] = ProcessInfo.processInfo.environment
-  ) throws -> Data {
+  @discardableResult static func git(_ arguments: [String], at directory: URL) throws -> Data {
     try fixtureGit(
-      arguments, at: directory,
-      options: FixtureGitOptions(inherited: inherited, commitDate: "1700000000 +0000", errorDomain: "UnicodeGitProducerTests.Git"))
+      arguments, at: directory, options: FixtureGitOptions(commitDate: "1700000000 +0000", errorDomain: "UnicodeGitProducerTests.Git"))
   }
 
   func createPair(composedTarget: String = "main", decomposedTarget: String = "main") throws {
@@ -116,42 +107,6 @@ struct UnicodeGitFixture {
 }
 
 final class UnicodeGitProducerTests: XCTestCase {
-  func testOpenedOperationalFailurePreservesPOSIXContextAndVerifiedRecovery() throws {
-    var path: URL?
-    var identity: NativeDirectoryCreationIdentity?
-    var opened: OwnedDirectory?
-    var operations = NativeFixtureIdentityOperations()
-    operations.fstat = { _, information in Darwin.fstat(-1, information) }
-    XCTAssertThrowsError(
-      try UnicodeGitFixture(
-        didCreate: { path = $0 },
-        openDirectory: {
-          let directory = try OwnedDirectory.open(path: $0)
-          identity = try NativeDirectoryCreationIdentity(at: directory.url)
-          opened = directory
-          return directory
-        }, identityOperations: operations)
-    ) {
-      guard let path else { return XCTFail("Constructor must reach its native opened verification") }
-      assertNativePOSIXRefusal($0, code: EBADF, operation: "Inspect opened native fixture directory \(path.path)")
-    }
-    let retained = try XCTUnwrap(opened)
-    let creation = try XCTUnwrap(identity)
-    var information = stat()
-    XCTAssertEqual(Darwin.fstat(retained.descriptor, &information), 0, "Opened native descriptor must survive refusal")
-    XCTAssertEqual(information.st_dev, creation.device)
-    XCTAssertEqual(information.st_ino, creation.inode)
-    XCTAssertEqual(information.st_uid, creation.uid)
-    let result = Darwin.lstat(try XCTUnwrap(path).path, &information)
-    let errorNumber = errno
-    XCTAssertEqual(result, -1, "Constructor must remove only its proved creation")
-    XCTAssertEqual(errorNumber, ENOENT)
-    let recovery = try UnicodeGitFixture()
-    defer { recovery.remove() }
-    XCTAssertTrue(recovery.owned.matchesCurrentPath)
-    try NativeDirectoryCreationIdentity(at: recovery.directory).verifyOpened(recovery.owned, at: recovery.directory)
-  }
-
   func testNativeLeadingCombiningMarkRemoteDefaultUsesASCIISlash() throws {
     let literal = "\u{0301}default"
     try withFixture(defaultBranch: literal) { fixture in

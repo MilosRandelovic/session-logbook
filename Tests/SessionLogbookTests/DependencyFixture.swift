@@ -5,17 +5,12 @@ import Foundation
 // Native fixture deadlines bound real child processes and SQLite waits; calendar decisions use a fixed date.
 let fixtureRuntime = LogbookRuntime(
   now: { Date(timeIntervalSince1970: 2_000_000_000) }, monotonicNow: { ContinuousClock().now },
-  wait: { Thread.sleep(forTimeInterval: max(0, Double($0)) / 1_000) }, sleep: { try await fixtureSleep($0, entered: {}) },
+  wait: { Thread.sleep(forTimeInterval: max(0, Double($0)) / 1_000) }, sleep: { try await fixtureSleep($0) },
   environment: ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LANG": "C", "LC_ALL": "C"])
 
-func fixtureSleep(
-  _ duration: Duration, entered: @Sendable () -> Void,
-  releaseObserved: (@Sendable (_ finish: @escaping @Sendable () -> Void) -> Void)? = nil
-) async throws {
+func fixtureSleep(_ duration: Duration) async throws {
   let (stream, continuation) = AsyncStream<Void>.makeStream()
   defer { continuation.finish() }
-  releaseObserved?({ continuation.finish() })
-  entered()
   for await _ in stream {}
   try Task.checkCancellation()
 }

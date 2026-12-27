@@ -195,7 +195,9 @@ final class StorageAndCaptureSafetyTests: XCTestCase {
     let directory = try makeTemporaryDirectory(prefix: "SharedWorkspaceContainment")
     defer { try? FileManager.default.removeItem(at: directory) }
     let canonical = canonicalPath(directory)
-    guard canonical.hasPrefix("/private/var/") else { throw XCTSkip("Temporary directory is outside /private/var") }
+    guard canonical.hasPrefix("/private/var/") else {
+      return XCTFail("The fixture needs the temporary directory under macOS's fixed /var alias, but it is \(canonical)")
+    }
     let selected = URL(fileURLWithPath: canonical).appendingPathComponent("selected")
     let inside = selected.appendingPathComponent("inside")
     let alias = directory.appendingPathComponent("selected-alias")
@@ -219,7 +221,9 @@ final class StorageAndCaptureSafetyTests: XCTestCase {
     let (store, directory) = try makeTemporaryStore(now: fixtureRuntime.now)
     defer { try? FileManager.default.removeItem(at: directory) }
     let physical = canonicalPath(directory)
-    guard physical.hasPrefix("/private/var/") else { throw XCTSkip("Temporary directory is outside /private/var") }
+    guard physical.hasPrefix("/private/var/") else {
+      return XCTFail("The fixture needs the temporary directory under macOS's fixed /var alias, but it is \(physical)")
+    }
     let selected = URL(fileURLWithPath: physical).appendingPathComponent("selected")
     let repository = selected.appendingPathComponent("repo")
     let link = selected.appendingPathComponent("repository-link")

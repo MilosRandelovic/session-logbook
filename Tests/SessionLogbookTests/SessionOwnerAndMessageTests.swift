@@ -181,7 +181,7 @@ final class SessionOwnerAndMessageTests: XCTestCase {
     let fixture = try MailboxFixture()
     try fixture.store.setAutomaticWake(true, for: .codex)
     _ = try fixture.store.openInbox(workID: fixture.recipient.id, expectedAddress: fixture.recipientAddress, delivery: .codexQueue)
-    let gate = StoreConnectionGate(runtime: fixtureRuntime, cancelOnRelease: false, observeCancellationWhileHeld: true)
+    let gate = StoreConnectionGate(runtime: fixtureRuntime, observeCancellationWhileHeld: true)
     defer { gate.resume.signal() }
     let model = MessagesModel(
       runtime: fixtureRuntime, store: fixture.store,

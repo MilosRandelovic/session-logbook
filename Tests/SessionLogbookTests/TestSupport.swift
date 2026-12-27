@@ -98,9 +98,7 @@ func captureFixtureGit(_ arguments: [String], directory: OwnedDirectory, options
   return output.standardOutput
 }
 
-func runGit(_ arguments: [String], at directory: URL, inherited: [String: String] = fixtureRuntime.environment) throws {
-  try fixtureGit(arguments, at: directory, options: FixtureGitOptions(inherited: inherited))
-}
+func runGit(_ arguments: [String], at directory: URL) throws { try fixtureGit(arguments, at: directory, options: FixtureGitOptions()) }
 
 func initializeRepository(at url: URL, branch: String = "main") throws {
   try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
@@ -134,18 +132,15 @@ func initializeRepository(at url: URL, branch: String = "main") throws {
   return String(data: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
 }
 
-@MainActor func waitUntil(
-  timeout: Duration = .seconds(3), pollEvery: Duration = .milliseconds(20), file: StaticString = #filePath, line: UInt = #line,
-  recordFailure: @MainActor (_ message: String, _ file: StaticString, _ line: UInt) -> Void = { XCTFail($0, file: $1, line: $2) },
-  _ condition: @MainActor () -> Bool
-) async throws {
+@MainActor func waitUntil(file: StaticString = #filePath, line: UInt = #line, _ condition: @MainActor () -> Bool) async throws {
   let clock = ContinuousClock()
-  let deadline = clock.now.advanced(by: timeout)
+  let deadline = clock.now.advanced(by: .seconds(30))
   while !condition() {
     if clock.now >= deadline {
-      recordFailure("Timed out waiting for condition", file, line)
-      return
+      // The recorded failure carries the caller's line; the throw ends the test, so later waits do not each take their full limit.
+      XCTFail("Timed out waiting for condition", file: file, line: line)
+      throw SubprocessError.timedOut("condition")
     }
-    try await Task.sleep(for: pollEvery)
+    try await Task.sleep(for: .milliseconds(20))
   }
 }

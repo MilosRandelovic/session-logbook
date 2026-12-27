@@ -2,6 +2,11 @@
 
 Notable changes to Session Logbook are recorded here.
 
+## 1.0.2
+
+- The Claude Code integration's activity hook now runs after a session calls `register_work`. Its `register_work` entry named the tool in its standalone MCP form, which is not the name Claude Code gives the plugin's tool, so that entry never matched. After upgrading, update each installed integration from **Session Logbook → Settings**; the Claude Code update carries the corrected hook, which a Claude Code session already running picks up at its next start or after `/reload-plugins`.
+- Every integration's activity hook now records activity on a busy Mac when a single Git command takes longer than half a second, as long as the whole check finishes within its three seconds. The hook used to give up on that command although it had time left, and the activity was lost. Activity scans follow the same limit: a slow Git command no longer makes a scan leave a session's activity out, while a Git command that hangs can now hold a scan for about three seconds per working directory instead of half a second.
+
 ## 1.0.1
 
 - The app is installed as `Session Logbook.app`. After upgrading, open Session Logbook and repair each installed integration from **Session Logbook → Settings**: an integration installed by an earlier version points at the app's previous location and stays disconnected until then.

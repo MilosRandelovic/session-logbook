@@ -246,8 +246,11 @@ final class WorkspaceTrustRegressionTests: XCTestCase {
     let repositoryURL = directory.appendingPathComponent("repository")
     try FileManager.default.createDirectory(at: repositoryURL, withIntermediateDirectories: true)
     let repository = URL(fileURLWithPath: canonicalPath(repositoryURL))
-    let alias = repository.path.replacingOccurrences(of: "/private/var/", with: "/var/")
-    guard alias != repository.path else { throw XCTSkip("macOS /var alias unavailable") }
+    guard repository.path.hasPrefix("/private/var/") else {
+      return XCTFail(
+        "The fixture needs the temporary directory under macOS's fixed /var alias, but the repository inside it is \(repository.path)")
+    }
+    let alias = String(repository.path.dropFirst("/private".count))
     let store = LogbookStore(runtime: fixtureRuntime, databaseURL: databaseURL)
     try store.prepare()
     try runSQLite(

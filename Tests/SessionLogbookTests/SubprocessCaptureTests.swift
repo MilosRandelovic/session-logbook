@@ -9,30 +9,23 @@ final class NativeOwnershipFixture: Sendable {
   let owned: OwnedDirectory
   private let identity: NativeDirectoryCreationIdentity
 
-  init(
-    prefix: String, openDirectory: (_ path: String) throws -> OwnedDirectory = { try OwnedDirectory.open(path: $0) },
-    identityOperations: NativeFixtureIdentityOperations = NativeFixtureIdentityOperations()
-  ) throws {
+  init(prefix: String) throws {
     directory = try makeTemporaryDirectory(prefix: prefix)
-    identity = try NativeDirectoryCreationIdentity(at: directory, operations: identityOperations)
+    identity = try NativeDirectoryCreationIdentity(at: directory)
     do {
-      owned = try openDirectory(directory.path)
-      try identity.verifyOpened(owned, at: directory, operations: identityOperations)
+      owned = try OwnedDirectory.open(path: directory.path)
+      try identity.verifyOpened(owned, at: directory)
     } catch {
       do { try identity.remove(at: directory) } catch let cleanupError {
-        let contextual = contextualError(
-          error, operation: "Clean native fixture after constructor failure; cleanup refused: \(cleanupError)")
-        var details = contextual.userInfo
-        details["NativeFixtureCleanupError"] = cleanupError as NSError
-        throw NSError(domain: contextual.domain, code: contextual.code, userInfo: details)
+        throw contextualError(error, operation: "Clean native fixture after constructor failure; cleanup refused: \(cleanupError)")
       }
       throw error
     }
   }
 
-  func clean(operations: NativeFixtureRemovalOperations = NativeFixtureRemovalOperations()) {
+  func clean() {
     // Native creation proof does not depend on the current Swift task's cancellation state.
-    XCTAssertNoThrow(try identity.remove(at: directory, operations: operations))
+    XCTAssertNoThrow(try identity.remove(at: directory))
   }
 }
 

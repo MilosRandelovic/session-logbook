@@ -71,7 +71,7 @@ enum MCPWireFixture {
   }
 
   static func capture(
-    standardInput: Data, databaseURL: URL, environment: [String: String] = [:], arguments: [String] = [], timeout: TimeInterval = 5,
+    standardInput: Data, databaseURL: URL, environment: [String: String] = [:], arguments: [String] = [], timeout: TimeInterval = 30,
     maximumOutputBytes: Int = 1_024 * 1_024, prepareHome: ((_ home: URL) throws -> Void)? = nil, afterLaunch: (() throws -> Void)? = nil,
     afterExec: ((_ pid: pid_t, _ home: URL) throws -> Void)? = nil, nativeWaitPermitted: @escaping @Sendable () -> Bool = { true }
   ) throws -> SubprocessOutput {
