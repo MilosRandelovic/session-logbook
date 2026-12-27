@@ -974,7 +974,7 @@ final class HarnessActivityDiscoveryTests: XCTestCase {
         budget: ObservationBudget(timeSource: fixtureRuntime.monotonicNow, busyWait: fixtureRuntime.wait)),
       GitCheckout(path: fixture.repository.path, branch: "main"))
     XCTAssertEqual(log.queries.map(\.arguments), [["rev-parse", "--show-toplevel"], ["symbolic-ref", "--quiet", "HEAD"]])
-    XCTAssertTrue(log.queries.allSatisfy { $0.directory == fixture.repository && $0.timeout > 0 && $0.timeout <= 0.5 })
+    XCTAssertTrue(log.queries.allSatisfy { $0.directory == fixture.repository && $0.timeout > 0 && $0.timeout <= 3 })
 
     for (rootStatus, rootPath, branchStatus, branch) in [
       (Int32(1), fixture.repository.path, Int32(0), "refs/heads/main"), (Int32(0), fixture.workspace.path, Int32(0), "refs/heads/main"),

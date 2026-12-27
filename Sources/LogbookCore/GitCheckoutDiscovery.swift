@@ -116,13 +116,13 @@ struct GitCheckoutDiscovery: Sendable {
     let root = try capture(
       GitCheckoutQuery(
         ownedDirectory: directory, arguments: ["rev-parse", "--show-toplevel"],
-        timeout: budget.timeout(maximum: 0.5, reserving: SubprocessCapture.readerCleanupReserve)))
+        timeout: budget.timeout(reserving: SubprocessCapture.readerCleanupReserve)))
     guard root.status == 0, let path = GitOutput.line(from: root.standardOutput), macOSRootAlias(path) == macOSRootAlias(directory.url.path)
     else { return nil }
     let reference = try capture(
       GitCheckoutQuery(
         ownedDirectory: directory, arguments: ["symbolic-ref", "--quiet", "HEAD"],
-        timeout: budget.timeout(maximum: 0.5, reserving: SubprocessCapture.readerCleanupReserve)))
+        timeout: budget.timeout(reserving: SubprocessCapture.readerCleanupReserve)))
     guard reference.status == 0, let fullReference = GitOutput.line(from: reference.standardOutput),
       let branch = GitOutput.referenceName(fullReference, under: "refs/heads/")
     else { return nil }
@@ -140,7 +140,7 @@ struct GitCheckoutDiscovery: Sendable {
     let reference = try capture(
       GitCheckoutQuery(
         ownedDirectory: directory, arguments: ["symbolic-ref", "--quiet", "HEAD"],
-        timeout: budget.timeout(maximum: 0.5, reserving: SubprocessCapture.readerCleanupReserve)))
+        timeout: budget.timeout(reserving: SubprocessCapture.readerCleanupReserve)))
     guard reference.status == 0, let fullReference = GitOutput.line(from: reference.standardOutput),
       let currentBranch = GitOutput.referenceName(fullReference, under: "refs/heads/"),
       ActivityReconciler.sameIdentity(currentBranch, as: proof.branch),
@@ -160,7 +160,7 @@ struct GitCheckoutDiscovery: Sendable {
     let result = try capture(
       GitCheckoutQuery(
         ownedDirectory: directory, arguments: ["rev-parse", "--absolute-git-dir"],
-        timeout: budget.timeout(maximum: 0.5, reserving: SubprocessCapture.readerCleanupReserve)))
+        timeout: budget.timeout(reserving: SubprocessCapture.readerCleanupReserve)))
     guard result.status == 0, let path = GitOutput.line(from: result.standardOutput) else { return nil }
     return try? OwnedDirectory.open(path: path)
   }

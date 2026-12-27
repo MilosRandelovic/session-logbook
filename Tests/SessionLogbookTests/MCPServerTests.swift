@@ -1248,7 +1248,7 @@ final class MCPServerTests: XCTestCase {
       ], databaseURL: databaseURL)
 
     let observation = try XCTUnwrap((try result(for: 3, in: responses))["structuredContent"] as? [String: Any])
-    XCTAssertEqual(observation["count"] as? Int, 1)
+    XCTAssertEqual(observation["count"] as? Int, 1, "Unexpected observation: \(observation)")
     XCTAssertNil(observation["scanComplete"])
     XCTAssertNil(observation["scanDiagnostics"])
     let observationResult = try result(for: 3, in: responses)

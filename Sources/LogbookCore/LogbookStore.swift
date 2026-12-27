@@ -23,7 +23,7 @@ final class ObservationBudget: Sendable {
 
   func check() throws { if expired { throw LogbookError.database("Harness activity observation timed out") } }
 
-  func timeout(maximum: TimeInterval, reserving cleanup: TimeInterval = 0) throws -> TimeInterval {
+  func timeout(maximum: TimeInterval = .infinity, reserving cleanup: TimeInterval = 0) throws -> TimeInterval {
     try check()
     let remaining = timeSource().duration(to: deadline).components
     let available = Double(remaining.seconds) + Double(remaining.attoseconds) / 1e18 - cleanup

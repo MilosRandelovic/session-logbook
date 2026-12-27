@@ -1443,7 +1443,8 @@ final class LogbookStoreCoverageTests: XCTestCase {
         runtime: fixtureRuntime, timeSource: clock.now, checkoutDiscovery: discovery, busyWait: fixtureRuntime.wait))
     XCTAssertEqual(try store.observeActivity(sessionID: "owner", harness: "codex", workingDirectory: repository.path).map(\.id), [claim.id])
     XCTAssertEqual(clock.queries.map(\.arguments), [["rev-parse", "--show-toplevel"], ["symbolic-ref", "--quiet", "HEAD"]])
-    XCTAssertEqual(clock.queries.first?.timeout ?? 0, 0.5, accuracy: 0.001)
+    // A smaller cap per query would drop an observation when one Git query stalls on a busy Mac while the budget still has room.
+    XCTAssertEqual(clock.queries.first?.timeout ?? 0, 3 - SubprocessCapture.readerCleanupReserve, accuracy: 0.001)
     XCTAssertLessThan(clock.queries[1].timeout, 0.25)
     XCTAssertGreaterThan(clock.queries[1].timeout, 0)
   }
