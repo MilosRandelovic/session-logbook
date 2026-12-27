@@ -132,18 +132,14 @@ func initializeRepository(at url: URL, branch: String = "main") throws {
   return String(data: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
 }
 
-@MainActor func waitUntil(
-  timeout: Duration = .seconds(30), pollEvery: Duration = .milliseconds(20), file: StaticString = #filePath, line: UInt = #line,
-  recordFailure: @MainActor (_ message: String, _ file: StaticString, _ line: UInt) -> Void = { XCTFail($0, file: $1, line: $2) },
-  _ condition: @MainActor () -> Bool
-) async throws {
+@MainActor func waitUntil(file: StaticString = #filePath, line: UInt = #line, _ condition: @MainActor () -> Bool) async throws {
   let clock = ContinuousClock()
-  let deadline = clock.now.advanced(by: timeout)
+  let deadline = clock.now.advanced(by: .seconds(30))
   while !condition() {
     if clock.now >= deadline {
-      recordFailure("Timed out waiting for condition", file, line)
-      return
+      XCTFail("Timed out waiting for condition", file: file, line: line)
+      throw SubprocessError.timedOut("condition")
     }
-    try await Task.sleep(for: pollEvery)
+    try await Task.sleep(for: .milliseconds(20))
   }
 }

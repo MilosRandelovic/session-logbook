@@ -39,7 +39,7 @@ private struct EmptyMaintenanceHarness: HarnessActivityDiscovering {
       var pendingError: Error?
       do {
         model.showCleanup(.entry(repository: fixture.repository.path, branch: "feature/finished"))
-        try await waitUntil(timeout: .seconds(10)) { !model.isPreparingCleanup }
+        try await waitUntil { !model.isPreparingCleanup }
         let presentation = try XCTUnwrap(model.cleanupPresentation)
         let ids = model.cleanupCandidates.map(\.id)
         model.executeCleanup(ids: Set(ids))
@@ -104,7 +104,7 @@ private struct EmptyMaintenanceHarness: HarnessActivityDiscovering {
     XCTAssertTrue(model.cleanupCandidates.isEmpty)
     XCTAssertNil(model.cleanupError)
     newer.resume.signal()
-    try await waitUntil(timeout: .seconds(10)) { !model.isPreparingCleanup }
+    try await waitUntil { !model.isPreparingCleanup }
     XCTAssertEqual(model.cleanupCandidates.map(\.branch), ["feature/new"])
     XCTAssertEqual(model.cleanupCandidates.map(\.kind), [.branch])
     XCTAssertEqual(model.cleanupPresentation?.scope, .entry(repository: fixture.repository.path, branch: "feature/new"))
@@ -119,7 +119,7 @@ private struct EmptyMaintenanceHarness: HarnessActivityDiscovering {
       runtime: fixtureRuntime, store: fixture.store, discovery: EmptyMaintenanceDiscovery(),
       harnessActivityDiscovery: EmptyMaintenanceHarness())
     model.showCleanup(.entry(repository: fixture.repository.path, branch: "feature/finished"))
-    try await waitUntil(timeout: .seconds(10)) { !model.isPreparingCleanup }
+    try await waitUntil { !model.isPreparingCleanup }
     await model.cancelActions()
     weak var capability: OwnedDirectory?
     capability = model.cleanupCandidates.first?.repository
@@ -179,10 +179,10 @@ private struct EmptyMaintenanceHarness: HarnessActivityDiscovering {
       }
     }
     model.showCleanup(.theme("Shared"))
-    try await waitUntil(timeout: .seconds(10)) { !model.isPreparingCleanup }
+    try await waitUntil { !model.isPreparingCleanup }
     let presentation = try XCTUnwrap(model.cleanupPresentation)
     model.executeCleanup(ids: Set(model.cleanupCandidates.map(\.id)))
-    try await waitUntil(timeout: .seconds(10)) { model.cleanupResults.count == 2 }
+    try await waitUntil { model.cleanupResults.count == 2 }
     XCTAssertEqual(observed().timeIntervalSince1970, 1)
     XCTAssertEqual(Set(model.cleanupResults.map(\.repositoryPath)), [canonicalPath(first.repository), canonicalPath(second.repository)])
     XCTAssertEqual(model.cleanupResults.first { $0.repositoryPath == canonicalPath(first.repository) }?.succeeded, true)
@@ -223,7 +223,7 @@ private struct EmptyMaintenanceHarness: HarnessActivityDiscovering {
     let model = LogbookModel(
       runtime: fixtureRuntime, store: store, discovery: EmptyMaintenanceDiscovery(), harnessActivityDiscovery: EmptyMaintenanceHarness())
     model.showCleanup(.repository(repository.path))
-    try await waitUntil(timeout: .seconds(10)) { !model.isPreparingCleanup }
+    try await waitUntil { !model.isPreparingCleanup }
     let presentation = try XCTUnwrap(model.cleanupPresentation)
     let allowed = try XCTUnwrap(model.cleanupCandidates.first { $0.branch == "feature/finished" })
     let blocked = try XCTUnwrap(model.cleanupCandidates.first { $0.branch == "main" })
@@ -278,7 +278,7 @@ private struct EmptyMaintenanceHarness: HarnessActivityDiscovering {
       XCTAssertFalse(try fixtureGit(["show-ref", "--verify", "refs/heads/feature/finished"], at: repository).isEmpty)
       press(try await element("cleanup-confirm", in: panel))
       press(try await element("cleanup-confirmation-remove", in: panel))
-      try await waitUntil(timeout: .seconds(10)) { model.cleanupResults.count == 1 }
+      try await waitUntil { model.cleanupResults.count == 1 }
       XCTAssertEqual(model.cleanupResults.map(\.succeeded), [true])
       let owned = try OwnedDirectory.open(path: repository.path)
       XCTAssertEqual(try captureFixtureGit(["show-ref", "--verify", "--quiet", "refs/heads/feature/finished"], directory: owned).status, 1)
@@ -354,7 +354,7 @@ private struct EmptyMaintenanceHarness: HarnessActivityDiscovering {
       if scenario == "replace" {
         model.cleanupInspectionFinished = nil
         model.showCleanup(.entry(repository: repository.path, branch: "feature/new"))
-        try await waitUntil(timeout: .seconds(10)) { !model.isPreparingCleanup }
+        try await waitUntil { !model.isPreparingCleanup }
         XCTAssertEqual(model.cleanupCandidates.compactMap(\.branch), ["feature/new"])
       }
       var joined = false
@@ -400,7 +400,7 @@ private struct EmptyMaintenanceHarness: HarnessActivityDiscovering {
     let model = LogbookModel(
       runtime: fixtureRuntime, store: store, discovery: EmptyMaintenanceDiscovery(), harnessActivityDiscovery: EmptyMaintenanceHarness())
     model.showCleanup(.repository(repository.path))
-    try await waitUntil(timeout: .seconds(10)) { !model.isPreparingCleanup }
+    try await waitUntil { !model.isPreparingCleanup }
     model.dismissCleanup()
     await model.cancelActions()
     XCTAssertFalse(try fixtureGit(["show-ref", "--verify", "refs/heads/feature/finished"], at: repository).isEmpty)
@@ -420,7 +420,7 @@ private struct EmptyMaintenanceHarness: HarnessActivityDiscovering {
       runtime: fixtureRuntime, store: store, discovery: EmptyMaintenanceDiscovery(), harnessActivityDiscovery: EmptyMaintenanceHarness())
     for scope in [CleanupScope.theme("Theme One"), .entry(repository: repository.path, branch: "feature/one")] {
       model.showCleanup(scope)
-      try await waitUntil(timeout: .seconds(10)) { !model.isPreparingCleanup }
+      try await waitUntil { !model.isPreparingCleanup }
       XCTAssertEqual(model.cleanupCandidates.compactMap(\.branch), ["feature/one"])
       model.dismissCleanup()
     }

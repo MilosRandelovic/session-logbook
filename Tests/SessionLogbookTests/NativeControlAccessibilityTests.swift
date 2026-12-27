@@ -1138,7 +1138,7 @@ private struct HostedMenuUpdates: View {
     do {
       let menu = try statusMenu(in: XCTUnwrap(host.view), cleanup: true, requiredTitle: "Copy Branch Name")
       menu.performActionForItem(at: try XCTUnwrap(menu.items.firstIndex { $0.title == "Clean Up…" }))
-      try await waitUntil(timeout: .seconds(10)) { !model.isPreparingCleanup && model.cleanupPresentation != nil }
+      try await waitUntil { !model.isPreparingCleanup && model.cleanupPresentation != nil }
       XCTAssertEqual(
         model.cleanupPresentation?.scope, .entry(repository: discovery.repositoryPath, branch: nil, worktreePath: discovery.worktreePath))
       XCTAssertEqual(model.cleanupCandidates.map(\.path), [discovery.worktreePath])
@@ -1216,7 +1216,7 @@ private struct HostedMenuUpdates: View {
         try afterLookup(host, model)
         XCTAssertFalse(menu.items.contains { ["Archive Theme…", "Restore Theme"].contains($0.title) })
         menu.performActionForItem(at: try XCTUnwrap(menu.items.firstIndex { $0.title == "Clean Up…" }))
-        try await waitUntil(timeout: .seconds(10)) { !model.isPreparingCleanup && model.cleanupPresentation != nil }
+        try await waitUntil { !model.isPreparingCleanup && model.cleanupPresentation != nil }
         switch lens {
         case .repositories:
           XCTAssertEqual(model.cleanupPresentation?.scope, .repository(canonicalPath(repository)))
@@ -1265,7 +1265,7 @@ private struct HostedMenuUpdates: View {
     var pendingError: Error?
     do {
       model.showCleanup(.entry(repository: fixture.repository.path, branch: "feature/finished"))
-      try await waitUntil(timeout: .seconds(10)) { !model.isPreparingCleanup && host.panel.attachedSheet != nil }
+      try await waitUntil { !model.isPreparingCleanup && host.panel.attachedSheet != nil }
       let sheet = try XCTUnwrap(host.panel.attachedSheet)
       XCTAssertTrue(sheet.isVisible)
       XCTAssertFalse(sheet.isKeyWindow)
@@ -2059,7 +2059,7 @@ extension NativeControlAccessibilityTests {
       // Releasing before the held call arrives is a no-op that leaves the check waiting forever.
       try await awaitHeld(api)
       await api.release()
-      try await waitUntil(timeout: .seconds(10)) { !model.checkingClaims && model.readyCount == 4 }
+      try await waitUntil { !model.checkingClaims && model.readyCount == 4 }
       let firstCalls = await api.calls
       _ = try f.store.update(id: claims[0].id, summary: "Changed while filter stays visible")
       await model.refresh()
@@ -2174,7 +2174,7 @@ extension NativeControlAccessibilityTests {
       XCTAssertFalse(selected(toggles[2]))
       failRead.set(.distantFuture)
       await api.release()
-      try await waitUntil(timeout: .seconds(10)) { (try? f.store.item(id: claims[0].id).status) == .completed && enabled(dismiss) }
+      try await waitUntil { (try? f.store.item(id: claims[0].id).status) == .completed && enabled(dismiss) }
       XCTAssertTrue(try f.store.item(id: claims[1].id).status.isOpen)
       XCTAssertTrue(try f.store.item(id: claims[2].id).status.isOpen, "An unselected eligible row cannot be submitted")
       XCTAssertEqual(try f.store.item(id: hidden.id), hidden, "An unpinned eligible claim is never offered or completed")
@@ -2285,7 +2285,7 @@ extension NativeControlAccessibilityTests {
     let panel = host.panel
 
     func assertPreview(for claim: WorkItem, kinds: Set<LocalCleanupCandidate.Kind>, removeWorktree: Bool = false) async throws {
-      try await waitUntil(timeout: .seconds(10)) { model.cleanupPresentation != nil && !model.isPreparingCleanup }
+      try await waitUntil { model.cleanupPresentation != nil && !model.isPreparingCleanup }
       XCTAssertEqual(
         model.cleanupPresentation?.scope,
         .reviewedClaims([
@@ -2308,7 +2308,7 @@ extension NativeControlAccessibilityTests {
         try await waitUntil { (find("cleanup-confirm", in: sheet)?.value(forKey: "accessibilityEnabled") as? NSNumber) == true }
         let include = try await control("cleanup-include-ignored", in: sheet)
         press(include)
-        try await waitUntil(timeout: .seconds(10)) { model.cleanupPresentation?.includeIgnoredFiles == true && !model.isPreparingCleanup }
+        try await waitUntil { model.cleanupPresentation?.includeIgnoredFiles == true && !model.isPreparingCleanup }
         XCTAssertTrue(model.cleanupCandidates.allSatisfy(\.canSelect))
         sheet = try await cleanupSheet(for: model, above: panel)
         let confirm = try await control("cleanup-confirm", in: sheet)
@@ -2340,7 +2340,7 @@ extension NativeControlAccessibilityTests {
         if removeWorktree {
           press(try await control("cleanup-confirm", in: sheet))
           press(try await control("cleanup-confirmation-remove", in: sheet))
-          try await waitUntil(timeout: .seconds(10)) { !model.isExecutingCleanup && !model.cleanupResults.isEmpty }
+          try await waitUntil { !model.isExecutingCleanup && !model.cleanupResults.isEmpty }
           XCTAssertEqual(model.cleanupResults.map(\.id), [worktree.id])
           XCTAssertEqual(model.cleanupResults.map(\.succeeded), [true])
           XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.checkout.path))
@@ -2354,7 +2354,7 @@ extension NativeControlAccessibilityTests {
       try await waitUntil { model.cleanupPresentation == nil }
       host.assertStayedUnshown()
     }
-    try await waitUntil(timeout: .seconds(10)) { model.readyCount == 3 }
+    try await waitUntil { model.readyCount == 3 }
     try await waitUntil { renderedText("No local branch", in: panel) }
     XCTAssertNil(find("ready-cleanup-\(absent.id)", in: panel))
     model.searchText = "chosen"
@@ -2398,7 +2398,7 @@ extension NativeControlAccessibilityTests {
         in: fixture.store, sessionID: repository.path, theme: sharedTheme, repositoryPath: repository.path, branch: chosen.branch)
     }
     model.showCleanup(.theme(sharedTheme))
-    try await waitUntil(timeout: .seconds(10)) { !model.isPreparingCleanup && model.cleanupCandidates.count == 2 }
+    try await waitUntil { !model.isPreparingCleanup && model.cleanupCandidates.count == 2 }
     let sheet = try await cleanupSheet(for: model, above: panel)
     let selected = try XCTUnwrap(model.cleanupCandidates.first { $0.repositoryPath == canonicalPath(second.repository) })
     XCTAssertTrue(model.cleanupCandidates.allSatisfy { $0.canSelect && $0.kind == .branch && $0.branch == chosen.branch })
@@ -2412,7 +2412,7 @@ extension NativeControlAccessibilityTests {
     XCTAssertTrue(try fixture.branchExists())
     XCTAssertTrue(try second.branchExists())
     press(try await control("cleanup-confirmation-remove", in: sheet))
-    try await waitUntil(timeout: .seconds(10)) { !model.isExecutingCleanup && model.cleanupResults.count == 1 }
+    try await waitUntil { !model.isExecutingCleanup && model.cleanupResults.count == 1 }
     XCTAssertEqual(model.cleanupResults.map(\.repositoryPath), [canonicalPath(second.repository)])
     XCTAssertEqual(model.cleanupResults.map(\.succeeded), [true])
     XCTAssertTrue(try fixture.branchExists())
@@ -2550,7 +2550,7 @@ extension NativeControlAccessibilityTests {
         host.assertStayedUnshown()
         if throwWhileExecuting { throw DirtyCleanupTestError.whileExecuting }
       }
-      try await waitUntil(timeout: .seconds(10)) { !model.isExecutingCleanup && model.cleanupResults.count == 1 }
+      try await waitUntil { !model.isExecutingCleanup && model.cleanupResults.count == 1 }
       XCTAssertEqual(model.cleanupResults.map(\.id), [worktreeID])
       XCTAssertEqual(model.cleanupResults.map(\.succeeded), [true])
       let discardToggle = try await control("cleanup-discard-changes", in: dirtySheet)
