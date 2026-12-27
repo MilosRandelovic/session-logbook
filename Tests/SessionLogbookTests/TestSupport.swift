@@ -137,6 +137,7 @@ func initializeRepository(at url: URL, branch: String = "main") throws {
   let deadline = clock.now.advanced(by: .seconds(30))
   while !condition() {
     if clock.now >= deadline {
+      // The recorded failure carries the caller's line; the throw ends the test, so later waits do not each take their full limit.
       XCTFail("Timed out waiting for condition", file: file, line: line)
       throw SubprocessError.timedOut("condition")
     }
