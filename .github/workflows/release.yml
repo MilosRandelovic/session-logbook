@@ -9,38 +9,13 @@ concurrency:
   group: release
 
 jobs:
-  # The next version, from the semver labels of the pull requests merged since the last version tag. The release job runs
-  # only when one of them ships something.
-  version:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: read
-    outputs:
-      version: ${{ steps.next.outputs.version }}
-      tag: ${{ steps.next.outputs.tag }}
-      skip: ${{ steps.next.outputs.skip }}
-    steps:
-      - name: Checkout session-logbook
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-
-      - name: Work out the next version
-        id: next
-        uses: MilosRandelovic/ci-actions/actions/git-version-auto@main
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
   release:
-    needs: version
-    if: needs.version.outputs.skip == 'false'
     runs-on: macos-latest
     env:
       HAS_SIGNING_CERT: ${{ secrets.MACOS_CERT_P12 != '' }}
     permissions:
       contents: write
+      pull-requests: read
     steps:
       - name: Checkout session-logbook
         uses: actions/checkout@v7
@@ -48,7 +23,16 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
+      # From the semver labels of the pull requests merged since the last version tag. When none of them ships anything,
+      # skip is true. Every later step reads it in its if, so a step added here needs one too.
+      - name: Work out the next version
+        id: version
+        uses: MilosRandelovic/ci-actions/actions/git-version-auto@main
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Checkout Homebrew tap
+        if: steps.version.outputs.skip == 'false'
         uses: actions/checkout@v7
         with:
           repository: MilosRandelovic/homebrew-session-logbook
@@ -56,22 +40,23 @@ jobs:
           token: ${{ secrets.HOMEBREW_SESSIONLOGBOOK_PAT }}
 
       - name: Require notarized public releases
-        if: env.HAS_SIGNING_CERT != 'true'
+        if: steps.version.outputs.skip == 'false' && env.HAS_SIGNING_CERT != 'true'
         run: |
           echo "::error::MACOS_CERT_P12 is required. Public cask releases must be signed and notarized."
           exit 1
 
       - name: Import Developer ID certificate
-        if: env.HAS_SIGNING_CERT == 'true'
+        if: steps.version.outputs.skip == 'false' && env.HAS_SIGNING_CERT == 'true'
         uses: apple-actions/import-codesign-certs@v7
         with:
           p12-file-base64: ${{ secrets.MACOS_CERT_P12 }}
           p12-password: ${{ secrets.MACOS_CERT_PASSWORD }}
 
       - name: Build release and update cask
+        if: steps.version.outputs.skip == 'false'
         run: make release
         env:
-          SHORT_VERSION: ${{ needs.version.outputs.version }}
+          SHORT_VERSION: ${{ steps.version.outputs.version }}
           NOTARY_APPLE_ID: ${{ secrets.APPLE_ID }}
           NOTARY_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           NOTARY_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
@@ -79,17 +64,19 @@ jobs:
           ALLOW_UNSIGNED: 0
 
       - name: Create the tag and the GitHub release
+        if: steps.version.outputs.skip == 'false'
         uses: MilosRandelovic/ci-actions/actions/release-github@main
         with:
-          tag: ${{ needs.version.outputs.tag }}
+          tag: ${{ steps.version.outputs.tag }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           changelog: CHANGELOG.md
           assets: SessionLogbook.zip
 
       - name: Open the cask update pull request
+        if: steps.version.outputs.skip == 'false'
         uses: MilosRandelovic/ci-actions/actions/homebrew-tap-pr@main
         with:
           token: ${{ secrets.HOMEBREW_SESSIONLOGBOOK_PAT }}
-          tag: ${{ needs.version.outputs.tag }}
+          tag: ${{ steps.version.outputs.tag }}
           kind: cask
           path: homebrew-session-logbook
