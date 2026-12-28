@@ -1,6 +1,6 @@
 # Changelog
 
-Notable changes to Session Logbook are recorded here.
+Notable changes to Session Logbook, grouped by the day each pull request was opened, in New Zealand time, newest first; 1.0.2 and earlier are grouped by version. Each later release on GitHub lists the entries it shipped.
 
 ## 1.0.2
 

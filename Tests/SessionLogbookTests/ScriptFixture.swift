@@ -41,12 +41,13 @@ struct BundleFixtureError: Error, CustomStringConvertible { let description: Str
 
 enum BundleFixture {
   /// Assembles the app bundle in `root` with the repository's own scripts and stubbed build tools, and returns its `Contents` directory.
+  /// `SHORT_VERSION` comes from the environment, as release.yml passes it, so a common.sh that ignored it fails
+  /// `testShippedIntegrationManifestsHooksAndMCPCommands`.
   static func assemble(at root: URL) throws -> URL {
     let files = FileManager.default
     let scripts = root.appendingPathComponent("scripts")
     try ScriptFixture.makeDirectory(scripts)
-    let common = try String(contentsOf: ScriptFixture.script("common.sh"), encoding: .utf8) + "\nSHORT_VERSION=\"9.8.7\"\n"
-    try Data(common.utf8).write(to: scripts.appendingPathComponent("common.sh"))
+    try files.copyItem(at: ScriptFixture.script("common.sh"), to: scripts.appendingPathComponent("common.sh"))
     try files.copyItem(at: ScriptFixture.script("build-app.sh"), to: scripts.appendingPathComponent("build-app.sh"))
     try files.copyItem(at: ScriptFixture.repository.appendingPathComponent("Integrations"), to: root.appendingPathComponent("Integrations"))
     let icon = root.appendingPathComponent("Assets/AppIcon.icon")
@@ -80,8 +81,8 @@ enum BundleFixture {
       """#, to: stubs.appendingPathComponent("xcrun"))
     try ScriptFixture.writeExecutable(ScriptFixture.codesignStub, to: stubs.appendingPathComponent("codesign"))
     let result = try ScriptFixture.bash(
-      [scripts.appendingPathComponent("build-app.sh").path], environment: ["FAKE_BIN": binaries.path, "ICON_SOURCE": icon.path],
-      stubs: stubs)
+      [scripts.appendingPathComponent("build-app.sh").path],
+      environment: ["FAKE_BIN": binaries.path, "ICON_SOURCE": icon.path, "SHORT_VERSION": "9.8.7"], stubs: stubs)
     guard result.status == 0 else {
       throw BundleFixtureError(description: "assemble_bundle failed: \(result.standardOutput)\n\(result.standardError)")
     }

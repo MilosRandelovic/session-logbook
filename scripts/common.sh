@@ -6,10 +6,15 @@ APP_NAME="SessionLogbook"
 DISPLAY_NAME="Session Logbook"
 MCP_NAME="session-logbook-mcp"
 BUNDLE_ID="com.milosrandelovic.sessionlogbook"
-SHORT_VERSION="1.0.2"
 BUILD_VERSION="1"
 MIN_MACOS="14.0"
 COPYRIGHT="Copyright © 2026 Miloš Ranđelović"
+
+# The version a build carries. release.yml passes the one it worked out from the pull requests' semver labels; any other
+# build takes the latest version tag its checkout has, or 0.0.0 when it has none.
+SHORT_VERSION="${SHORT_VERSION:-$(git -C "$(dirname "${BASH_SOURCE[0]}")" describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)}"
+SHORT_VERSION="${SHORT_VERSION#v}"
+SHORT_VERSION="${SHORT_VERSION:-0.0.0}"
 
 assemble_bundle() {
   local root

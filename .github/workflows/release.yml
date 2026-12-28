@@ -4,6 +4,10 @@ on:
   push:
     branches: [main]
 
+# One release at a time, because two runs that overlap could work out the same version.
+concurrency:
+  group: release
+
 jobs:
   release:
     runs-on: macos-latest
@@ -11,7 +15,7 @@ jobs:
       HAS_SIGNING_CERT: ${{ secrets.MACOS_CERT_P12 != '' }}
     permissions:
       contents: write
-      pull-requests: write
+      pull-requests: read
     steps:
       - name: Checkout session-logbook
         uses: actions/checkout@v7
@@ -19,60 +23,62 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
+      # From the semver labels of the pull requests merged since the last version tag. When none of them ships anything,
+      # skip is true. Every later step reads it in its if, so a step added here needs one too.
+      # This step stays in this job rather than in one of its own on Ubuntu, because re-running only the failed release
+      # job would then reuse the version worked out earlier, which a later merge may have released since.
+      - name: Work out the next version
+        id: version
+        uses: MilosRandelovic/ci-actions/actions/git-version-auto@main
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Checkout Homebrew tap
+        if: steps.version.outputs.skip == 'false'
         uses: actions/checkout@v7
         with:
           repository: MilosRandelovic/homebrew-session-logbook
           path: homebrew-session-logbook
           token: ${{ secrets.HOMEBREW_SESSIONLOGBOOK_PAT }}
 
-      - name: Extract and validate version
-        id: version
-        run: |
-          VERSION=$(sed -n 's/^SHORT_VERSION="\(.*\)"$/\1/p' scripts/common.sh)
-          TAG="v$VERSION"
-          if git show-ref --verify --quiet "refs/tags/$TAG"; then
-            echo "::error::Tag $TAG already exists. Bump SHORT_VERSION before merging to main."
-            exit 1
-          fi
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-
       - name: Require notarized public releases
-        if: env.HAS_SIGNING_CERT != 'true'
+        if: steps.version.outputs.skip == 'false' && env.HAS_SIGNING_CERT != 'true'
         run: |
           echo "::error::MACOS_CERT_P12 is required. Public cask releases must be signed and notarized."
           exit 1
 
       - name: Import Developer ID certificate
-        if: env.HAS_SIGNING_CERT == 'true'
+        if: steps.version.outputs.skip == 'false' && env.HAS_SIGNING_CERT == 'true'
         uses: apple-actions/import-codesign-certs@v7
         with:
           p12-file-base64: ${{ secrets.MACOS_CERT_P12 }}
           p12-password: ${{ secrets.MACOS_CERT_PASSWORD }}
 
       - name: Build release and update cask
+        if: steps.version.outputs.skip == 'false'
         run: make release
         env:
+          SHORT_VERSION: ${{ steps.version.outputs.version }}
           NOTARY_APPLE_ID: ${{ secrets.APPLE_ID }}
           NOTARY_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           NOTARY_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
           TAP_CASK: homebrew-session-logbook/Casks/session-logbook.rb
           ALLOW_UNSIGNED: 0
 
-      - name: Create GitHub release
-        run: gh release create "$RELEASE_TAG" SessionLogbook.zip --target "$GITHUB_SHA" --generate-notes --title "$RELEASE_TAG"
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+      - name: Create the tag and the GitHub release
+        if: steps.version.outputs.skip == 'false'
+        uses: MilosRandelovic/ci-actions/actions/release-github@main
+        with:
+          tag: ${{ steps.version.outputs.tag }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          changelog: CHANGELOG.md
+          assets: SessionLogbook.zip
 
-      - name: Open cask update pull request
-        uses: peter-evans/create-pull-request@v8
+      - name: Open the cask update pull request
+        if: steps.version.outputs.skip == 'false'
+        uses: MilosRandelovic/ci-actions/actions/homebrew-tap-pr@main
         with:
           token: ${{ secrets.HOMEBREW_SESSIONLOGBOOK_PAT }}
+          tag: ${{ steps.version.outputs.tag }}
+          kind: cask
           path: homebrew-session-logbook
-          commit-message: "Update Homebrew cask for release ${{ steps.version.outputs.tag }}"
-          title: "Update Homebrew cask for release ${{ steps.version.outputs.tag }}"
-          body: "Automated cask version and checksum update for ${{ steps.version.outputs.tag }}."
-          branch: release/update_cask_${{ steps.version.outputs.tag }}
-          delete-branch: true
