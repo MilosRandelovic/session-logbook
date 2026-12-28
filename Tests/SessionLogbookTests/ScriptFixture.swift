@@ -41,6 +41,7 @@ struct BundleFixtureError: Error, CustomStringConvertible { let description: Str
 
 enum BundleFixture {
   /// Assembles the app bundle in `root` with the repository's own scripts and stubbed build tools, and returns its `Contents` directory.
+  /// `SHORT_VERSION` comes from the environment, as release.yml passes it, so a common.sh that ignored it fails here.
   static func assemble(at root: URL) throws -> URL {
     let files = FileManager.default
     let scripts = root.appendingPathComponent("scripts")
