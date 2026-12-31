@@ -1,0 +1,18 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec \"${LOGBOOK_MCP_EXECUTABLE:?}\" --observe-grok",
+            "env": {
+              "LOGBOOK_MCP_EXECUTABLE": "__LOGBOOK_MCP_PATH__"
+            },
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

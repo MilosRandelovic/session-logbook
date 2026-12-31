@@ -49,7 +49,7 @@ enum OwnedModificationFailure: LocalizedError, CustomNSError {
   case directoryLimit
   case directoryAcquisition(path: String, underlying: NSError)
 
-  static var errorDomain: String { "SessionLogbook.DirtyDirectoryProof" }
+  static var errorDomain: String { "Logbook.DirtyDirectoryProof" }
 
   var errorCode: Int {
     switch self {

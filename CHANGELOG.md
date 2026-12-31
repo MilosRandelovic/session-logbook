@@ -1,6 +1,10 @@
 # Changelog
 
-Notable changes to Session Logbook are recorded here.
+Notable changes to Logbook are recorded here. It was called Session Logbook up to 1.0.2.
+
+## 2.0.0
+
+- Session Logbook is now **Logbook**: the app, its bundle identifier, its data folder, its Keychain entry, its MCP server and its plugins all use the new name. Nothing stored or installed under the old name is read, moved or removed: the app starts with an empty database unless `~/Library/Application Support/SessionLogbook` is moved to `~/Library/Application Support/Logbook` while neither version is running, and settings, the GitHub token and the agent integrations are set up again.
 
 ## 1.0.2
 

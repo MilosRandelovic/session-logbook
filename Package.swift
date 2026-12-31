@@ -2,16 +2,15 @@
 import PackageDescription
 
 let package = Package(
-  name: "SessionLogbook", platforms: [.macOS(.v14)],
+  name: "Logbook", platforms: [.macOS(.v14)],
   products: [
-    .executable(name: "SessionLogbook", targets: ["SessionLogbookLauncher"]),
-    .executable(name: "session-logbook-mcp", targets: ["SessionLogbookMCPLauncher"]),
+    .executable(name: "Logbook", targets: ["LogbookLauncher"]), .executable(name: "logbook-mcp", targets: ["LogbookMCPLauncher"]),
   ],
   targets: [
     .systemLibrary(name: "CSQLite"), .target(name: "LogbookCore", dependencies: ["CSQLite"]),
-    .target(name: "SessionLogbook", dependencies: ["LogbookCore"]), .target(name: "SessionLogbookMCP", dependencies: ["LogbookCore"]),
-    .target(name: "LogbookLive", dependencies: ["CSQLite", "LogbookCore", "SessionLogbook", "SessionLogbookMCP"]),
-    .executableTarget(name: "SessionLogbookLauncher", dependencies: ["SessionLogbook", "LogbookLive"]),
-    .executableTarget(name: "SessionLogbookMCPLauncher", dependencies: ["LogbookLive"]),
-    .testTarget(name: "SessionLogbookTests", dependencies: ["LogbookCore", "SessionLogbook", "SessionLogbookMCP"]),
+    .target(name: "Logbook", dependencies: ["LogbookCore"]), .target(name: "LogbookMCP", dependencies: ["LogbookCore"]),
+    .target(name: "LogbookLive", dependencies: ["CSQLite", "LogbookCore", "Logbook", "LogbookMCP"]),
+    .executableTarget(name: "LogbookLauncher", dependencies: ["Logbook", "LogbookLive"]),
+    .executableTarget(name: "LogbookMCPLauncher", dependencies: ["LogbookLive"]),
+    .testTarget(name: "LogbookTests", dependencies: ["LogbookCore", "Logbook", "LogbookMCP"]),
   ])

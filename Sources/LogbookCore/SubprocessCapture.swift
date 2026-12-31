@@ -49,7 +49,7 @@ final class SubprocessFailures: @unchecked Sendable {
       ]
       if let first = errors.first { information[NSUnderlyingErrorKey] = first as NSError }
       information[NSMultipleUnderlyingErrorsKey] = errors.map { $0 as NSError }
-      return NSError(domain: "SessionLogbook.SubprocessCleanup", code: 1, userInfo: information)
+      return NSError(domain: "Logbook.SubprocessCleanup", code: 1, userInfo: information)
     }
   }
 }
@@ -268,7 +268,7 @@ public struct SubprocessCapture: Sendable {
   private func makeStandardInput(_ data: Data?, command: String) throws -> FileHandle? {
     guard let data else { return nil }
     guard data.count <= Self.maximumInputBytes else { throw LogbookError.invalid("Subprocess input exceeded the capture limit") }
-    var template = Array(FileManager.default.temporaryDirectory.appendingPathComponent("SessionLogbookInput-XXXXXX").path.utf8CString)
+    var template = Array(FileManager.default.temporaryDirectory.appendingPathComponent("LogbookInput-XXXXXX").path.utf8CString)
     let descriptor = inputStaging.createFile(&template)
     guard descriptor >= 0 else {
       throw contextualError(NSError(domain: NSPOSIXErrorDomain, code: Int(errno)), operation: "Create input staging file for \(command)")

@@ -1,8 +1,8 @@
-# Session Logbook
+# Logbook
 
 A native macOS app for keeping in-progress work organized across themes, repositories, branches, pull requests, and coding sessions.
 
-Session Logbook combines bounded local Git discovery with explicit claims from coding agents. It shows what work exists, which session is responsible for it, and which discoveries still need to be claimed.
+Logbook combines bounded local Git discovery with explicit claims from coding agents. It shows what work exists, which session is responsible for it, and which discoveries still need to be claimed.
 
 A **theme** is a workstream spanning repositories. A **claim** is a durable work item owned by a coding session; a **discovery** is a branch or worktree found locally, whether or not it has been claimed. **Unclaimed** means no open claim matches a discovery. **Drifted** flags work that continued after its owner's last deliberate heartbeat; **Stale** flags work with no recent matching activity. The timing rules are described under Workspaces and discovery below.
 
@@ -30,7 +30,7 @@ A **theme** is a workstream spanning repositories. A **claim** is a durable work
 
 ## Install
 
-Session Logbook requires macOS 14 or later.
+Logbook requires macOS 14 or later.
 
 ```sh
 brew tap MilosRandelovic/session-logbook
@@ -38,15 +38,15 @@ brew trust MilosRandelovic/session-logbook
 brew install --cask session-logbook
 ```
 
-Homebrew installs `Session Logbook.app` and places the bundled `session-logbook-mcp` executable on your `PATH`.
+Homebrew installs `Logbook.app` and places the bundled `logbook-mcp` executable on your `PATH`.
 
 ## Set up agent access
 
-On first launch, Session Logbook offers to install its Codex, Claude Code and Grok Build integrations. You can also install or update them later from **Session Logbook → Settings**. Codex and Claude Code use their supported plugin marketplaces and replace an older standalone `session-logbook` MCP registration if one exists. Grok uses its local-plugin installer; **Install & Trust** explicitly trusts the bundled plugin and enables its MCP connection and activity hook. Grok uses the plugin name `session-logbook-grok` so it can load alongside the Claude integration. The MCP server is still named `session-logbook`. Choose **Repair & Trust** once for an earlier Grok install. Repair reinstalls only the plugin staged by this app; a conflicting plugin or a shared plugin repository requires manual resolution in Grok.
+On first launch, Logbook offers to install its Codex, Claude Code and Grok Build integrations. You can also install or update them later from **Logbook → Settings**. Codex and Claude Code use their supported plugin marketplaces. Grok uses its local-plugin installer; **Install & Trust** explicitly trusts the bundled plugin and enables its MCP connection and activity hook. Grok uses the plugin name `logbook-grok` so it can load alongside the Claude integration. The MCP server is still named `logbook`. Repair reinstalls only the plugin staged by this app; a conflicting plugin or a shared plugin repository requires manual resolution in Grok.
 
-Codex and Claude Code installation checks the harness's plugin and marketplace lists before replacing staged integration files. If those lists are unreadable or ambiguous, it leaves the existing staged files in place. Claude Code reuses a marketplace whose declared directory source matches the staged integration; its cache location does not determine that identity. If the source changes, Session Logbook checks that removal will not uninstall another plugin from its marketplace, verifies the new source after replacement, then reinstalls its own plugin. A failed check after a marketplace change may require another repair attempt.
+Codex and Claude Code installation checks the harness's plugin and marketplace lists before replacing staged integration files. If those lists are unreadable or ambiguous, it leaves the existing staged files in place. Claude Code reuses a marketplace whose declared directory source matches the staged integration; its cache location does not determine that identity. If the source changes, Logbook checks that removal will not uninstall another plugin from its marketplace, verifies the new source after replacement, then reinstalls its own plugin. A failed check after a marketplace change may require another repair attempt.
 
-The plugins contain both the MCP connection and a lightweight activity hook. Codex requires you to review and approve a newly installed hook before it runs; Session Logbook does not bypass that trust step.
+The plugins contain both the MCP connection and a lightweight activity hook. Codex requires you to review and approve a newly installed hook before it runs; Logbook does not bypass that trust step.
 
 Harness commands launch MCP subprocesses with independent stdio connections sharing the same durable database. The server uses a harness-provided session ID when one is available; otherwise it creates a stable ID for that server instance. The desktop app does not need to be running for agents to record work.
 
@@ -78,7 +78,7 @@ Select a workspace to filter Themes, Repositories, Sessions, search results, cou
 
 Drag workspace rows to reorder them. To remove a workspace, right-click its row and choose **Remove Workspace**, or select it and use **Remove Selected Workspace** from the File menu. Ordering and removal persist across launches.
 
-Discovery queries Git for branch, worktree, commit, and status information and reads dirty-file modification times. Git may read repository contents while answering those queries. Discovery refreshes periodically and when **Rescan Workspaces** is used. A repository can report a linked worktree outside the selected roots; Session Logbook may display that metadata, but it never recursively scans the external location.
+Discovery queries Git for branch, worktree, commit, and status information and reads dirty-file modification times. Git may read repository contents while answering those queries. Discovery refreshes periodically and when **Rescan Workspaces** is used. A repository can report a linked worktree outside the selected roots; Logbook may display that metadata, but it never recursively scans the external location.
 
 Discovered branches remain marked **Unclaimed** until an open MCP entry matches their effective repository or worktree identity and branch. An explicit worktree claim requires an actual discovered checkout path; a repository-level claim does not. For claimed work, the app and MCP readers combine persisted activity reported by the Codex, Claude Code and Grok hooks with read-only inferred activity from a bounded Git scan and recent task metadata from the harnesses' local session stores. This lets tasks that were already open when an integration was installed contribute activity without being restarted. Historical transcript activity is credited only when a current stable selected workspace authorizes the checkout and checkout evidence shows it occurred on the current branch. The precise attribution and chronology rules are in [AGENTS.md](AGENTS.md).
 
@@ -123,47 +123,47 @@ A claim qualifies when its linked PR merged from the same repository and branch,
 The database is stored at:
 
 ```text
-~/Library/Application Support/SessionLogbook/logbook.sqlite3
+~/Library/Application Support/Logbook/logbook.sqlite3
 ```
 
-Set `SESSIONLOGBOOK_DATABASE_PATH` to use another database during development or automated tests.
+Set `LOGBOOK_DATABASE_PATH` to use another database during development or automated tests.
 
-The app and MCP processes access the same local SQLite database in WAL mode. MCP processes and activity hooks can continue writing while the UI is closed. Codex and Claude hooks send session identity, harness, working directory, and event type. Grok sends a complete bounded native event to the local hook on stdin; the adapter ignores other fields and passes only session identity, working directory, and harness-derived activity to the store. The harness fallback reads bounded transcript bytes in chunks, up to 2 MiB per file; those bytes can include prompts and tool data. It extracts session identity, working directory, and branch from those bytes, and takes the activity date from the opened file's modification time. Grok discovery instead reads only bounded `summary.json` files in its session store, extracting `info.id`, `info.cwd` and `last_active_at`; it does not read Grok conversation logs or use title-edit times as activity. For title display on verified sessions, the scan also reads Grok’s optional `generated_title` or up to the last 64 KiB of the already opened Claude transcript for matching `custom-title` and `ai-title` records. It checks Claude's `isSidechain` marker to filter sidechain records. The marker is used transiently and is not retained or displayed. Other fields are ignored and are not retained or displayed. For Codex chat names, Session Logbook also reads up to the most recent 1 MiB of `~/.codex/session_index.jsonl` and matches titles to existing Codex session IDs. A title supplied by the session takes precedence. Session Logbook does not upload the database.
+The app and MCP processes access the same local SQLite database in WAL mode. MCP processes and activity hooks can continue writing while the UI is closed. Codex and Claude hooks send session identity, harness, working directory, and event type. Grok sends a complete bounded native event to the local hook on stdin; the adapter ignores other fields and passes only session identity, working directory, and harness-derived activity to the store. The harness fallback reads bounded transcript bytes in chunks, up to 2 MiB per file; those bytes can include prompts and tool data. It extracts session identity, working directory, and branch from those bytes, and takes the activity date from the opened file's modification time. Grok discovery instead reads only bounded `summary.json` files in its session store, extracting `info.id`, `info.cwd` and `last_active_at`; it does not read Grok conversation logs or use title-edit times as activity. For title display on verified sessions, the scan also reads Grok’s optional `generated_title` or up to the last 64 KiB of the already opened Claude transcript for matching `custom-title` and `ai-title` records. It checks Claude's `isSidechain` marker to filter sidechain records. The marker is used transiently and is not retained or displayed. Other fields are ignored and are not retained or displayed. For Codex chat names, Logbook also reads up to the most recent 1 MiB of `~/.codex/session_index.jsonl` and matches titles to existing Codex session IDs. A title supplied by the session takes precedence. Logbook does not upload the database.
 
 ## Cross-harness messages (preview)
 
 In **Settings → Session Messaging**, enable communication, then choose **Codex**, **Claude Code**, or **Grok** for automatic wake-up. An eligible session connects its inbox when it calls `register_work`. An existing session can register its work again. Other harnesses can use `open_inbox` for manual delivery. Waking a session can consume model quota. Turning off a harness switches its connected inboxes to manual delivery. Turning off communication disconnects all inboxes.
 
-Use **Send test to session…** to test a registered recipient. Refresh sessions and receipts to see its acknowledgement. **File → Session Messages… → New Message…** lets you choose a connected session and send it a message. Refresh Session Messages to see acknowledgements and replies. A pull-only session receives your message when it next reads its inbox. A session with automatic delivery enabled gets the usual wake notice. The message is attributed to you and the separate automated notice identifies Session Logbook as its author.
+Use **Send test to session…** to test a registered recipient. Refresh sessions and receipts to see its acknowledgement. **File → Session Messages… → New Message…** lets you choose a connected session and send it a message. Refresh Session Messages to see acknowledgements and replies. A pull-only session receives your message when it next reads its inbox. A session with automatic delivery enabled gets the usual wake notice. The message is attributed to you and the separate automated notice identifies Logbook as its author.
 
 Codex uses the local Homebrew CLI and its app-server daemon. Enabling Codex starts the daemon. If it has stopped, run `codex app-server daemon start`. An unattended recipient needs its normal Codex tool policy to permit `open_inbox`, `read_messages` and `acknowledge_message` in the resumed chat. Configure these specific tools for the trusted project or integration. A CLI override on the setup turn may be lost on resume. Receipt in the intended chat is the end-to-end check.
 
-For a **standalone MCP server named `session-logbook`**, these are the narrow Codex permissions used by the idle-chat test. Put them in your Codex config, or in `.codex/config.toml` in a trusted project to limit their scope. The registration permission is only needed for unattended work registration.
+For a **standalone MCP server named `logbook`**, these are the narrow Codex permissions used by the idle-chat test. Put them in your Codex config, or in `.codex/config.toml` in a trusted project to limit their scope. The registration permission is only needed for unattended work registration.
 
 ```toml
-[mcp_servers.session-logbook.tools.register_work]
+[mcp_servers.logbook.tools.register_work]
 approval_mode = "approve"
-[mcp_servers.session-logbook.tools.open_inbox]
+[mcp_servers.logbook.tools.open_inbox]
 approval_mode = "approve"
-[mcp_servers.session-logbook.tools.read_messages]
+[mcp_servers.logbook.tools.read_messages]
 approval_mode = "approve"
-[mcp_servers.session-logbook.tools.acknowledge_message]
+[mcp_servers.logbook.tools.acknowledge_message]
 approval_mode = "approve"
 ```
 
 For a plugin-owned server, use Codex’s [plugin-scoped MCP tool policy](https://developers.openai.com/plugins/build/plugins) with the installed plugin ID and server name. Managed policy still applies.
 
-Grok uses its native persistent monitor in a running session. When the Grok preference is enabled, the registration result asks Grok to start the bundled inbox monitor. Approve that monitor if Grok prompts. An idle session can then wake and acknowledge messages while Session Logbook is closed. If the monitor stops, register again or reopen the inbox to start it. For unattended receipts, allow the following tools in your Grok permission configuration. Merge the entries into the existing allow list.
+Grok uses its native persistent monitor in a running session. When the Grok preference is enabled, the registration result asks Grok to start the bundled inbox monitor. Approve that monitor if Grok prompts. An idle session can then wake and acknowledge messages while Logbook is closed. If the monitor stops, register again or reopen the inbox to start it. For unattended receipts, allow the following tools in your Grok permission configuration. Merge the entries into the existing allow list.
 
 ```toml
 [permission]
 allow = [
-  "MCPTool(session-logbook__read_messages)",
-  "MCPTool(session-logbook__acknowledge_message)",
+  "MCPTool(logbook__read_messages)",
+  "MCPTool(logbook__acknowledge_message)",
 ]
 ```
 
-Claude Code recipients can select `claude-channel` after repairing the bundled Claude integration and starting Claude Code with `--dangerously-load-development-channels plugin:session-logbook@session-logbook-app`. The bundled server advertises the channel capability; Claude still requires its own explicit startup consent for custom channels. Channels remain in research preview. For managed organizations, an administrator must set `channelsEnabled: true` in managed settings. When policy blocks channels, use `pull`. Existing sessions without that startup option use `pull` delivery once the updated MCP tools are available, reading their inbox at checkpoints. Registering MCP alone does not wake a session. See [Claude's channel reference](https://code.claude.com/docs/en/channels-reference).
+Claude Code recipients can select `claude-channel` after repairing the bundled Claude integration and starting Claude Code with `--dangerously-load-development-channels plugin:logbook@logbook-app`. The bundled server advertises the channel capability; Claude still requires its own explicit startup consent for custom channels. Channels remain in research preview. For managed organizations, an administrator must set `channelsEnabled: true` in managed settings. When policy blocks channels, use `pull`. Existing sessions without that startup option use `pull` delivery once the updated MCP tools are available, reading their inbox at checkpoints. Registering MCP alone does not wake a session. See [Claude's channel reference](https://code.claude.com/docs/en/channels-reference).
 
 See the [messaging contract](docs/mcp-contract.md#session-messaging-preview) for retention, cleanup and capacity policy. Deletion is not secure erasure or a promise that the database file immediately shrinks. The mailbox works while the app is closed through the shared MCP database.
 
@@ -177,13 +177,13 @@ make test        # run the tests in parallel
 make coverage    # run the tests in parallel and enforce coverage thresholds
 make format      # format Swift sources
 make lint        # check formatting and lint rules
-make app         # assemble an ad-hoc signed Session Logbook.app
+make app         # assemble an ad-hoc signed Logbook.app
 ```
 
 Launch the assembled app with:
 
 ```sh
-open "Session Logbook.app"
+open "Logbook.app"
 ```
 
 The test suite covers the SQLite lifecycle and migrations, concurrent writers, model filtering and search, real Git repositories and worktrees, and MCP JSON-RPC subprocess behavior. Its isolated fixtures check legacy path preservation, bounded input staging and cleanup, and cancellation while subprocess readers finish. Coverage gates apply to the shared core, application model, and MCP server. SwiftUI views are validated by compiling and assembling the complete app bundle.
@@ -192,8 +192,8 @@ The test suite covers the SQLite lifecycle and migrations, concurrent writers, m
 
 ```text
 Sources/LogbookCore/          shared models, Git discovery, and SQLite storage
-Sources/SessionLogbook/       testable SwiftUI views, models and integration logic
-Sources/SessionLogbookMCP/    testable stdio MCP request engine
+Sources/Logbook/       testable SwiftUI views, models and integration logic
+Sources/LogbookMCP/    testable stdio MCP request engine
 Sources/LogbookLive/          production dependencies and composition
 Sources/*Launcher/           app and MCP executable entry points
 Sources/CSQLite/              system-library bridge to macOS SQLite

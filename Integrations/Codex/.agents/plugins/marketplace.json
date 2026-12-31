@@ -1,14 +1,14 @@
 {
-  "name": "session-logbook-app",
+  "name": "logbook-app",
   "interface": {
-    "displayName": "Session Logbook"
+    "displayName": "Logbook"
   },
   "plugins": [
     {
-      "name": "session-logbook",
+      "name": "logbook",
       "source": {
         "source": "local",
-        "path": "./plugins/session-logbook"
+        "path": "./plugins/logbook"
       },
       "policy": {
         "installation": "AVAILABLE",

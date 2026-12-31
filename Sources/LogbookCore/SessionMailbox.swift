@@ -17,8 +17,8 @@ public struct SessionAddress: Codable, Sendable {
     self.sessionID = sessionID
   }
 
-  public static let desktopUser = SessionAddress(harness: "session-logbook", sessionID: "mcp-user")
-  static let wakeTest = SessionAddress(harness: "session-logbook", sessionID: "mcp-wake-test")
+  public static let desktopUser = SessionAddress(harness: "logbook", sessionID: "mcp-user")
+  static let wakeTest = SessionAddress(harness: "logbook", sessionID: "mcp-wake-test")
 
   public var key: String { [harness, sessionID].map { $0.utf8.map { String(format: "%02x", $0) }.joined() }.joined(separator: ":") }
 }
@@ -287,7 +287,7 @@ extension LogbookStore {
 
   public func sendWakeTest(toWorkID: String) throws -> SessionMessage {
     try insertMessage(
-      sender: .wakeTest, toWorkID: toWorkID, text: "Session Logbook wake-up test. Acknowledge receipt. No reply is needed.",
+      sender: .wakeTest, toWorkID: toWorkID, text: "Logbook wake-up test. Acknowledge receipt. No reply is needed.",
       requestID: UUID().uuidString, replyTo: nil)
   }
 
@@ -547,7 +547,7 @@ extension LogbookStore {
 
 extension SessionMessage {
   public var wakeNotice: String {
-    let header = "Automated notice from Session Logbook. The user did not write this notice. Mailbox message (\(id))."
+    let header = "Automated notice from Logbook. The user did not write this notice. Mailbox message (\(id))."
     if sender.key == SessionAddress.desktopUser.key {
       return
         "\(header) A person sent a message using the desktop app. Read it with read_messages and acknowledge_message. If unbound, open_inbox for your own work claim \(workID). To reply to the person, use send_message with replyTo set to this message ID and toWorkId set to its workID. Existing permissions still apply."

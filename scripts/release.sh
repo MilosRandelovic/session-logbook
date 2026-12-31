@@ -7,7 +7,7 @@ source scripts/common.sh
 source scripts/release-mode.sh
 
 ALLOW_UNSIGNED="${ALLOW_UNSIGNED:-0}"
-NOTARY_PROFILE="${NOTARY_PROFILE:-SessionLogbook-notary}"
+NOTARY_PROFILE="${NOTARY_PROFILE:-Logbook-notary}"
 detected_identity="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning | awk -F'"' '/Developer ID Application/{print $2; exit}')}"
 select_release_mode "$detected_identity" "$ALLOW_UNSIGNED"
 

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 
-# The executable inside the bundle and the release archive keep this unspaced name, which the cask URL
+# The executable inside the bundle and the release archive use this name, which the cask URL
 # and the build products depend on. The bundle itself is named after DISPLAY_NAME.
-APP_NAME="SessionLogbook"
-DISPLAY_NAME="Session Logbook"
-MCP_NAME="session-logbook-mcp"
-BUNDLE_ID="com.milosrandelovic.sessionlogbook"
-SHORT_VERSION="1.0.2"
+APP_NAME="Logbook"
+DISPLAY_NAME="Logbook"
+MCP_NAME="logbook-mcp"
+BUNDLE_ID="com.milosrandelovic.logbook"
+SHORT_VERSION="2.0.0"
 BUILD_VERSION="1"
 MIN_MACOS="14.0"
 COPYRIGHT="Copyright © 2026 Miloš Ranđelović"
@@ -34,11 +34,11 @@ assemble_bundle() {
   cp "$bin_dir/$MCP_NAME" "$contents/MacOS/$MCP_NAME"
   cp -R "$root/Integrations" "$contents/Resources/Integrations"
   plutil -replace version -string "$SHORT_VERSION" \
-    "$contents/Resources/Integrations/Codex/plugins/session-logbook/.codex-plugin/plugin.json"
+    "$contents/Resources/Integrations/Codex/plugins/logbook/.codex-plugin/plugin.json"
   plutil -replace version -string "$SHORT_VERSION" \
-    "$contents/Resources/Integrations/ClaudeCode/plugins/session-logbook/.claude-plugin/plugin.json"
+    "$contents/Resources/Integrations/ClaudeCode/plugins/logbook/.claude-plugin/plugin.json"
   plutil -replace version -string "$SHORT_VERSION" \
-    "$contents/Resources/Integrations/Grok/plugins/session-logbook/.claude-plugin/plugin.json"
+    "$contents/Resources/Integrations/Grok/plugins/logbook/.claude-plugin/plugin.json"
   plutil -replace plugins.0.version -string "$SHORT_VERSION" \
     "$contents/Resources/Integrations/ClaudeCode/.claude-plugin/marketplace.json"
 

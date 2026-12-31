@@ -1,8 +1,8 @@
 import CSQLite
 import Foundation
+import Logbook
 import LogbookCore
-import SessionLogbook
-import SessionLogbookMCP
+import LogbookMCP
 
 package enum LiveDependencies {
   static var runtime: LogbookRuntime {
@@ -12,10 +12,10 @@ package enum LiveDependencies {
   }
 
   static func databaseURL(environment: [String: String], home: URL) -> URL {
-    if let override = environment["SESSIONLOGBOOK_DATABASE_PATH"], !override.isEmpty {
+    if let override = environment["LOGBOOK_DATABASE_PATH"], !override.isEmpty {
       return URL(fileURLWithPath: NSString(string: override).expandingTildeInPath)
     }
-    return home.appendingPathComponent("Library/Application Support/SessionLogbook/logbook.sqlite3")
+    return home.appendingPathComponent("Library/Application Support/Logbook/logbook.sqlite3")
   }
 
   static func harnessDiscovery(runtime: LogbookRuntime) -> HarnessActivityDiscovery {
@@ -58,16 +58,15 @@ package enum LiveDependencies {
   @MainActor package static func makeIntegrations() -> HarnessIntegrationModel {
     let bundle = Bundle.main
     let resources =
-      bundle.resourceURL?.appendingPathComponent("Integrations", isDirectory: true)
-      ?? URL(fileURLWithPath: "/missing-session-logbook-resources")
+      bundle.resourceURL?.appendingPathComponent("Integrations", isDirectory: true) ?? URL(fileURLWithPath: "/missing-logbook-resources")
     let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(
-      "SessionLogbook/Integrations", isDirectory: true)
-    let directory = bundle.executableURL?.deletingLastPathComponent() ?? URL(fileURLWithPath: "/missing-session-logbook-executable")
+      "Logbook/Integrations", isDirectory: true)
+    let directory = bundle.executableURL?.deletingLastPathComponent() ?? URL(fileURLWithPath: "/missing-logbook-executable")
     var environment = runtime.environment
     environment["HOME"] = environment["HOME"] ?? FileManager.default.homeDirectoryForCurrentUser.path
     return HarnessIntegrationModel(
       service: HarnessIntegrationService(
-        resourcesURL: resources, stagingURL: support, mcpExecutableURL: directory.appendingPathComponent("session-logbook-mcp"),
+        resourcesURL: resources, stagingURL: support, mcpExecutableURL: directory.appendingPathComponent("logbook-mcp"),
         bundledVersion: bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0", environment: environment,
         runner: ProcessCommandRunner(runtime: runtime), fileManager: .default))
   }
@@ -90,14 +89,14 @@ package enum LiveDependencies {
             return true
           }
         ) { try FileHandle.standardOutput.write(contentsOf: Data(($0 + "\n").utf8)) }
-      } catch { FileHandle.standardError.write(Data("Session Logbook inbox monitor stopped. Reconnect your inbox to retry.\n".utf8)) }
+      } catch { FileHandle.standardError.write(Data("Logbook inbox monitor stopped. Reconnect your inbox to retry.\n".utf8)) }
       return
     }
     if CommandLine.arguments.dropFirst().first == "--observe-grok" {
       do {
         let input = try GrokActivityHook.readInput { try MCPInput.read(descriptor: STDIN_FILENO, maximumCount: $0) }
         _ = try GrokActivityHook.observe(input: input, environment: runtime.environment, store: store)
-      } catch { FileHandle.standardError.write(Data("Session Logbook activity hook: \(error.localizedDescription)\n".utf8)) }
+      } catch { FileHandle.standardError.write(Data("Logbook activity hook: \(error.localizedDescription)\n".utf8)) }
       return
     }
     let key = "CFBundleShortVersionString"

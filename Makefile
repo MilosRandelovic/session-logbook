@@ -1,4 +1,4 @@
-# Session Logbook Makefile
+# Logbook Makefile
 
 .PHONY: all build test coverage format lint app release clean help
 
@@ -31,7 +31,7 @@ format:
 lint:
 	swift format lint --strict --recursive $(FORMAT_PATHS)
 
-# Build Session Logbook.app for local use (ad-hoc signed)
+# Build Logbook.app for local use (ad-hoc signed)
 app:
 	./scripts/build-app.sh
 
@@ -41,7 +41,7 @@ release:
 
 # Clean build artifacts
 clean:
-	rm -rf .build ./*.app SessionLogbook.zip
+	rm -rf .build ./*.app Logbook.zip
 
 # Show help
 help:
@@ -51,7 +51,7 @@ help:
 	@echo "  coverage - Run tests and enforce coverage thresholds"
 	@echo "  format   - Format the sources in place"
 	@echo "  lint     - Check formatting and lint rules (what CI runs)"
-	@echo "  app      - Build Session Logbook.app (ad-hoc signed, local use)"
+	@echo "  app      - Build Logbook.app (ad-hoc signed, local use)"
 	@echo "  release  - Build a distributable release and update the cask"
 	@echo "  clean    - Clean build artifacts"
 	@echo "  help     - Show this help"

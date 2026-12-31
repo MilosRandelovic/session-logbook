@@ -1074,8 +1074,7 @@ public final class LogbookStore: Sendable {
     }
     guard result == SQLITE_OK else {
       let cause = NSError(
-        domain: "SessionLogbook.SQLite", code: Int(result), userInfo: [NSLocalizedDescriptionKey: String(cString: sqlite3_errmsg(database))]
-      )
+        domain: "Logbook.SQLite", code: Int(result), userInfo: [NSLocalizedDescriptionKey: String(cString: sqlite3_errmsg(database))])
       throw contextualError(cause, operation: "Could not bind database value at parameter \(index)")
     }
   }

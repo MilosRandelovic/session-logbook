@@ -1,7 +1,7 @@
 import Foundation
+import Logbook
 import LogbookCore
 import Security
-import SessionLogbook
 
 extension LiveDependencies {
   package static func setGitHubToken(owner: String, token: String) throws {

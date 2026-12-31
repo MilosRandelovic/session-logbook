@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "logbook": {
+      "command": "__LOGBOOK_MCP_PATH__"
+    }
+  }
+}
