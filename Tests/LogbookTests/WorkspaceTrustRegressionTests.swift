@@ -239,6 +239,44 @@ final class WorkspaceTrustRegressionTests: XCTestCase {
     XCTAssertNil(try setup.item(id: claim.id).harnessActivityAt)
   }
 
+  func testLoadingTheConfigurationSharesTheObservationDeadline() throws {
+    for (wait, isInTime) in [(Duration.milliseconds(10), true), (.seconds(3), false)] {
+      let (setup, directory) = try makeTemporaryStore(now: fixtureRuntime.now)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      let repository = directory.appendingPathComponent("repo")
+      try initializeRepository(at: repository)
+      let workspace = try setup.addWorkspace(path: directory.path)
+      let claim = try registerWork(in: setup, sessionID: "owner", repositoryPath: repository.path, branch: "main")
+      try setup.fixtureConfiguration.update(for: setup) { _ in [.setWorkspace(workspace.name, .name("renamed"))] }
+      let clock = LockedObservationInstant()
+      let waits = LockedValues<Int32>()
+      let lease = try CycleSQLiteLease(databaseURL: setup.databaseURL)
+      defer { lease.rollback() }
+      XCTAssertEqual(lease.begin(), SQLITE_OK)
+      let store = LogbookStore(
+        runtime: fixtureRuntime, databaseURL: setup.databaseURL,
+        observationOptions: ActivityObservationOptions(
+          runtime: fixtureRuntime, timeSource: clock.now,
+          busyWait: { milliseconds in
+            waits.append(milliseconds)
+            clock.advance(by: wait)
+            lease.rollback()
+          }))
+      let observe = {
+        try store.observeActivity(
+          sessionID: "owner", harness: "codex", workingDirectory: repository.path, loading: setup.fixtureConfiguration)
+      }
+      if isInTime {
+        XCTAssertEqual(try observe().map(\.id), [claim.id])
+        XCTAssertEqual(try setup.listWorkspaces().map(\.name), ["renamed"])
+      } else {
+        XCTAssertThrowsError(try observe()) { XCTAssertTrue($0.localizedDescription.contains("observation timed out"), "\($0)") }
+        XCTAssertNil(try setup.item(id: claim.id).harnessActivityAt)
+      }
+      XCTAssertEqual(waits.values.count, 1)
+    }
+  }
+
   func testMigrationRollbackAfterClaimDeletionPreservesIdentityAndGrants() throws {
     let directory = try makeTemporaryDirectory(prefix: "CycleElevenMigration")
     defer { try? FileManager.default.removeItem(at: directory) }

@@ -304,22 +304,26 @@ final class GrokIntegrationTests: XCTestCase {
     let repository = directory.appendingPathComponent("repo")
     try initializeRepository(at: repository)
     let store = LogbookStore(runtime: fixtureRuntime, databaseURL: directory.appendingPathComponent("claims.sqlite3"))
-    _ = try store.addWorkspace(path: directory.path)
+    let workspace = try store.addWorkspace(path: directory.path)
     let owner = try registerWork(in: store, sessionID: "owner", harness: "grok-build", repositoryPath: repository.path, branch: "main")
     for (id, path) in [("", repository.path), ("owner", "relative"), ("owner", repository.path + "\0suffix")] {
       let input = try JSONSerialization.data(withJSONObject: ["sessionId": id, "cwd": path])
-      XCTAssertThrowsError(try GrokActivityHook.observe(input: input, environment: [:], store: store)) {
-        XCTAssertEqual($0.localizedDescription, "Grok hook requires a session ID and absolute working directory")
-      }
+      XCTAssertThrowsError(
+        try GrokActivityHook.observe(input: input, environment: [:], store: store, configuration: store.fixtureConfiguration)
+      ) { XCTAssertEqual($0.localizedDescription, "Grok hook requires a session ID and absolute working directory") }
       XCTAssertEqual(try store.item(id: owner.id), owner)
     }
     let oversized = try paddedJSON(["sessionId": "owner", "cwd": repository.path], count: GrokActivityHook.maximumInputBytes + 1)
-    XCTAssertThrowsError(try GrokActivityHook.observe(input: oversized, environment: [:], store: store)) {
-      XCTAssertEqual($0.localizedDescription, "Grok hook input exceeded the read limit")
-    }
+    XCTAssertThrowsError(
+      try GrokActivityHook.observe(input: oversized, environment: [:], store: store, configuration: store.fixtureConfiguration)
+    ) { XCTAssertEqual($0.localizedDescription, "Grok hook input exceeded the read limit") }
     XCTAssertEqual(try store.item(id: owner.id), owner)
     let valid = try JSONSerialization.data(withJSONObject: ["sessionId": "owner", "cwd": repository.path])
-    XCTAssertEqual(try GrokActivityHook.observe(input: valid, environment: [:], store: store).map(\.id), [owner.id])
+    try store.fixtureConfiguration.update(for: store) { _ in [.setWorkspace(workspace.name, .name("renamed"))] }
+    XCTAssertEqual(
+      try GrokActivityHook.observe(input: valid, environment: [:], store: store, configuration: store.fixtureConfiguration).map(\.id),
+      [owner.id])
+    XCTAssertEqual(try store.listWorkspaces().map(\.name), ["renamed"])
   }
 
   func testGrokStageHealthRequiresEveryArtifactAndRepairRestoresInstalledStatus() throws {
@@ -720,20 +724,27 @@ final class GrokIntegrationTests: XCTestCase {
     let input = try JSONSerialization.data(withJSONObject: [
       "sessionId": "grok-owner", "cwd": repo.path, "toolInput": ["secret": "not retained"],
     ])
-    XCTAssertEqual(try GrokActivityHook.observe(input: input, environment: [:], store: store).map(\.id), [owner.id])
+    XCTAssertEqual(
+      try GrokActivityHook.observe(input: input, environment: [:], store: store, configuration: store.fixtureConfiguration).map(\.id),
+      [owner.id])
     let updated = try store.item(id: owner.id)
     XCTAssertEqual(updated.heartbeatAt, owner.heartbeatAt)
     XCTAssertEqual(updated.harnessActivityAt, clock())
     XCTAssertEqual(updated.summary, owner.summary)
     XCTAssertNil(try store.item(id: claude.id).harnessActivityAt)
-    XCTAssertTrue(try GrokActivityHook.observe(input: input, environment: ["GROK_SESSION_ID": "other"], store: store).isEmpty)
+    XCTAssertTrue(
+      try GrokActivityHook.observe(
+        input: input, environment: ["GROK_SESSION_ID": "other"], store: store, configuration: store.fixtureConfiguration
+      ).isEmpty)
     for bad in [Data("{}".utf8), Data("{\"sessionId\":1}".utf8)] {
-      XCTAssertThrowsError(try GrokActivityHook.observe(input: bad, environment: [:], store: store))
+      XCTAssertThrowsError(
+        try GrokActivityHook.observe(input: bad, environment: [:], store: store, configuration: store.fixtureConfiguration))
     }
     let empty = Data("{}".utf8)
     XCTAssertEqual(
       try GrokActivityHook.observe(
-        input: empty, environment: ["GROK_SESSION_ID": "grok-owner", "GROK_WORKSPACE_ROOT": repo.path], store: store
+        input: empty, environment: ["GROK_SESSION_ID": "grok-owner", "GROK_WORKSPACE_ROOT": repo.path], store: store,
+        configuration: store.fixtureConfiguration
       ).map(\.id), [owner.id])
   }
 

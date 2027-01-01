@@ -112,11 +112,8 @@ package enum LiveDependencies {
     }
     if CommandLine.arguments.dropFirst().first == "--observe-grok" {
       do {
-        do { try configuration.synchronize(store) } catch {
-          FileHandle.standardError.write(Data("Logbook activity hook: \(error.localizedDescription)\n".utf8))
-        }
         let input = try GrokActivityHook.readInput { try MCPInput.read(descriptor: STDIN_FILENO, maximumCount: $0) }
-        _ = try GrokActivityHook.observe(input: input, environment: runtime.environment, store: store)
+        _ = try GrokActivityHook.observe(input: input, environment: runtime.environment, store: store, configuration: configuration)
       } catch { FileHandle.standardError.write(Data("Logbook activity hook: \(error.localizedDescription)\n".utf8)) }
       return
     }

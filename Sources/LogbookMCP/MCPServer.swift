@@ -633,7 +633,8 @@ package struct MCPServer {
   }
 
   private mutating func callTool(id: JSONValue, name: String, arguments: JSONValue?) {
-    synchronizeConfiguration()
+    // A hook has a deadline, so the observation loads the configuration itself, within its time budget.
+    if name != "observe_activity" { synchronizeConfiguration() }
     do {
       let evaluatedAt = now()
       switch name {
@@ -693,7 +694,7 @@ package struct MCPServer {
         let fallbackSessionID = environmentSessionID() == nil ? generatedSessionID : nil
         let items = try store.observeActivity(
           sessionID: arguments.sessionID, harness: effectiveHarness(arguments.harness), workingDirectory: arguments.workingDirectory,
-          fallbackSessionID: fallbackSessionID)
+          fallbackSessionID: fallbackSessionID, loading: configuration)
         let payload = ActivityListPayload(count: items.count, entries: items.map { WorkItemPayload(item: $0, evaluatedAt: evaluatedAt) })
         respond(
           id: id,

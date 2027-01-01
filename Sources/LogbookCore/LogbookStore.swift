@@ -351,8 +351,10 @@ public final class LogbookStore: Sendable {
 
   /// Makes the stored workspaces match the configuration in one transaction. A folder that was already granted keeps its identity and its grant.
   /// One that isn’t on this Mac is kept without a grant, so it is shown but never read, and is granted by a later call once it is there.
-  public func apply(_ configuration: LogbookConfiguration) throws {
-    try withDatabase { database in
+  public func apply(_ configuration: LogbookConfiguration) throws { try apply(configuration, budget: nil) }
+
+  func apply(_ configuration: LogbookConfiguration, budget: ObservationBudget?) throws {
+    try withDatabase(budget: budget) { database in
       let unchanged = try withTransaction(database, begin: "BEGIN") { Self.matches(configuration, stored: try fetchWorkspaces(database)) }
       guard !unchanged else { return }
       try withImmediateTransaction(database) {
@@ -408,7 +410,11 @@ public final class LogbookStore: Sendable {
     return workspace
   }
 
-  public func listWorkspaces() throws -> [WorkspaceRoot] { try withDatabase { database in try fetchWorkspaces(database) } }
+  public func listWorkspaces() throws -> [WorkspaceRoot] { try listWorkspaces(budget: nil) }
+
+  func listWorkspaces(budget: ObservationBudget?) throws -> [WorkspaceRoot] {
+    try withDatabase(budget: budget) { database in try fetchWorkspaces(database) }
+  }
 
   public func snapshot(repositoryPath: String? = nil) throws -> (
     items: [WorkItem], workspaces: [WorkspaceRoot], repositoryPath: String?, archivedThemes: Set<String>
@@ -577,8 +583,11 @@ public final class LogbookStore: Sendable {
     }
   }
 
+  /// A hook passes the configuration to load here instead of loading it first, so that one deadline covers every wait. When the file can’t be
+  /// loaded, the workspaces loaded before stay in use.
   @discardableResult public func observeActivity(
-    sessionID: String, harness: String, workingDirectory: String, fallbackSessionID: String? = nil
+    sessionID: String, harness: String, workingDirectory: String, fallbackSessionID: String? = nil,
+    loading configuration: ConfigurationStore? = nil
   ) throws -> [WorkItem] {
     let sessionID = sessionID.trimmingCharacters(in: .whitespacesAndNewlines)
     let harness = harness.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -589,6 +598,7 @@ public final class LogbookStore: Sendable {
     let budget = ObservationBudget(
       timeSource: observationOptions.timeSource, busyHandlerEntered: observationOptions.busyHandlerEntered,
       busyWait: observationOptions.busyWait)
+    try? configuration?.synchronize(self, budget: budget)
     let authorization = try withDatabase(budget: budget) { database in try resolveStoredPath(rawWorkingDirectory, database: database) }
     guard let workspaceRoot = authorization.authorizedRoot else { return [] }
     let checkout =

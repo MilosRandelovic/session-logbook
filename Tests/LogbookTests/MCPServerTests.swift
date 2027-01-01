@@ -823,11 +823,12 @@ final class MCPServerTests: XCTestCase {
     var server = MCPServer(
       store: store, environment: [:], now: fixtureRuntime.now, discovery: GitDiscovery(runtime: fixtureRuntime),
       harnessActivityDiscovery: FixtureEmptyHarnessDiscovery(), writeResponse: { responses.append($0) }, serverVersion: "0.0.0")
-    func list() throws -> [String: Any] {
-      server.process(line: try jsonLine(request(id: 1, method: "tools/call", params: ["name": "list_work", "arguments": [:]])))
+    func call(_ name: String, _ arguments: [String: String]) throws -> [String: Any] {
+      server.process(line: try jsonLine(request(id: 1, method: "tools/call", params: ["name": name, "arguments": arguments])))
       let response = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(responses.snapshot().last)) as? [String: Any])
       return try XCTUnwrap(try result(for: 1, in: [response])["structuredContent"] as? [String: Any])
     }
+    func list() throws -> [String: Any] { try call("list_work", [:]) }
     XCTAssertEqual(try list()["scanDiagnostics"] as? [String], ["No workspaces configured; local discovery was not run."])
     try configuration.update(for: store) { _ in
       [.addWorkspace(.init(name: "w", root: repository.deletingLastPathComponent().path, repositories: [.init(name: "repo")]))]
@@ -837,11 +838,14 @@ final class MCPServerTests: XCTestCase {
     let entry = try XCTUnwrap((added["entries"] as? [[String: Any]])?.first { $0["branch"] as? String == "feature/listed" })
     XCTAssertNotNil(entry["observedActivityAt"], "Only a scan of the listed repository finds activity on the branch")
     XCTAssertEqual(try store.listWorkspaces().map { $0.repositories == [$0.path + "/repo"] }, [true])
+    try configuration.update(for: store) { _ in [.setWorkspace("w", .name("renamed"))] }
+    _ = try call("observe_activity", ["sessionId": "other", "harness": "codex", "workingDirectory": repository.path])
+    XCTAssertEqual(try store.listWorkspaces().map(\.name), ["renamed"])
     try Data("version: 1\nworkspaces:\n  - nome: w\n".utf8).write(to: configuration.fileURL)
     let broken = try list()
     XCTAssertEqual(broken["scanComplete"] as? Bool, false)
     XCTAssertTrue((broken["scanDiagnostics"] as? [String])?.first?.contains("Line 3: “nome” isn’t a setting here") == true, "\(broken)")
-    XCTAssertEqual(try store.listWorkspaces().map(\.name), ["w"])
+    XCTAssertEqual(try store.listWorkspaces().map(\.name), ["renamed"])
     try Data("# emptied\n".utf8).write(to: configuration.fileURL)
     let emptied = try list()
     XCTAssertEqual(emptied["scanComplete"] as? Bool, false)

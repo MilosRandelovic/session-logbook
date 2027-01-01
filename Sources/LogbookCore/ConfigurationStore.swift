@@ -44,17 +44,19 @@ public final class ConfigurationStore: Sendable {
   ///
   /// The store is compared with the file each time. Remembering which file was last loaded would miss another process that read the file just
   /// before a change and stored the older workspaces just after it.
-  public func synchronize(_ store: LogbookStore) throws {
-    if let document = try document(for: store) { try store.apply(document.configuration) }
+  public func synchronize(_ store: LogbookStore) throws { try synchronize(store, budget: nil) }
+
+  func synchronize(_ store: LogbookStore, budget: ObservationBudget?) throws {
+    if let document = try document(for: store, budget: budget) { try store.apply(document.configuration, budget: budget) }
   }
 
   /// Nil when there is no file and nothing was loaded before. A missing or blank file while the store has workspaces throws instead: it is more
   /// likely a file that went away than a wish to remove them all, a scan without its list of repositories would look at nothing and still seem
   /// complete, and a change made without it would start a new file that holds nothing else.
-  private func document(for store: LogbookStore) throws -> Document? {
+  private func document(for store: LogbookStore, budget: ObservationBudget? = nil) throws -> Document? {
     let document = try read()
     if let document, try !LogbookConfiguration.isBlank(document.text) { return document }
-    guard try store.listWorkspaces().isEmpty else {
+    guard try store.listWorkspaces(budget: budget).isEmpty else {
       let path = (fileURL.path as NSString).abbreviatingWithTildeInPath
       throw ConfigurationError(
         line: nil, message: "There is no configuration in \(path). Restore the file, or add your workspaces again in Settings.")
