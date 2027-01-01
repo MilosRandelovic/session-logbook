@@ -6,11 +6,12 @@ Notable changes to Logbook are recorded here. It was called Session Logbook up t
 
 - Session Logbook is now **Logbook**: the app, its bundle identifier, its data folder, its Keychain entry, its MCP server, its plugins and the environment variable `LOGBOOK_DATABASE_PATH` (before, `SESSIONLOGBOOK_DATABASE_PATH`) all use the new name. Nothing stored or installed under the old name is read, moved or removed: the app starts with an empty database unless `~/Library/Application Support/SessionLogbook` is moved to `~/Library/Application Support/Logbook` while neither version is running, and settings, the GitHub token and the agent integrations are set up again.
 - Workspaces and their repositories are defined in `~/.config/logbook/config.yml`, shared by the app and the MCP server and edited as a form or as text in **Settings → Workspaces**. Logbook no longer searches workspace folders for repositories, and reports workspaces added before as missing their configuration until the file exists. Once it does, workspaces added before that are not in it are removed from Logbook.
-- The window has two tabs. The new **Repositories** tab lists every repository of the configuration file with its branch, uncommitted changes, commits to pull and push and the agent working in it, with its worktrees beneath it, and shows the files, history and branches of the one you select. **Activity** has the themes and sessions as they were. Its list of repositories is gone, as the new tab takes its place.
+- The window has two tabs. The new **Repositories** tab lists every repository of the configuration file with its branch, uncommitted changes, commits to pull and push and the agent working in it, with its worktrees beneath it, and shows the files, history and branches of the one you select. **Activity** has the themes and sessions, and **Open** on a claim shows where it works. Its list of repositories is gone, as the new tab takes its place.
 - A repository opens in a tab of its own with a double-click. It has the checkouts, sessions, branches, stashes and tags of the repository in its sidebar, and shows the commits of a branch and everything they change compared with the default branch.
-- ⌘K searches repositories, worktrees, branches, sessions and commands, and opens what it finds in a tab.
+- ⌘K searches repositories, worktrees, branches with unfinished work, sessions and commands, and opens what it finds in a tab.
 - The `logbook` command opens the repository or worktree of the current folder, or of another one, as a tab, and offers to add a repository that isn't listed.
 - **Rescan Workspaces** (⌘R) takes the place of **Refresh Logbook** and always scans again, however recent the last scan is.
+- A branch that is merged on `origin` and not pulled yet no longer counts as unclaimed work, in the app and in what the MCP server lists.
 - A scan reads several repositories at the same time, so a long list appears sooner.
 
 ## 1.0.2
