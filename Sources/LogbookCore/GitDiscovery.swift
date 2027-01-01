@@ -314,12 +314,7 @@ public struct GitDiscovery: Sendable {
       isInsideAnyWorkspace(firstWorktreePath, workspaces: allWorkspacePaths, aliases: workspaceAliases)
       ? canonicalPath(firstWorktreePath) : firstWorktreePath
     let repositoryName = URL(fileURLWithPath: repositoryPath).lastPathComponent
-    let branches = parseBranches(
-      git(
-        [
-          "for-each-ref", "--format=%(refname)%09%(upstream:short)%09%(upstream:track,nobracket)%09%(committerdate:unix)%09%(subject)",
-          "refs/heads",
-        ], at: repository, diagnostics: diagnostics) ?? "")
+    let branches = readBranches(at: repository, diagnostics: diagnostics)
     let branchNames = Set(branches.map { Data($0.name.utf8) })
     let defaultReference = discoverDefaultBranch(at: repository, branchNames: branchNames, diagnostics: diagnostics)
     let defaultBranch = defaultReference?.name
@@ -532,9 +527,17 @@ public struct GitDiscovery: Sendable {
     return Set(output.split(separator: "\n").compactMap { GitOutput.referenceName(String($0), under: "refs/heads/") }.map { Data($0.utf8) })
   }
 
-  private func parseBranches(_ output: String) -> [BranchRecord] {
-    output.split(separator: "\n").compactMap { line in
-      let values = line.split(separator: "\t", maxSplits: 4, omittingEmptySubsequences: false).map(String.init)
+  private func readBranches(at repository: OwnedDirectory, diagnostics: ScanDiagnostics) -> [BranchRecord] {
+    let format = "--format=%(refname)%09%(upstream:short)%09%(upstream:track,nobracket)%09%(committerdate:unix)%09%(subject)"
+    guard let output = gitData(["for-each-ref", format, "refs/heads"], at: repository, diagnostics: diagnostics) else { return [] }
+    let lines = output.split(separator: 0x0A).map { $0.split(separator: 0x09, maxSplits: 4, omittingEmptySubsequences: false) }
+    // A subject can be in any encoding, and then is shown as far as it can be read. A name has to be exact.
+    guard lines.allSatisfy({ $0.prefix(2).allSatisfy { String(data: $0, encoding: .utf8) != nil } }) else {
+      diagnostics.record("Git for-each-ref returned unreadable output in \(repository.url.path)")
+      return []
+    }
+    return lines.compactMap { line in
+      let values = line.map { String(decoding: $0, as: UTF8.self) }
       guard let reference = values.first, let name = GitOutput.referenceName(reference, under: "refs/heads/") else { return nil }
       return BranchRecord(
         name: name, upstream: values.count > 1 && !values[1].isEmpty ? values[1] : nil, tracking: values.count > 2 ? values[2] : "",
@@ -728,6 +731,19 @@ public struct GitDiscovery: Sendable {
   private func git(
     _ arguments: [String], at directory: OwnedDirectory, diagnostics: ScanDiagnostics? = nil, expectedExitStatuses: Set<Int32> = []
   ) -> String? {
+    guard let data = gitData(arguments, at: directory, diagnostics: diagnostics, expectedExitStatuses: expectedExitStatuses) else {
+      return nil
+    }
+    guard let output = String(data: data, encoding: .utf8) else {
+      diagnostics?.record("Git \(arguments[0]) returned unreadable output in \(directory.url.path)")
+      return nil
+    }
+    return output
+  }
+
+  private func gitData(
+    _ arguments: [String], at directory: OwnedDirectory, diagnostics: ScanDiagnostics?, expectedExitStatuses: Set<Int32> = []
+  ) -> Data? {
     do {
       try Task.checkCancellation()
       let result = try capture(GitDiscoveryQuery(directory: directory, arguments: arguments))
@@ -737,11 +753,7 @@ public struct GitDiscovery: Sendable {
         }
         return nil
       }
-      guard let output = String(data: result.standardOutput, encoding: .utf8) else {
-        diagnostics?.record("Git \(arguments[0]) returned unreadable output in \(directory.url.path)")
-        return nil
-      }
-      return output
+      return result.standardOutput
     } catch {
       diagnostics?.record("Git \(arguments[0]) failed in \(directory.url.path): \(error.localizedDescription)")
       return nil

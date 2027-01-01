@@ -282,6 +282,21 @@ final class RepositoryStatusTests: XCTestCase {
     XCTAssertEqual(try listed(), 1)
   }
 
+  func testACommitInAnotherEncodingHidesNoBranch() throws {
+    var fixture = try StatusFixture()
+    defer { fixture.remove() }
+    let repository = try fixture.addRepository("app")
+    let message = fixture.root.appendingPathComponent("message")
+    try (Data("Caf".utf8) + Data([0xE9, 0x0A])).write(to: message)
+    try runGit(["checkout", "-q", "-b", "old"], at: repository)
+    try runGit(["-c", "i18n.commitEncoding=ISO-8859-1", "commit", "-q", "--allow-empty", "-F", message.path], at: repository)
+    try runGit(["checkout", "-q", "main"], at: repository)
+    let scan = fixture.scan()
+    XCTAssertEqual(scan.diagnostics, [])
+    XCTAssertEqual(scan.items.map(\.branch), ["old"])
+    XCTAssertEqual(scan.repositories.first?.checkouts.first?.upstream?.name, "origin/main")
+  }
+
   func testWithoutARemoteTheLocalDefaultBranchIsWhatCounts() throws {
     var fixture = try StatusFixture()
     defer { fixture.remove() }
