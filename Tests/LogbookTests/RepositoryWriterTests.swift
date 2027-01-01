@@ -109,6 +109,20 @@ final class RepositoryWriterTests: XCTestCase {
     XCTAssertEqual(try fixture.changes(), [ChangedFile(path: "new", previousPath: "old", kind: .renamed, isStaged: true)])
   }
 
+  func testAFileThatGitWasOnlyToldAboutIsThatAgainAfterUndoing() throws {
+    try fixture.write("text\n", to: "named")
+    try runGit(["add", "--intent-to-add", "named"], at: fixture.repository)
+    XCTAssertEqual(try fixture.status(), [" A named"])
+    let staged = try fixture.stage("named")
+    XCTAssertEqual(try fixture.status(), ["A  named"])
+    try fixture.undo(staged)
+    XCTAssertEqual(try fixture.status(), [" A named"])
+    let again = try fixture.stage("named")
+    try fixture.remove("named")
+    try fixture.undo(again)
+    XCTAssertEqual(try fixture.status(), [], "It can’t be told about a file that is gone")
+  }
+
   func testStagingWorksBeforeTheFirstCommit() throws {
     try runGit(["checkout", "-q", "--orphan", "new"], at: fixture.repository)
     let change = try fixture.unstage("README.md")

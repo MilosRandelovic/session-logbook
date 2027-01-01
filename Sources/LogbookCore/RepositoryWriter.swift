@@ -81,7 +81,9 @@ public struct RepositoryWriter: Sendable {
     }
   }
 
-  func index(at directory: OwnedDirectory) throws -> IndexEntries { try IndexEntries(git(["ls-files", "--stage", "-z"], at: directory)) }
+  func index(at directory: OwnedDirectory) throws -> IndexEntries {
+    try IndexEntries(git(["ls-files", "--stage", "-z"], at: directory), onlyNamed: reader.changedPaths(["--diff-filter=A"], at: directory))
+  }
 
   /// The files in new folders in place of these, without what Git ignores there, such as a worktree or a `.env`.
   private func single(_ files: [ChangedFile], at directory: OwnedDirectory) throws -> [ChangedFile] {
@@ -286,7 +288,12 @@ public struct RepositoryWriter: Sendable {
   }
 
   func revert(_ changes: [IndexEntries.Change], in directory: OwnedDirectory) throws {
-    if !changes.isEmpty { try git(["update-index", "-z", "--index-info"], input: IndexEntries.reverting(changes), at: directory) }
+    guard !changes.isEmpty else { return }
+    let (entries, onlyNamed) = IndexEntries.reverting(changes)
+    try git(["update-index", "-z", "--index-info"], input: entries, at: directory)
+    let paths = onlyNamed.filter { !isNothing(at: $0, in: directory) }
+    guard !paths.isEmpty else { return }
+    try git(["add", "--intent-to-add", "--force"] + Self.pathsFromInput, input: Data(paths.map { $0 + Data([0]) }.joined()), at: directory)
   }
 
   func putBack(_ files: [HeldFile], from folder: String, in directory: OwnedDirectory) throws {
