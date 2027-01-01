@@ -137,6 +137,14 @@ final class HistoryTableTests: XCTestCase {
     XCTAssertEqual(lanes([.init(kind: .remoteBranch, name: "origin/main")], [feature], "main"), [1, 0, 0])
     XCTAssertEqual(lanes([.init(kind: .remoteBranch, name: "origin/release/main")], [feature], "release/main"), [1, 0, 0])
     XCTAssertEqual(lanes([.init(kind: .remoteBranch, name: "origin/not/main")], [feature], "main"), [0, 1, 0])
+    XCTAssertEqual(lanes([.init(kind: .remoteBranch, name: "origin/\u{301}a")], [feature], "\u{301}a"), [1, 0, 0])
+    let (composed, decomposed) = ("\u{E9}", "e\u{301}")
+    XCTAssertEqual(lanes([.init(kind: .branch, name: decomposed)], [feature], decomposed), [1, 0, 0])
+    for kind in [Commit.Reference.Kind.branch, .remoteBranch] {
+      let prefix = kind == .branch ? "" : "origin/"
+      XCTAssertEqual(
+        lanes([.init(kind: kind, name: prefix + decomposed)], [feature], composed), [0, 1, 0], "Git has these as two branches")
+    }
     XCTAssertEqual(lanes([.init(kind: .tag, name: "main")], [feature], "main"), [0, 1, 0])
     XCTAssertEqual(lanes([main], [feature], nil), [0, 1, 0])
     let changed = checkout("/work/main", branch: "main", head: "m", changes: 1)

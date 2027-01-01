@@ -56,9 +56,12 @@ private extension Commit {
     guard let branch else { return false }
     return references.contains { reference in
       switch reference.kind {
-      case .branch: reference.name == branch
+      case .branch: ActivityReconciler.sameIdentity(reference.name, as: branch)
       // The remote’s own name comes first, and has no slash in any repository Git set up itself.
-      case .remoteBranch: reference.name.split(separator: "/", maxSplits: 1).last.map(String.init) == branch
+      case .remoteBranch:
+        reference.name.pathComponents.first.flatMap { reference.name.path(below: $0) }.map {
+          ActivityReconciler.sameIdentity($0, as: branch)
+        } == true
       case .tag: false
       }
     }

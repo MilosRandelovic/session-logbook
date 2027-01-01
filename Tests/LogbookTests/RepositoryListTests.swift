@@ -341,6 +341,8 @@ final class RepositoryDescriptionTests: XCTestCase {
     XCTAssertEqual(file("notes.txt", .added).folder, "")
     XCTAssertEqual(file("Sources/New/", .untracked).name, "New")
     XCTAssertEqual(file("Sources/New/", .untracked).folder, "Sources")
+    XCTAssertEqual(Array(file("Sources/\u{301}a", .added).name.utf8), Array("\u{301}a".utf8), "The mark belongs to the name")
+    XCTAssertEqual(file("Sources/\u{301}a", .added).folder, "Sources")
   }
 
   func testAFileWithoutLinesSaysWhy() {
@@ -389,6 +391,18 @@ final class RepositoryDescriptionTests: XCTestCase {
     try await waitUntil { self.model.repositories.count == 4 }
     XCTAssertEqual(try listed(), ["code": ["listed", "new", "other"], "inner": ["deep/repo"]])
     XCTAssertNil(model.refusedChange)
+  }
+
+  func testAMarkAtTheStartOfANameStaysInIt() async throws {
+    let name = "\u{301}accent"
+    let folder = root.appendingPathComponent(name)
+    try initializeRepository(at: folder)
+    model.addRepositories([folder])
+    try await waitUntil { self.model.repositories.count == 2 }
+    XCTAssertEqual(try listed()["code"]?.map { Array($0.utf8) }, [Array("listed".utf8), Array(name.utf8)])
+    model.removeRepository(try XCTUnwrap(model.repositories.last))
+    try await waitUntil { self.model.repositories.count == 1 }
+    XCTAssertEqual(try listed()["code"], ["listed"])
   }
 
   func testSaysWhyAFolderCannotBeAddedAndAddsNoneOfThem() async throws {

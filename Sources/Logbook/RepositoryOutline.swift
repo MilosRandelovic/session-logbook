@@ -75,13 +75,13 @@ struct RepositoryOutline: Equatable {
   /// A remote’s name can have a slash, so the names Git lists decide where it ends. Branches of a remote that was removed can still be there.
   private static func remotes(_ branches: [Branch], named names: [String]) -> [Section] {
     let grouped = Dictionary(grouping: branches) { branch in
-      names.filter { branch.name.hasPrefix($0 + "/") }.max { $0.count < $1.count } ?? branch.name.split(separator: "/", maxSplits: 1).first
-        .map(String.init) ?? branch.name
+      names.filter { branch.name.path(below: $0) != nil }.max { $0.utf8.count < $1.utf8.count } ?? branch.name.pathComponents.first
+        ?? branch.name
     }
     return grouped.sorted { $0.key.localizedStandardCompare($1.key) == .orderedAscending }.map { remote, branches in
       Section(
         id: "remote:" + remote, title: remote, startsExpanded: false,
-        rows: branches.map { .branch($0, title: String($0.name.dropFirst(remote.count + 1))) })
+        rows: branches.map { .branch($0, title: $0.name.path(below: remote) ?? $0.name) })
     }
   }
 

@@ -94,11 +94,7 @@ extension RepositoryEntry {
   }
 
   /// Short for a worktree kept inside the repository.
-  func folder(of checkout: String) -> String {
-    let root = path + "/"
-    return checkout.utf8.starts(with: root.utf8)
-      ? String(decoding: checkout.utf8.dropFirst(root.utf8.count), as: UTF8.self) : checkout.abbreviatedPath
-  }
+  func folder(of checkout: String) -> String { checkout.path(below: path) ?? checkout.abbreviatedPath }
 }
 
 /// The sections of an opened repository, with a search over all of them.

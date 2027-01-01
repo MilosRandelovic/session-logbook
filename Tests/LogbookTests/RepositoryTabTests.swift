@@ -56,6 +56,12 @@ final class RepositoryOutlineTests: XCTestCase {
     let outline = RepositoryOutline(
       repository: repository("app", remotes: ["origin", "team", "team/fork"]), branches: names.map { branch($0, isRemote: true) })
     XCTAssertEqual(rows(outline).dropFirst(), ["origin: main", "removed: old", "team: b", "team/fork: fix feature/a"])
+    for remotes in [["origin"], []] {
+      let accented = RepositoryOutline(
+        repository: repository("app", remotes: remotes), branches: [branch("origin/\u{301}a", isRemote: true)])
+      XCTAssertEqual(accented.sections.last?.id, "remote:origin")
+      XCTAssertEqual(accented.sections.last?.rows.map { Array($0.title.utf8) }, [Array("\u{301}a".utf8)])
+    }
   }
 
   func testASearchLooksInEverySectionAndUnfoldsThem() throws {

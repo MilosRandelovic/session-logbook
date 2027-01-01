@@ -218,9 +218,9 @@ private struct LineCounts: View {
 }
 
 extension ChangedFile {
-  /// Git ends the path of a new folder with a slash.
-  var name: String { path.split(separator: "/").last.map(String.init) ?? path }
-  var folder: String { (path as NSString).deletingLastPathComponent }
+  /// Git ends the path of a new folder with a slash, which is no part of its name.
+  var name: String { path.pathComponents.last ?? path }
+  var folder: String { path.pathComponents.dropLast().joined(separator: "/") }
 }
 
 extension ChangedFile.Kind {

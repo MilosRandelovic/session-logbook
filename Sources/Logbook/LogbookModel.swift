@@ -720,14 +720,15 @@ struct CleanupPresentation: Identifiable {
       for folder in folders {
         let path = canonicalWorkspacePath(folder.path)
         let roots = workspaces.map { (name: $0.name, path: canonicalWorkspacePath($0.path)) }
-        let owner = roots.filter { path.utf8.starts(with: ($0.path + "/").utf8) }.max { $0.path.utf8.count < $1.path.utf8.count }
-        guard let owner, let workspace = configuration.workspaces.first(where: { $0.name == owner.name }) else {
+        let owner = roots.filter { path.path(below: $0.path) != nil }.max { $0.path.utf8.count < $1.path.utf8.count }
+        guard let owner, let name = path.path(below: owner.path),
+          let workspace = configuration.workspaces.first(where: { $0.name == owner.name })
+        else {
           throw RefusedChange(reason: "\(path.abbreviatedPath) isn’t inside a workspace. Add a workspace for the folder it is in first.")
         }
         guard FileManager.default.fileExists(atPath: path + "/.git") else {
           throw RefusedChange(reason: "\(path.abbreviatedPath) isn’t a Git repository.")
         }
-        let name = String(path.dropFirst(owner.path.count + 1))
         guard !workspace.repositories.contains(where: { $0.name == name }) else { continue }
         if let index = added.firstIndex(where: { $0.workspace == owner.name }) {
           added[index].names.append(name)
@@ -740,8 +741,9 @@ struct CleanupPresentation: Identifiable {
   }
 
   func removeRepository(_ repository: RepositoryEntry) {
-    guard let workspace = workspaces.first(where: { $0.id == repository.workspaceID }) else { return }
-    let name = String(repository.path.dropFirst(workspace.path.count + 1))
+    guard let workspace = workspaces.first(where: { $0.id == repository.workspaceID }),
+      let name = repository.path.path(below: workspace.path)
+    else { return }
     changeConfiguration { configuration, _ in
       let listed = configuration.workspaces.first { $0.name == workspace.name }?.repositories.contains { $0.name == name } ?? false
       return listed ? [.removeRepository(name, from: workspace.name)] : []
