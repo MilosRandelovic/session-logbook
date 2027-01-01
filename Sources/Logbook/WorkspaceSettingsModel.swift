@@ -129,7 +129,7 @@ import Observation
     }
     let others = workspaces
     let workspace = await finding { [findRepositories] in
-      try LogbookConfiguration.Workspace(folder: folder, besides: others, findRepositories: findRepositories)
+      LogbookConfiguration.Workspace(folder: folder, besides: others, repositories: try findRepositories(folder))
     }
     if let workspace { perform(.addWorkspace(workspace)) }
   }

@@ -827,12 +827,20 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
 
     try FileManager.default.removeItem(at: file)
     model.addWorkspaces([roots[2]])
-    try await waitUntil { model.configurationError != nil }
+    try await waitUntil { model.refusedChange != nil }
+    XCTAssertNil(model.errorMessage)
     XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), "A change must not start a file without the other workspaces")
     await model.refresh()
     guard case .configurationError(let missing) = model.sidebarScanStatus else { return XCTFail("\(model.sidebarScanStatus)") }
     XCTAssertTrue(missing.hasPrefix("There is no configuration in "), missing)
+    XCTAssertEqual(model.refusedChange, missing, "Refreshing must not take the reason away before it was read")
     XCTAssertEqual(model.workspaces.map(\.name), [first.name, "added"])
+
+    model.refusedChange = nil
+    model.moveWorkspaces(fromOffsets: [1], toOffset: 0)
+    try await waitUntil { model.refusedChange != nil && model.workspaces.map(\.name) == [first.name, "added"] }
+    XCTAssertEqual(model.refusedChange, missing)
+    XCTAssertNil(model.errorMessage)
 
     try changed.write(to: file)
     await model.refresh()
@@ -1936,11 +1944,12 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     try fixture.store.writeFixtureConfiguration()
     let model = fixture.model
     let third = fixture.directory.appendingPathComponent("third", isDirectory: true)
-    try FileManager.default.createDirectory(at: third, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: third.appendingPathComponent("repo/.git"), withIntermediateDirectories: true)
 
     model.addWorkspaces([third])
     try await waitUntil { model.workspaces.count == 3 }
     let added = try XCTUnwrap(model.workspaces.first { $0.path == third.path })
+    XCTAssertEqual(added.repositories, [added.path + "/repo"])
     model.selectedWorkspaceID = added.id
     model.removeSelectedWorkspace()
     try await waitUntil { model.workspaces.count == 2 }

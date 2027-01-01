@@ -178,6 +178,9 @@ struct CleanupPresentation: Identifiable {
   @ObservationIgnored private let configuration: ConfigurationStore
   @ObservationIgnored private let findRepositories: @Sendable (_ folder: URL) throws -> [String]
   private(set) var configurationError: String?
+  /// Why the last change from the sidebar was not made. Kept until the user has seen it, apart from the state of the file, which each refresh
+  /// decides again.
+  var refusedChange: String?
   @ObservationIgnored var cleanupInspectionFinished: (@Sendable () -> Void)?
   private(set) var isRefreshing = false
   private(set) var isDiscovering = false
@@ -728,13 +731,13 @@ struct CleanupPresentation: Identifiable {
   /// Adds each folder to the configuration with the repositories found below it, because a workspace holds only what the file lists.
   func addWorkspaces(_ urls: [URL]) {
     changeConfiguration(finding: urls) { configuration, found in
-      try urls.reduce(into: []) { edits, url in
+      found.reduce(into: []) { edits, item in
         let added = edits.compactMap { edit -> LogbookConfiguration.Workspace? in
           if case .addWorkspace(let value) = edit { value } else { nil }
         }
         let workspaces = configuration.workspaces + added
-        guard !workspaces.contains(where: { $0.usesFolder(url) }) else { return }
-        edits.append(.addWorkspace(try .init(folder: url, besides: workspaces, findRepositories: { found[$0] ?? [] })))
+        guard !workspaces.contains(where: { $0.usesFolder(item.folder) }) else { return }
+        edits.append(.addWorkspace(.init(folder: item.folder, besides: workspaces, repositories: item.repositories)))
       }
     }
   }
@@ -746,7 +749,7 @@ struct CleanupPresentation: Identifiable {
   }
 
   private typealias ConfigurationChange =
-    @Sendable (_ configuration: LogbookConfiguration, _ found: [URL: [String]]) throws -> [ConfigurationEdit]
+    @Sendable (_ configuration: LogbookConfiguration, _ found: [(folder: URL, repositories: [String])]) throws -> [ConfigurationEdit]
 
   private func changeConfiguration(finding folders: [URL] = [], _ edits: @escaping ConfigurationChange) {
     startAction { [self] in
@@ -762,13 +765,13 @@ struct CleanupPresentation: Identifiable {
   }
 
   private func reportConfigurationChange(_ error: any Error) {
-    if error is ConfigurationError { configurationError = error.localizedDescription } else { errorMessage = error.localizedDescription }
+    if error is ConfigurationError { refusedChange = error.localizedDescription } else { errorMessage = error.localizedDescription }
   }
 
   private func writeConfiguration(finding folders: [URL] = [], _ edits: @escaping ConfigurationChange) async throws {
     try await ownedBackgroundTask { [store, configuration, findRepositories] in
       // Found before the file is locked, because a walk can take long and a change made in Settings waits for the same lock.
-      let found = try Dictionary(folders.map { ($0, try findRepositories($0)) }, uniquingKeysWith: { first, _ in first })
+      let found = try folders.map { (folder: $0, repositories: try findRepositories($0)) }
       try configuration.update(for: store) { try edits($0, found) }
       try configuration.synchronize(store)
     }

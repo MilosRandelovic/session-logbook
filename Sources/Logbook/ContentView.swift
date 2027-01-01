@@ -69,6 +69,14 @@ package struct ContentView: View {
           claimReviewSheet = nil
         }
       }
+    }.alert(
+      "Workspaces Weren’t Changed",
+      isPresented: Binding(get: { model.refusedChange != nil }, set: { if !$0 { model.refusedChange = nil } }),
+      presenting: model.refusedChange
+    ) { _ in
+      Button("OK") {}
+    } message: {
+      Text($0)
     }.alert("Archive Theme?", isPresented: Binding(get: { themeToArchive != nil }, set: { if !$0 { themeToArchive = nil } })) {
       if let name = themeToArchive {
         Button("Archive Theme") {
