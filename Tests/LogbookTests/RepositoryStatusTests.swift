@@ -436,7 +436,7 @@ final class RepositoryStatusTests: XCTestCase {
     let capture = discovery.capture
     // The list of remotes is the last thing read from a repository before its checkouts are proven again.
     discovery.capture = { query in
-      if query.arguments == ["remote", "--verbose"] { try runGit(["checkout", "-b", "moved-on"], at: worktree) }
+      if query.arguments == RemoteAddress.listingArguments { try runGit(["checkout", "-b", "moved-on"], at: worktree) }
       return try capture(query)
     }
     let status = try fixture.status(discovery)
@@ -483,7 +483,7 @@ final class RepositoryStatusTests: XCTestCase {
     // While it is being read, while the next one is, and in the two rounds that prove every checkout again.
     let branch = ["symbolic-ref", "--quiet", "HEAD"]
     for (reading, arguments, time) in [
-      (repository, ["remote", "--verbose"], 1), (next, ["remote", "--verbose"], 1), (next, branch, 2), (next, branch, 3),
+      (repository, RemoteAddress.listingArguments, 1), (next, RemoteAddress.listingArguments, 1), (next, branch, 2), (next, branch, 3),
     ] {
       let moment = "\(reading.lastPathComponent) \(arguments) \(time)"
       let times = LockedValues<Bool>()
@@ -532,7 +532,7 @@ final class RepositoryStatusTests: XCTestCase {
       overlap.enter(repository)
       defer { overlap.leave(repository) }
       // The first repository is held back until the last one is being read, so it is the last to finish.
-      if query.arguments == ["remote", "--verbose"] {
+      if query.arguments == RemoteAddress.listingArguments {
         if repository == "one" { XCTAssertEqual(others.wait(timeout: .now() + 30), .success, "Only one repository was read at a time") }
         if repository == "four" { others.signal() }
       }

@@ -43,17 +43,21 @@ public enum RemoteAddress {
   /// The one that counts when a repository has several.
   static func main(of names: [String]) -> String? { names.first { $0 == "origin" } ?? names.first }
 
-  /// Reads what `git remote --verbose` prints, which has a line for each address of each remote.
-  static func remotes(from output: String) -> [(name: String, address: String)] {
-    var remotes: [(name: String, address: String)] = []
-    for line in output.split(separator: "\n") {
-      let parts = line.split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false)
-      guard let name = parts.first.map(String.init), !remotes.contains(where: { $0.name == name }) else { continue }
-      // What follows the address is what it is used for, such as “ (fetch)”.
-      let address = parts.count > 1 ? parts[1].range(of: " (", options: .backwards).map { parts[1][..<$0.lowerBound] } ?? parts[1] : ""
-      remotes.append((name, withoutCredentials(String(address))))
+  /// Prints the whole configuration, from which `remotes(from:)` takes what is written down. What `git remote` says is different when the
+  /// repository has Git replace a part of each address.
+  static let listingArguments = ["config", "--null", "--list"]
+
+  /// The first address of each remote, in the order in which Git lists them.
+  static func remotes(from output: Data) -> [(name: String, address: String)] {
+    var addresses: [String: String] = [:]
+    for entry in output.split(separator: 0) {
+      let parts = entry.split(separator: UInt8(ascii: "\n"), maxSplits: 1, omittingEmptySubsequences: false)
+      let key = String(decoding: parts[0], as: UTF8.self)
+      guard parts.count == 2, key.hasPrefix("remote."), key.hasSuffix(".url"), key.utf8.count > "remote..url".utf8.count else { continue }
+      let name = String(key.dropFirst("remote.".count).dropLast(".url".count))
+      if addresses[name] == nil { addresses[name] = withoutCredentials(String(decoding: parts[1], as: UTF8.self)) }
     }
-    return remotes
+    return addresses.sorted { $0.key.utf8.lexicographicallyPrecedes($1.key.utf8) }.map { ($0.key, $0.value) }
   }
 }
 
@@ -97,7 +101,7 @@ extension RepositoryWriter {
     RemoteAddress.main(of: String(decoding: try git(["remote"], at: directory), as: UTF8.self).split(separator: "\n").map(String.init))
   }
 
-  /// As they are written down, which is not what `git remote` says when the user has Git replace a part of each address.
+  /// As they are written down, which is also how the scan reads them.
   private func addresses(of remote: String, for key: String = "url", at directory: OwnedDirectory) throws -> [String] {
     let output = try git(["config", "--null", "--get-all", "remote.\(remote).\(key)"], at: directory, acceptedStatus: 1)
     return output.split(separator: 0).map { String(decoding: $0, as: UTF8.self) }

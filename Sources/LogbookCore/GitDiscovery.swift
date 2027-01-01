@@ -425,7 +425,7 @@ public struct GitDiscovery: Sendable {
             latestChange: workingTreeState?.latestChange), dirtyObservations: workingTreeState?.observations ?? [],
           hasValidDirtyAncestry: workingTreeState?.hasValidAncestry ?? true, dirtyDirectories: workingTreeState?.directories ?? []))
     }
-    let remotes = git(["remote", "--verbose"], at: repository, diagnostics: diagnostics).map(RemoteAddress.remotes)
+    let remotes = gitData(RemoteAddress.listingArguments, at: repository, diagnostics: diagnostics).map(RemoteAddress.remotes)
     let main = remotes.flatMap { RemoteAddress.main(of: $0.map(\.name)) }
     return InspectedRepository(
       isComplete: inventory != nil, defaultBranch: defaultBranch, remotes: remotes?.map(\.name),

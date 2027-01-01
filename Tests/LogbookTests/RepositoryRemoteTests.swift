@@ -32,10 +32,13 @@ final class RemoteAddressTests: XCTestCase {
   }
 
   func testReadsTheListOfRemotes() {
-    let output = "fork\th:b (fetch)\nfork\th:b (push)\norigin\thttps://x:y@h/a (b) c (fetch) [blob:none]\norigin\th:other (push)\n"
-    let remotes = RemoteAddress.remotes(from: output)
-    XCTAssertEqual(remotes.map(\.name), ["fork", "origin"])
-    XCTAssertEqual(remotes.map(\.address), ["h:b", "https://h/a (b) c"])
+    let output = [
+      "core.bare\nfalse", "remote.origin.url\nhttps://x:y@h/a\nb", "remote.origin.url\nh:second", "remote.a.b.url\nh:b",
+      "remote.a.b.fetch\n+a:b", "remote.none.url", "remote.url\nh:c", "remote.pushed.pushurl\nh:d", "url.h:.insteadof\nshort:",
+    ].joined(separator: "\0")
+    let remotes = RemoteAddress.remotes(from: Data(output.utf8) + [0])
+    XCTAssertEqual(remotes.map(\.name), ["a.b", "origin"])
+    XCTAssertEqual(remotes.map(\.address), ["h:b", "https://h/a\nb"])
     XCTAssertEqual(RemoteAddress.main(of: ["fork", "origin"]), "origin")
     XCTAssertEqual(RemoteAddress.main(of: ["fork", "other"]), "fork")
     XCTAssertNil(RemoteAddress.main(of: []))
@@ -100,6 +103,11 @@ final class RepositoryRemoteTests: XCTestCase {
   func testComparesWhatIsWrittenDownAndNotWhatGitMakesOfIt() throws {
     try git("remote", "add", "origin", "short:old")
     try git("config", "url.h:long/.insteadOf", "short:")
+    XCTAssertEqual(try git("remote", "get-url", "origin"), "h:long/old")
+    var workspace = fixture.workspace
+    workspace.repositories = [fixture.repository.path]
+    let scan = GitDiscovery(runtime: fixtureRuntime).waitForScan(in: [workspace])
+    XCTAssertEqual(scan.repositories.first?.remoteAddress, "short:old")
     let change = try set("short:new")
     try undo(change)
     XCTAssertEqual(try git("config", "remote.origin.url"), "short:old")
