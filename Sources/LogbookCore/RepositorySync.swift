@@ -40,7 +40,7 @@ extension RepositoryWriter {
         }
       }
       try refuseFilesInTheWay(ofMovingTo: tip, at: directory)
-      try git(["merge", "--quiet", "--ff-only", tip], at: directory)
+      try git(["merge", "--quiet", "--ff-only", "--no-overwrite-ignore", tip], at: directory)
       return .moved(head.map { UndoableChange(.moved(.init(from: $0, to: tip, branch: branch, wasThereBefore: true))) })
     }
   }

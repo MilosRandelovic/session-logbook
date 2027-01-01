@@ -52,7 +52,7 @@ extension RepositoryWriter {
       switch destination {
       case .here:
         try refuseFilesInTheWay(ofMovingTo: start.fullName, at: directory)
-        try checkOut(name, by: ["switch", "--quiet", tracking, "--create", name, start.fullName], at: directory)
+        try checkOut(name, by: ["switch", "--quiet", "--no-overwrite-ignore", tracking, "--create", name, start.fullName], at: directory)
       case .nowhere: try git(["branch", "--quiet", tracking, name, start.fullName], at: directory)
       case .worktree(let folder, let worktree):
         let location = try location(of: worktree, in: folder, of: directory, workspaces)
@@ -83,7 +83,7 @@ extension RepositoryWriter {
       switch destination {
       case .here:
         try refuseFilesInTheWay(ofMovingTo: "refs/heads/" + name, at: directory)
-        try checkOut(name, by: ["switch", "--quiet", "--no-guess", name], at: directory)
+        try checkOut(name, by: ["switch", "--quiet", "--no-overwrite-ignore", "--no-guess", name], at: directory)
       case .nowhere: break
       case .worktree(let folder, let worktree):
         let location = try location(of: worktree, in: folder, of: directory, workspaces)
