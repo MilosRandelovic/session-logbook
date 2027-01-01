@@ -38,6 +38,8 @@ import Observation
     var confirmation: Confirmation?
     /// The last commit, when the next one is to replace it.
     fileprivate(set) var amended: String?
+    /// The message that Logbook put there, which goes again with its reason unless the user made it their own.
+    fileprivate var suggestion: String?
     /// What is being done, by its name.
     fileprivate(set) var work: String?
     fileprivate(set) var steps: [Step] = []
@@ -50,6 +52,36 @@ import Observation
     var isWorking: Bool { work != nil }
     var isAmending: Bool { amended != nil }
     var hasMessage: Bool { !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var isMessageOpen: Bool { !hasMessage || message == suggestion }
+
+    /// A message to start from. One that was begun stays.
+    fileprivate mutating func suggest(_ text: String) {
+      guard isMessageOpen, !text.isEmpty else { return }
+      (message, suggestion) = (text, text)
+    }
+
+    /// It is committed. The user can have begun the next one meanwhile, because a hook can take long.
+    fileprivate mutating func clear(_ text: String) {
+      if message == text { message = "" }
+      suggestion = nil
+    }
+
+    fileprivate mutating func withdrawSuggestion() {
+      if message == suggestion { message = "" }
+      suggestion = nil
+    }
+
+    /// The user wrote this one, for a commit that is undone now.
+    fileprivate mutating func bringBack(_ text: String) {
+      if isMessageOpen { message = text }
+      suggestion = nil
+    }
+
+    fileprivate mutating func stopAmending() {
+      guard isAmending else { return }
+      amended = nil
+      withdrawSuggestion()
+    }
   }
 
   private var checkouts: [String: Checkout] = [:]
@@ -99,7 +131,6 @@ import Observation
     work(action.name, in: path) { [writer] in
       try action.carryOut(with: writer, at: path, in: workspaces)
     } then: { outcome in
-      let message: String? = if case .commit(let message, _, _) = action { message } else { nil }
       if outcome.endsSteps { self[path].steps.removeAll { !$0.change.isApartFromCommits } }
       let step = outcome.change.map { Step(id: self.nextStep, action: action, change: $0) }
       if let step {
@@ -107,8 +138,10 @@ import Observation
         self[path].steps.append(step)
       }
       self.registerLastStep(of: path)
-      if message != nil { (self[path].message, self[path].amended) = ("", nil) }
-      if let message = outcome.message { self.suggest(message, in: path) }
+      if case .commit(let message, _, _) = action { self[path].clear(message) }
+      if action.movesBranch { self[path].stopAmending() }
+      if case .cancel = action { self[path].withdrawSuggestion() }
+      if let message = outcome.message { self[path].suggest(message) }
       self[path].announcement = outcome.text.map { .init(text: $0, step: step?.id) }
       if let merge = outcome.merge { self[path].merge = merge }
       if action.changesCounts { self.changed() }
@@ -133,7 +166,12 @@ import Observation
     } then: {
       self[path].steps.removeAll { $0.id == step.id }
       self[path].announcement = nil
-      if case .commit(let message, _, _) = step.action { self.suggest(message, in: path) }
+      if step.action.movesBranch { self[path].stopAmending() }
+      switch step.action {
+      case .commit(let message, _, _): self[path].bringBack(message)
+      case .merge: self[path].withdrawSuggestion()
+      default: break
+      }
       self.changed()
     } finally: {
       self.registerLastStep(of: path)
@@ -148,14 +186,16 @@ import Observation
       let last = try? await ownedBackgroundTask(priority: .userInitiated) { try reader.lastCommit(at: path, in: workspaces) }
       guard let last, self[path].amended == commit else { return }
       self[path].amended = last.id
-      suggest(last.message, in: path)
+      self[path].suggest(last.message)
     }
   }
 
-  func stopAmending(in path: String) { self[path].amended = nil }
+  func stopAmending(in path: String) { self[path].stopAmending() }
 
-  /// A message to start from. One that was begun stays.
-  func suggest(_ message: String, in path: String) { if !self[path].hasMessage { self[path].message = message } }
+  /// Has the message of what waits to be finished there, or takes it away once nothing waits any more.
+  func suggest(_ message: String?, in path: String) {
+    if let message { self[path].suggest(message) } else { self[path].withdrawSuggestion() }
+  }
 
   func dismissFailure(in path: String) { self[path].failure = nil }
 

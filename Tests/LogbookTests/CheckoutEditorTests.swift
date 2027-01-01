@@ -112,6 +112,9 @@ import XCTest
   func testAmendingBringsTheLastMessageBack() async throws {
     try await amend()
     XCTAssertEqual(editor[work].message, "Initial commit")
+    editor.stopAmending(in: work)
+    XCTAssertEqual(editor[work].message, "", "It went with its reason")
+    try await amend()
     editor[work].message = "Mine"
     editor.stopAmending(in: work)
     try await amend()
@@ -132,9 +135,49 @@ import XCTest
     await commit()
     XCTAssertTrue(editor[work].failure?.hasPrefix("There is another commit by now") == true, editor[work].failure ?? "")
     XCTAssertEqual(try subjects(), ["Theirs", "Since the scan", "Initial commit"])
+    await perform(.checkOut("work", .here))
+    XCTAssertFalse(editor[work].isAmending, "Another commit can be the last one now")
+    XCTAssertEqual(editor[work].message, "")
   }
 
+  func testTheNextMessageCanBeBegunDuringACommit() async throws {
+    await perform(.stage([try file("notes.txt")]))
+    editor[work].message = "This one"
+    let commit = editor.commit(on: "work", in: work, of: model.workspaces)
+    editor[work].message = "The next one"
+    await commit?.value
+    XCTAssertEqual(editor[work].message, "The next one")
+    XCTAssertEqual(try subjects(), ["This one", "Initial commit"])
+  }
 
+  func testASuggestedMessageGoesWithItsReason() async throws {
+    editor.suggest("Merge branch 'a' into work", in: work)
+    editor.suggest("Merge branch 'b' into work", in: work)
+    XCTAssertEqual(editor[work].message, "Merge branch 'b' into work", "The user didn’t write the first one")
+    editor.suggest("", in: work)
+    XCTAssertEqual(editor[work].message, "Merge branch 'b' into work", "Nothing is suggested")
+    editor[work].message += ", finally"
+    editor.suggest(nil, in: work)
+    XCTAssertEqual(editor[work].message, "Merge branch 'b' into work, finally", "The user made it their own")
+
+    editor[work].message = ""
+    let at = URL(fileURLWithPath: work)
+    try runGit(["checkout", "-q", "-b", "side"], at: at)
+    try write("side\n", to: "side.txt")
+    try runGit(["add", "side.txt"], at: at)
+    try runGit(["commit", "-q", "-m", "Side"], at: at)
+    try runGit(["checkout", "-q", "work"], at: at)
+    await perform(.merge(.init(name: "side"), by: .squash))
+    XCTAssertEqual(editor[work].message, "Side")
+    await undo()
+    XCTAssertEqual(editor[work].message, "")
+    await perform(.stage([try file("notes.txt")]))
+    editor[work].message = "Mine"
+    await commit()
+    await undo()
+    editor.suggest("Merge branch 'a' into work", in: work)
+    XCTAssertEqual(editor[work].message, "Mine", "The user wrote it")
+  }
 
   func testWhatDoesNotDependOnCommitsCanStillBeUndoneAfterThem() async throws {
     let at = URL(fileURLWithPath: work)

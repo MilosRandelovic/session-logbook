@@ -43,9 +43,9 @@ struct CommitArea: View {
           !state.hasMessage || state.isWorking || contents.conflictCount > 0 || !hasSomething
         ).accessibilityIdentifier("commit")
       }
-    }.padding(.horizontal, 14).padding(.vertical, 12).onChange(of: contents.unfinished?.message, initial: true) { _, message in
-      if let message { editor.suggest(message, in: checkout.id) }
-    }
+    }.padding(.horizontal, 14).padding(.vertical, 12).onChange(of: contents.unfinished?.message, initial: true) { last, message in
+      if last != nil || message != nil { editor.suggest(message, in: checkout.id) }
+    }.onChange(of: isMerging, initial: true) { if isMerging { editor.stopAmending(in: checkout.id) } }
   }
 
   private var progress: String {

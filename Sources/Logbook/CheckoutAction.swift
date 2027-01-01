@@ -83,6 +83,14 @@ extension CheckoutAction {
     }
   }
 
+  /// Whether another commit can be the last one afterwards.
+  var movesBranch: Bool {
+    switch self {
+    case .commit, .pull, .merge, .createBranch(_, _, .here), .checkOut(_, .here): true
+    default: false
+    }
+  }
+
   func carryOut(with writer: RepositoryWriter, at path: String, in workspaces: [WorkspaceRoot]) throws -> Outcome {
     switch self {
     case .stage(let files): return Outcome(change: try writer.stage(files, at: path, in: workspaces))
