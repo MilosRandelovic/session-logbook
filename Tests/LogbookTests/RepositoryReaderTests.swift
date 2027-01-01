@@ -281,7 +281,9 @@ final class RepositoryReaderTests: XCTestCase {
     let changes = try fixture.changes()
     XCTAssertEqual(changes.map(\.path), ["folder/to a file", "to a folder"])
     XCTAssertEqual(try changes.map { numbered(try fixture.difference(of: $0)) }, [[". 1 +\(secret.path)"], [". 1 +\(outside.path)"]])
-    XCTAssertThrowsError(try fixture.difference(of: ChangedFile(path: "to a folder/null", kind: .untracked)), "A link on the way")
+    XCTAssertThrowsError(try fixture.difference(of: ChangedFile(path: "to a folder/null", kind: .untracked)), "A link on the way") {
+      XCTAssertEqual(($0 as? POSIXError)?.code, .ENOTDIR, "\($0)")
+    }
   }
 
   func testAnUntrackedFileThatCannotBeReadSaysWhy() throws {
@@ -623,7 +625,10 @@ final class RepositoryReaderTests: XCTestCase {
       ("remote.origin.url", "ssh://host.invalid/app"), ("core.sshCommand", program.path),
     ] { try runGit(["config", name, value], at: fixture.repository) }
     try FileManager.default.removeItem(at: fixture.repository.appendingPathComponent(".git/objects/\(blob.prefix(2))/\(blob.dropFirst(2))"))
-    XCTAssertThrowsError(try fixture.difference("a.txt", in: commit))
+    XCTAssertThrowsError(try fixture.difference("a.txt", in: commit)) { XCTAssertTrue($0.localizedDescription.contains(blob), "\($0)") }
+    XCTAssertThrowsError(try fixture.details(commit), "Its lines can’t be counted") {
+      XCTAssertTrue($0.localizedDescription.contains(blob), "\($0)")
+    }
     XCTAssertEqual(try fixture.history().commits.first?.subject, "Add")
     XCTAssertFalse(FileManager.default.fileExists(atPath: started.path))
   }

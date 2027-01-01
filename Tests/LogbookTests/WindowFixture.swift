@@ -113,12 +113,12 @@ import XCTest
     return panel.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY))
   }
 
-  /// Clicks twice in a row, and once more when that did nothing: on a busy Mac the second click can come too late to belong to the first.
+  /// Clicks twice in a row, and tries that again when it did nothing: on a busy Mac the second click can come too late to belong to the first.
   func doubleClick(_ name: String, until isDone: @MainActor () -> Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
     try await waitFor(name, file: file, line: line)
-    for _ in 1...20 where !isDone() {
+    for _ in 1...3 where !isDone() {
       await clickTwice(name)
-      for _ in 1...50 where !isDone() { try await Task.sleep(for: .milliseconds(20)) }
+      for _ in 1...100 where !isDone() { try await Task.sleep(for: .milliseconds(20)) }
     }
     XCTAssertTrue(isDone(), file: file, line: line)
   }
