@@ -20,6 +20,10 @@ struct CheckoutEntry: Identifiable, Equatable, Sendable {
     self.detected = detected
   }
 
+  var lastActivityAt: Date? {
+    (claims.map(\.lastActivityAt) + [detected?.activityAt, status.latestChange?.modifiedAt, status.lastCommitAt].compactMap { $0 }).max()
+  }
+
   func hasRecentSession(at date: Date) -> Bool {
     detected.map { $0.activityAt <= date && date.timeIntervalSince($0.activityAt) <= WorkItem.logUpdateGraceInterval } ?? false
   }
@@ -72,6 +76,8 @@ struct RepositoryEntry: Identifiable, Equatable, Sendable {
   let checkouts: [CheckoutEntry]
   /// The sessions that work here, then those that finished lately.
   let sessions: [RepositorySession]
+  /// Local branches that aren’t checked out and have commits the default branch doesn’t.
+  let unfinishedBranches: [DiscoveredWork]
 
   var id: String { workspaceID + ":" + path }
   var name: String { URL(fileURLWithPath: path).lastPathComponent }
@@ -88,13 +94,15 @@ struct RepositoryEntry: Identifiable, Equatable, Sendable {
   var worktrees: [CheckoutEntry] { checkouts.filter { $0.status.path != path } }
 
   init(
-    workspaceID: String, path: String, status: RepositoryStatus? = nil, checkouts: [CheckoutEntry] = [], sessions: [RepositorySession] = []
+    workspaceID: String, path: String, status: RepositoryStatus? = nil, checkouts: [CheckoutEntry] = [], sessions: [RepositorySession] = [],
+    unfinishedBranches: [DiscoveredWork] = []
   ) {
     self.workspaceID = workspaceID
     self.path = path
     self.status = status
     self.checkouts = checkouts
     self.sessions = sessions
+    self.unfinishedBranches = unfinishedBranches
   }
 }
 

@@ -8,6 +8,7 @@ struct WindowTabStrip: View {
   let workspaces: [WorkspaceRoot]
   let repositories: [RepositoryEntry]
   let isFullScreen: Bool
+  let search: () -> Void
   static let height: CGFloat = 52
 
   var body: some View {
@@ -25,6 +26,7 @@ struct WindowTabStrip: View {
       }
       if !repositories.isEmpty { openMenu.layoutPriority(1) }
       Spacer(minLength: 0)
+      searchButton.layoutPriority(1)
     }.padding(.leading, isFullScreen ? 12 : 92).padding(.trailing, 12).frame(height: Self.height, alignment: .bottom).background(
       Color.sidebarBackground.overlay(Color.primary.opacity(0.04))
     ).overlay(alignment: .bottom) { Divider() }
@@ -39,6 +41,21 @@ struct WindowTabStrip: View {
       ).contentShape(Rectangle())
     }.buttonStyle(.plain).background(TabShape(isSelected: current == tab)).accessibilityAddTraits(current == tab ? .isSelected : [])
       .accessibilityIdentifier("tab-\(title.lowercased())")
+  }
+
+  private var searchButton: some View {
+    Button(action: search) {
+      HStack(spacing: 8) {
+        Image(systemName: "magnifyingglass")
+        Text("Search")
+        Spacer(minLength: 0)
+        Text("⌘K").font(.callout)
+      }.foregroundStyle(.secondary).padding(.horizontal, 10).frame(width: 150, height: 28).background(
+        Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 7)
+      ).overlay { RoundedRectangle(cornerRadius: 7).stroke(Color(nsColor: .separatorColor)) }.contentShape(Rectangle())
+    }.buttonStyle(.plain).keyboardShortcut("k").padding(.leading, 8).padding(.bottom, 9).help("Search everything").accessibilityLabel(
+      "Search"
+    ).accessibilityIdentifier("window-search-open")
   }
 
   private var openMenu: some View {

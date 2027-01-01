@@ -103,11 +103,29 @@ import XCTest
     ).map(panel.performKeyEquivalent) ?? false
   }
 
-  func pressDownArrow() {
-    let arrow = String(UnicodeScalar(NSDownArrowFunctionKey).map(Character.init) ?? " ")
+  enum Key: UInt16 {
+    case returnKey = 36
+    case escape = 53
+    case downArrow = 125
+    case upArrow = 126
+
+    var characters: String {
+      switch self {
+      case .returnKey: "\r"
+      case .escape: "\u{1B}"
+      case .downArrow: "\u{F701}"
+      case .upArrow: "\u{F700}"
+      }
+    }
+  }
+
+  func press(_ key: Key) { send(key.characters, keyCode: key.rawValue) }
+  func type(_ text: String) { for character in text { send(String(character), keyCode: 0) } }
+
+  private func send(_ characters: String, keyCode: UInt16) {
     let event = NSEvent.keyEvent(
-      with: .keyDown, location: .zero, modifierFlags: [.numericPad, .function], timestamp: ProcessInfo.processInfo.systemUptime,
-      windowNumber: panel.windowNumber, context: nil, characters: arrow, charactersIgnoringModifiers: arrow, isARepeat: false, keyCode: 125)
+      with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+      context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode)
     if let event { panel.sendEvent(event) }
   }
 

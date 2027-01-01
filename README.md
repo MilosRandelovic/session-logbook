@@ -11,6 +11,7 @@ A **workspace** is a folder and the repositories listed under it. A **theme** is
 - Every repository in one list, grouped by workspace, with its branch, uncommitted changes, commits to pull and push, and the agent working in it
 - Linked worktrees under their repository, each with who works there or what is left of it
 - A tab for any repository you open, with its sessions, checkouts, branches, stashes and tags beside their files and history
+- A search with ⌘K for any repository, worktree, branch or session, which opens it in a tab
 - One history graph for all checkouts of a repository, with their uncommitted changes at the top, and the files and differences of each commit
 - First-class **Themes**, **Repositories**, and **Sessions** views of the work in them
 - Cross-repository pull-request and check-status summaries for each theme
@@ -135,6 +136,10 @@ The **Repositories** tab lists the repositories of the configuration file, group
 Select a repository or a worktree for its details: **File Status** shows its uncommitted files, **History** the commits of all checkouts of the repository in one graph, and **Branches** the local and remote branches. The details are read-only. Double-click it, or press **Open in Tab**, to [open the repository in a tab](#opened-repositories). Right-click a repository or a worktree and choose **Clean Up…** to remove branches and worktrees that are no longer needed.
 
 The **+** button adds a repository to the workspace whose folder it is in, or adds a workspace. A repository that a claim names but the file doesn't list appears under **Not in config**, with a button to add it. To take one off the list, right-click it and choose **Remove from Workspace**; its folder stays.
+
+### Search
+
+Press ⌘K, or **Search** at the top right, to find anything a scan knows: worktrees, branches with work that isn't on the default branch, repositories, and the sessions in them. The words can come from a name and from the repository or workspace it is in, in any order. Return opens the picked result in its repository's tab. The search also runs commands, such as **Rescan Workspaces**.
 
 ### Opened repositories
 

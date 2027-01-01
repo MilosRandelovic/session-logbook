@@ -353,7 +353,7 @@ final class SessionActivityTests: XCTestCase {
     try await waitUntil { self.window.isSelected("branch-local:main") }
     // The list takes keys a moment after it was clicked. The last row stays selected however often the key is pressed.
     try await waitUntil {
-      self.window.pressDownArrow()
+      self.window.press(.downArrow)
       return self.window.isSelected("branch-local:work")
     }
     try await window.choose("Clean Up…", from: "worktree-\(work)")

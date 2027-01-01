@@ -487,6 +487,33 @@ final class RepositoryInventoryTests: XCTestCase {
     XCTAssertEqual(inventory.unlisted.first?.claims.map(\.id), ["e"])
   }
 
+  func testARepositoryHasTheUnfinishedBranchesThatAreNotCheckedOut() throws {
+    let workspace = WorkspaceRoot(id: "personal", path: "/work", name: "personal", addedAt: now, repositories: ["/work/app", "/work/side"])
+    let branch = { (name: String, repository: String, workspace: String, worktree: String?, isDetached: Bool) in
+      DiscoveredWork(
+        workspaceID: workspace, repositoryPath: repository, repositoryName: "app", branch: name, worktreePath: worktree,
+        lastCommitSubject: "", isDetachedCheckout: isDetached)
+    }
+    let statuses = [
+      RepositoryStatus(
+        workspaceID: "personal", path: "/work/app", checkouts: [CheckoutStatus(path: "/work/app", branch: "main", head: "h")]),
+      // Listed by one of its worktrees, while the scan names the repository after its main checkout.
+      RepositoryStatus(
+        workspaceID: "personal", path: "/work/side",
+        checkouts: [
+          CheckoutStatus(path: "/work/whole", branch: "main", head: "h"), CheckoutStatus(path: "/work/side", branch: "s", head: "h"),
+        ]),
+    ]
+    let inventory = WorkspaceInventory(
+      items: [], workspaces: [workspace],
+      discoveries: [
+        branch("idle", "/work/app", "personal", nil, false), branch("open", "/work/app", "personal", "/work/app-open", false),
+        branch("Detached", "/work/app", "personal", nil, true), branch("theirs", "/work/app", "other", nil, false),
+        branch("whole", "/work/whole", "personal", nil, false),
+      ], repositories: statuses, harnessActivity: [], at: now)
+    XCTAssertEqual(inventory.repositories.map { $0.unfinishedBranches.map(\.branch) }, [["idle"], ["whole"]])
+  }
+
   @MainActor func testTheListKeepsAStatusOnlyForTheWorkspacesItWasReadFor() async throws {
     let (store, directory) = try makeTemporaryStore(now: { now })
     defer { try? FileManager.default.removeItem(at: directory) }

@@ -58,6 +58,7 @@ struct WorkspaceInventory: Equatable, Sendable {
     let listedClaims = effective.filter { RepositorySession.isListed($0, at: date) }
     let folders = reconciler.folders(of: listedClaims, workspaces: workspaces)
     let claimsByFolder = Self.claimsByFolder(listedClaims, folders: folders)
+    let branches = Dictionary(grouping: discoveries.filter { $0.worktreePath == nil && !$0.isDetachedCheckout }, by: \.repositoryPath)
     self.repositories = workspaces.flatMap { workspace in
       workspace.repositories.map { path in
         let listed = RepositoryEntry(workspaceID: workspace.id, path: path)
@@ -74,7 +75,7 @@ struct WorkspaceInventory: Equatable, Sendable {
           },
           sessions: Self.sessions(of: status, claimsByFolder: claimsByFolder) { claim, checkout in
             reconciler.claimMatches(claim, checkout: checkout, of: status, workspaces: workspaces)
-          })
+          }, unfinishedBranches: Self.folders(of: status).flatMap { branches[$0] ?? [] }.filter { $0.workspaceID == workspace.id })
       }
     }
     unlisted = Self.unlisted(effective.filter(\.status.isOpen), folders: folders, in: workspaces, repositories: self.repositories)
@@ -91,13 +92,17 @@ struct WorkspaceInventory: Equatable, Sendable {
     return result
   }
 
+  /// A listed path keeps the configuration’s spelling, while the scan resolves those of worktrees.
+  private static func folders(of status: RepositoryStatus) -> Set<String> {
+    Set([canonicalWorkspacePath(status.path)] + status.checkouts.map(\.path))
+  }
+
   private static func sessions(
     of status: RepositoryStatus, claimsByFolder: [String: [WorkItem]], matches: (_ claim: WorkItem, _ checkout: CheckoutStatus) -> Bool
   ) -> [RepositorySession] {
-    // A listed path keeps the configuration’s spelling, while the scan resolves those of worktrees.
-    let folders = Set([canonicalWorkspacePath(status.path)] + status.checkouts.map(\.path))
-    let claims = Dictionary(folders.flatMap { claimsByFolder[$0] ?? [] }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-      .values
+    let claims = Dictionary(
+      folders(of: status).flatMap { claimsByFolder[$0] ?? [] }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }
+    ).values
     return Dictionary(grouping: claims) { SessionGroup.identity(harness: $0.harness, sessionID: $0.sessionID) }.values.compactMap {
       claims in RepositorySession(claims.map { claim in .init(item: claim, checkout: status.checkouts.first { matches(claim, $0) }?.path) })
     }.sorted { RepositorySession.precedes($0, $1) }

@@ -8,6 +8,7 @@ Notable changes to Logbook are recorded here. It was called Session Logbook up t
 - Workspaces and their repositories are defined in `~/.config/logbook/config.yml`, shared by the app and the MCP server and edited as a form or as text in **Settings → Workspaces**. Logbook no longer searches workspace folders for repositories, and reports workspaces added before as missing their configuration until the file exists. Once it does, workspaces added before that are not in it are removed from Logbook.
 - The window has two tabs. The new **Repositories** tab lists every repository of the configuration file with its branch, uncommitted changes, commits to pull and push and the agent working in it, with its worktrees beneath it, and shows the files, history and branches of the one you select. **Activity** is the window as it was before.
 - A repository opens in a tab of its own with a double-click. It has the checkouts, sessions, branches, stashes and tags of the repository in its sidebar, and shows everything a branch changes compared with the default branch.
+- ⌘K searches repositories, worktrees, branches, sessions and commands, and opens what it finds in a tab.
 - **Rescan Workspaces** (⌘R) takes the place of **Refresh Logbook** and always scans again, however recent the last scan is.
 - A scan reads several repositories at the same time, so a long list appears sooner.
 

@@ -36,21 +36,24 @@ package enum WindowTab: Hashable {
     return listed(in: entries).contains { $0.tab.id == id } ? selection : .repositories
   }
 
-  /// Opens a repository or goes to the tab it has. With a checkout, the tab shows that, in the view it had in the Repositories tab.
-  func open(_ repository: RepositoryEntry, at checkout: String? = nil) {
+  /// Opens a repository or goes to the tab it has. Without something to show, the tab keeps what it shows.
+  func open(_ repository: RepositoryEntry, showing item: RepositoryOutline.Item? = nil) {
     let tab: RepositoryTab
-    if let opened = repositories.first(where: { $0.id == repository.id }) {
+    if let opened = self.repository(repository.id) {
       tab = opened
     } else {
       tab = RepositoryTab(id: repository.id, reader: reader)
       repositories.append(tab)
       store()
     }
-    if let checkout {
-      tab.show(.checkout(checkout), in: repository)
-      if browser.section != .branches { tab.browser.section = browser.section }
-    }
+    if let item { tab.show(item, in: repository) }
     selection = .repository(repository.id)
+  }
+
+  /// Opens a checkout in the view it had in the Repositories tab.
+  func open(_ repository: RepositoryEntry, at checkout: String) {
+    open(repository, showing: .checkout(checkout))
+    if browser.section != .branches { self.repository(repository.id)?.browser.section = browser.section }
   }
 
   /// The tab in front gives way to the next one, or to the one before when it was the last.
@@ -65,6 +68,7 @@ package enum WindowTab: Hashable {
     store()
   }
 
+  private func repository(_ id: String) -> RepositoryTab? { repositories.first { $0.id == id } }
   private func store() { preferences.set(repositories.map(\.id), forKey: Self.key) }
 }
 
@@ -90,7 +94,12 @@ package enum WindowTab: Hashable {
 
   func show(_ item: RepositoryOutline.Item, in repository: RepositoryEntry) {
     picked = item
-    if case .place(let place) = detail(in: repository) { browser.show(place.id, of: repository) }
+    if case .branch(let id) = item, browser.branches.value == nil {
+      // It is shown as soon as the branches are read.
+      browser.show(id, of: repository)
+    } else if case .place(let place) = detail(in: repository) {
+      browser.show(place.id, of: repository)
+    }
   }
 
   func outline(of repository: RepositoryEntry) -> RepositoryOutline {
