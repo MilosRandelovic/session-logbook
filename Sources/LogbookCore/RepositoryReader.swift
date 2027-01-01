@@ -77,10 +77,103 @@ public struct RepositoryReader: Sendable {
     }
   }
 
-  public func branches(at path: String, in workspaces: [WorkspaceRoot]) throws -> [Branch] {
+  /// What `head` changed since it left the default branch: the commits a pull request would have.
+  public func comparison(of head: String, with defaultBranch: String, at path: String, in workspaces: [WorkspaceRoot]) throws -> Comparison
+  {
+    try validate(head)
+    return try read(path, in: workspaces) { directory in
+      // Either can be ahead of the other. Git then takes the newest commit that `head` has in common with one of them, so that what others
+      // did in the meantime doesn’t count as a change.
+      let tips = try git(
+        ["for-each-ref", "--format=%(objectname)", "refs/heads/" + defaultBranch, "refs/remotes/origin/" + defaultBranch], at: directory)
+      let commits = String(decoding: tips, as: UTF8.self).split(separator: "\n").map(String.init)
+      guard !commits.isEmpty else { throw LogbookError.invalid("This repository has no branch \(defaultBranch).") }
+      let common = try git(["merge-base", head] + commits, at: directory, acceptedStatus: 1)
+      guard let base = GitOutput.line(from: common), RepositoryContentsParser.isHash(base) else {
+        throw LogbookError.invalid("It has no commit in common with \(defaultBranch).")
+      }
+      let files = try git(["diff", "-z", "--raw", "--numstat"] + Self.comparisonOptions + [base, head, "--"], at: directory)
+      return Comparison(base: base, files: try RepositoryContentsParser.files(files))
+    }
+  }
+
+  public func difference(of file: ChangedFile, from base: String, to head: String, at path: String, in workspaces: [WorkspaceRoot]) throws
+    -> FileDifference
+  {
+    try validate(base)
+    try validate(head)
+    return try read(path, in: workspaces) { directory in
+      try difference(["diff"] + Self.comparisonOptions + Self.patchOptions + [base, head, "--"] + paths(of: file), at: directory)
+    }
+  }
+
+  /// With a default branch, each local branch also says how it compares with that.
+  public func branches(at path: String, in workspaces: [WorkspaceRoot], defaultBranch: String? = nil) throws -> [Branch] {
     try read(path, in: workspaces) { directory in
-      try RepositoryContentsParser.branches(
+      let branches = try RepositoryContentsParser.branches(
         git(["for-each-ref", "--format=" + RepositoryContentsParser.branchFormat, "refs/heads", "refs/remotes"], at: directory))
+      guard let defaultBranch else { return branches }
+      return try compare(branches, with: defaultBranch, at: directory)
+    }
+  }
+
+  private func compare(_ branches: [Branch], with defaultBranch: String, at directory: OwnedDirectory) throws -> [Branch] {
+    // The remote’s copy first, as in the scan: finished work ends up there.
+    let bases = [Branch.id("origin/" + defaultBranch, isRemote: true), Branch.id(defaultBranch)].compactMap { id in
+      branches.first { $0.id == id }?.head
+    }
+    guard !bases.isEmpty else { return branches }
+    let format = (["%(refname)"] + bases.map { "%(ahead-behind:\($0))" }).joined(separator: "%00")
+    let counts = try capture(GitDiscoveryQuery(directory: directory, arguments: ["for-each-ref", "--format=" + format, "refs/heads"]))
+    // Git before 2.41 can’t count this way, and the branches are worth showing without it.
+    guard counts.status == 0 else { return branches }
+    let ahead = try RepositoryContentsParser.commitsAhead(counts.standardOutput, baseCount: bases.count)
+    return try branches.map { branch in
+      guard !branch.isRemote, !ActivityReconciler.sameIdentity(branch.name, as: defaultBranch), let counts = ahead[Data(branch.name.utf8)],
+        let commits = counts.first
+      else { return branch }
+      let hasOwnUpstream = RepositoryStatus.hasOwnUpstream(branch.name, following: branch.upstream?.name, defaultBranch: defaultBranch)
+      let isMerged =
+        try counts.contains(0)
+        && (hasOwnUpstream
+          || CheckoutStatusReader.hasCommits(
+            inHistory: String(decoding: git(CheckoutStatusReader.ownHistory(of: branch.name), at: directory), as: UTF8.self)))
+      return Branch(
+        name: branch.name, head: branch.head, upstream: branch.upstream, lastCommitSubject: branch.lastCommitSubject,
+        lastCommitAt: branch.lastCommitAt, aheadOfDefault: hasOwnUpstream ? nil : commits, isMerged: isMerged)
+    }
+  }
+
+  /// The newest first.
+  public func stashes(at path: String, in workspaces: [WorkspaceRoot]) throws -> [Stash] {
+    try read(path, in: workspaces) { directory in
+      try RepositoryContentsParser.stashes(
+        git(["stash", "list", "-z", "--no-show-signature", "--format=" + RepositoryContentsParser.stashFormat], at: directory))
+    }
+  }
+
+  /// The files that weren’t tracked yet are in it as `untracked`, after the others.
+  public func files(of stash: Stash, at path: String, in workspaces: [WorkspaceRoot]) throws -> [ChangedFile] {
+    let tracked = try details(of: stash.id, at: path, in: workspaces).files
+    guard let commit = stash.untrackedCommit else { return tracked }
+    let untracked = try details(of: commit, at: path, in: workspaces).files.map {
+      ChangedFile(path: $0.path, kind: .untracked, lines: $0.lines)
+    }
+    // A file that was changed after Git was told to forget it is in both.
+    let paths = Set(untracked.map(\.path))
+    return tracked.filter { !paths.contains($0.path) } + untracked
+  }
+
+  public func difference(of file: ChangedFile, in stash: Stash, at path: String, workspaces: [WorkspaceRoot]) throws -> FileDifference {
+    let commit = file.kind == .untracked ? stash.untrackedCommit ?? stash.id : stash.id
+    return try difference(of: file, in: commit, at: path, workspaces: workspaces)
+  }
+
+  /// The newest first.
+  public func tags(at path: String, in workspaces: [WorkspaceRoot]) throws -> [Tag] {
+    try read(path, in: workspaces) { directory in
+      try RepositoryContentsParser.tags(
+        git(["for-each-ref", "--sort=-creatordate", "--format=" + RepositoryContentsParser.tagFormat, "refs/tags"], at: directory))
     }
   }
 

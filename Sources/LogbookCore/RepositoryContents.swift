@@ -135,12 +135,17 @@ public struct Branch: Identifiable, Equatable, Sendable {
   public let upstream: CheckoutStatus.Upstream?
   public let lastCommitSubject: String
   public let lastCommitAt: Date?
+  /// As for `CheckoutStatus`: commits that are not on the default branch, for a local branch that follows nothing.
+  public let aheadOfDefault: Int?
+  /// The default branch has all of this branch’s commits, and it had some of its own.
+  public let isMerged: Bool
 
-  public var id: String { (isRemote ? "remote:" : "local:") + name }
+  public var id: String { Self.id(name, isRemote: isRemote) }
+  public static func id(_ name: String, isRemote: Bool = false) -> String { (isRemote ? "remote:" : "local:") + name }
 
   public init(
     name: String, isRemote: Bool = false, head: String, upstream: CheckoutStatus.Upstream? = nil, lastCommitSubject: String,
-    lastCommitAt: Date? = nil
+    lastCommitAt: Date? = nil, aheadOfDefault: Int? = nil, isMerged: Bool = false
   ) {
     self.name = name
     self.isRemote = isRemote
@@ -148,5 +153,57 @@ public struct Branch: Identifiable, Equatable, Sendable {
     self.upstream = upstream
     self.lastCommitSubject = lastCommitSubject
     self.lastCommitAt = lastCommitAt
+    self.aheadOfDefault = aheadOfDefault
+    self.isMerged = isMerged
+  }
+}
+
+/// Changes put aside with `git stash`.
+public struct Stash: Identifiable, Hashable, Sendable {
+  /// The commit Git keeps them in. Its first parent is the commit they were made on.
+  public let id: String
+  /// A second commit, with the files that weren’t tracked yet, when those were put aside too.
+  public let untrackedCommit: String?
+  public let message: String
+  /// The branch they were made on, when Git’s message says so.
+  public let branch: String?
+  public let createdAt: Date
+
+  public init(id: String, untrackedCommit: String? = nil, message: String, branch: String? = nil, createdAt: Date) {
+    self.id = id
+    self.untrackedCommit = untrackedCommit
+    self.message = message
+    self.branch = branch
+    self.createdAt = createdAt
+  }
+}
+
+/// A tag on a commit.
+public struct Tag: Identifiable, Equatable, Sendable {
+  public let name: String
+  public let commit: String
+  /// The message of the tag, or of the commit when the tag has none.
+  public let subject: String
+  public let createdAt: Date?
+
+  public var id: String { name }
+
+  public init(name: String, commit: String, subject: String, createdAt: Date? = nil) {
+    self.name = name
+    self.commit = commit
+    self.subject = subject
+    self.createdAt = createdAt
+  }
+}
+
+/// What a commit has changed since it left the default branch.
+public struct Comparison: Equatable, Sendable {
+  /// The last commit both have.
+  public let base: String
+  public let files: [ChangedFile]
+
+  public init(base: String, files: [ChangedFile]) {
+    self.base = base
+    self.files = files
   }
 }

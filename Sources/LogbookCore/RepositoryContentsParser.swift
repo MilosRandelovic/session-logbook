@@ -7,6 +7,8 @@ enum RepositoryContentsParser {
   static let detailsFormat = "%H%n%an%n%ae%n%at%n%B"
   static let branchFormat =
     "%(refname)%00%(symref)%00%(objectname)%00%(upstream:short)%00%(upstream:track,nobracket)%00%(committerdate:unix)%00%(subject)"
+  static let stashFormat = "%H%n%P%n%ct%n%gs"
+  static let tagFormat = "%(refname)%00%(objecttype)%00%(objectname)%00%(*objecttype)%00%(*objectname)%00%(creatordate:unix)%00%(subject)"
 
   static func history(_ output: Data) throws -> [Commit] {
     try records(output).map { record in
@@ -29,6 +31,16 @@ enum RepositoryContentsParser {
     if let first = records.first, first.utf8.first == UInt8(ascii: "\n") {
       records[records.startIndex] = String(decoding: first.utf8.dropFirst(), as: UTF8.self)
     }
+    return CommitDetails(
+      id: fields[0], message: fields[4].trimmingCharacters(in: .newlines), author: fields[1], authorEmail: fields[2],
+      authoredAt: Date(timeIntervalSince1970: authoredAt), files: try files(records))
+  }
+
+  /// The output of `git diff -z --raw --numstat`.
+  static func files(_ output: Data) throws -> [ChangedFile] { try files(records(output)[...]) }
+
+  private static func files(_ output: ArraySlice<String>) throws -> [ChangedFile] {
+    var records = output
     var files: [(path: String, previousPath: String?, kind: ChangedFile.Kind)] = []
     while let record = records.first, record.utf8.first == UInt8(ascii: ":") {
       records.removeFirst()
@@ -53,10 +65,7 @@ enum RepositoryContentsParser {
       }
       if let added = Int(values[0]), let removed = Int(values[1]) { counts[path] = .init(added: added, removed: removed) }
     }
-    return CommitDetails(
-      id: fields[0], message: fields[4].trimmingCharacters(in: .newlines), author: fields[1], authorEmail: fields[2],
-      authoredAt: Date(timeIntervalSince1970: authoredAt),
-      files: files.map { ChangedFile(path: $0.path, previousPath: $0.previousPath, kind: $0.kind, lines: counts[$0.path]) })
+    return files.map { ChangedFile(path: $0.path, previousPath: $0.previousPath, kind: $0.kind, lines: counts[$0.path]) }
   }
 
   /// `git status --porcelain=v1 -z`, one entry for each file whatever part of its change is staged.
@@ -148,6 +157,62 @@ enum RepositoryContentsParser {
       return Branch(
         name: name, isRemote: local == nil, head: fields[2], upstream: record.upstreamStatus, lastCommitSubject: fields[6],
         lastCommitAt: timestamp.map(Date.init(timeIntervalSince1970:)))
+    }
+  }
+
+  /// How far each local branch is from each of `baseCount` commits: what it has and they don’t.
+  /// Keyed by the bytes of the name, because Git tells names apart that Swift counts as equal.
+  static func commitsAhead(_ output: Data, baseCount: Int) throws -> [Data: [Int]] {
+    var ahead: [Data: [Int]] = [:]
+    for line in output.split(separator: UInt8(ascii: "\n")) {
+      let fields = line.split(separator: 0, omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
+      let counts = fields.dropFirst().compactMap { $0.split(separator: " ").first.flatMap { Int($0) } }
+      guard let name = GitOutput.referenceName(fields[0], under: "refs/heads/"), counts.count == baseCount else {
+        throw unreadable("branches")
+      }
+      ahead[Data(name.utf8)] = counts
+    }
+    return ahead
+  }
+
+  /// A commit stored more than once is one stash, listed where it comes first.
+  static func stashes(_ output: Data) throws -> [Stash] {
+    var listed: Set<String> = []
+    return try records(output).compactMap { record in
+      let fields = lines(record)
+      guard fields.count == 4, isHash(fields[0]), let createdAt = TimeInterval(fields[2]) else { throw unreadable("stashes") }
+      let parents = fields[1].split(separator: " ").map(String.init)
+      guard parents.allSatisfy(isHash) else { throw unreadable("stashes") }
+      guard listed.insert(fields[0]).inserted else { return nil }
+      let (branch, message) = stashMessage(fields[3])
+      return Stash(
+        id: fields[0], untrackedCommit: parents.count > 2 ? parents[2] : nil, message: message, branch: branch,
+        createdAt: Date(timeIntervalSince1970: createdAt))
+    }
+  }
+
+  /// Git writes `On main: what it is for`, or `WIP on main: 1f6b671 Last commit` when nobody said. The name of a branch has no colon.
+  private static func stashMessage(_ text: String) -> (branch: String?, message: String) {
+    for (start, isNamed) in [("On ", true), ("WIP on ", false)] where text.hasPrefix(start) {
+      let parts = text.dropFirst(start.count).split(separator: ": ", maxSplits: 1).map(String.init)
+      guard parts.count == 2 else { break }
+      let message = isNamed ? parts[1] : "WIP: " + (parts[1].split(separator: " ", maxSplits: 1).last.map(String.init) ?? "")
+      return (parts[0] == "(no branch)" ? nil : parts[0], message)
+    }
+    return (nil, text)
+  }
+
+  /// The tags on commits. Git can also tag a file or a folder, which have no history to show.
+  static func tags(_ output: Data) throws -> [Tag] {
+    try output.split(separator: UInt8(ascii: "\n")).compactMap { line -> Tag? in
+      let fields = line.split(separator: 0, omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
+      guard fields.count == 7, let name = GitOutput.referenceName(fields[0], under: "refs/tags/") else { throw unreadable("tags") }
+      // A tag with a message is an object of its own, which leads to the commit.
+      let (kind, commit) = fields[1] == "tag" ? (fields[3], fields[4]) : (fields[1], fields[2])
+      guard isHash(commit) else { throw unreadable("tags") }
+      return kind == "commit"
+        ? Tag(name: name, commit: commit, subject: fields[6], createdAt: TimeInterval(fields[5]).map(Date.init(timeIntervalSince1970:)))
+        : nil
     }
   }
 

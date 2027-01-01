@@ -306,6 +306,157 @@ final class RepositoryReaderTests: XCTestCase {
     XCTAssertEqual(branches[1].lastCommitAt, ISO8601DateFormatter().date(from: "2026-12-21T10:51:00Z"))
   }
 
+  func testLocalBranchesSayHowTheyCompareWithTheDefaultBranch() throws {
+    let fixture = try ReaderFixture()
+    defer { fixture.remove() }
+    let at = fixture.repository
+    let commit: (_ branch: String, _ start: String) throws -> Void = { branch, start in
+      try runGit(["checkout", "-q", "-b", branch, start], at: at)
+      try fixture.commit("Work on \(branch)")
+    }
+    let first = try fixture.hash("main")
+    try commit("merged", "main")
+    try commit("merged-remotely", "main")
+    try commit("ahead", "main")
+    try fixture.commit("More")
+    try commit("published", "main")
+    // Here the default branch has one of them, and on the remote the other one.
+    try runGit(["checkout", "-q", "main"], at: at)
+    try runGit(["merge", "-q", "--no-ff", "-m", "Merge", "merged-remotely"], at: at)
+    try runGit(["remote", "add", "origin", fixture.root.appendingPathComponent("none").path], at: at)
+    try runGit(["update-ref", "refs/remotes/origin/main", "main"], at: at)
+    try runGit(["update-ref", "refs/remotes/origin/published", first], at: at)
+    try runGit(["branch", "-q", "--set-upstream-to=origin/published", "published"], at: at)
+    try runGit(["reset", "-q", "--hard", first], at: at)
+    try runGit(["merge", "-q", "--no-ff", "-m", "Merge", "merged"], at: at)
+    try runGit(["branch", "fresh", "main"], at: at)
+    let read: (_ reader: RepositoryReader, _ name: String?) throws -> [String] = { reader, name in
+      try reader.branches(at: at.path, in: [fixture.workspace], defaultBranch: name).filter { !$0.isRemote }.map {
+        "\($0.name) \($0.aheadOfDefault.map(String.init) ?? "-")\($0.isMerged ? " merged" : "")"
+      }
+    }
+    XCTAssertEqual(
+      try read(fixture.reader, "main"), ["ahead 2", "fresh 2", "main -", "merged 1 merged", "merged-remotely 0 merged", "published -"])
+    let uncompared = ["ahead -", "fresh -", "main -", "merged -", "merged-remotely -", "published -"]
+    XCTAssertEqual(try read(fixture.reader, nil), uncompared)
+    XCTAssertEqual(try read(fixture.reader, "gone"), uncompared)
+    var older = fixture.reader
+    let capture = older.capture
+    older.capture = { query in
+      guard query.arguments.contains(where: { $0.contains("ahead-behind") }) else { return try capture(query) }
+      return try capture(GitDiscoveryQuery(directory: query.directory, arguments: ["for-each-ref", "--format=%(unknown)"]))
+    }
+    XCTAssertEqual(try read(older, "main"), uncompared)
+  }
+
+  func testStashesSayWhatTheyAreForAndKeepUntrackedFilesApart() throws {
+    let fixture = try ReaderFixture()
+    defer { fixture.remove() }
+    let stash: (_ arguments: [String]) throws -> Void = { arguments in
+      try fixture.write("changed\n", to: "README.md")
+      try fixture.write("new\n", to: "new.txt")
+      try runGit(["stash", "push", "-q"] + arguments, at: fixture.repository)
+      try? FileManager.default.removeItem(at: fixture.repository.appendingPathComponent("new.txt"))
+    }
+    let read = { try fixture.reader.stashes(at: fixture.repository.path, in: [fixture.workspace]) }
+    XCTAssertEqual(try read(), [])
+    try stash([])
+    try stash(["--include-untracked", "-m", "Try: a lock"])
+    try runGit(["checkout", "-q", "--detach"], at: fixture.repository)
+    try stash(["-m", "Nowhere"])
+    let stashes = try read()
+    XCTAssertEqual(stashes.map(\.message), ["Nowhere", "Try: a lock", "WIP: Initial commit"])
+    XCTAssertEqual(stashes.map(\.branch), [nil, "main", "main"])
+    XCTAssertEqual(stashes.map { $0.untrackedCommit != nil }, [false, true, false])
+    let files: (_ stash: Stash) throws -> [ChangedFile] = {
+      try fixture.reader.files(of: $0, at: fixture.repository.path, in: [fixture.workspace])
+    }
+    let difference: (_ file: ChangedFile, _ stash: Stash) throws -> [String] = {
+      numbered(try fixture.reader.difference(of: $0, in: $1, at: fixture.repository.path, workspaces: [fixture.workspace]))
+    }
+    XCTAssertEqual(
+      try files(stashes[1]),
+      [
+        ChangedFile(path: "README.md", kind: .modified, lines: .init(added: 1, removed: 1)),
+        ChangedFile(path: "new.txt", kind: .untracked, lines: .init(added: 1, removed: 0)),
+      ])
+    XCTAssertEqual(try files(stashes[0]).map(\.path), ["README.md"])
+    XCTAssertEqual(try files(stashes[1]).map { try difference($0, stashes[1]) }, [["1 . -initial", ". 1 +changed"], [". 1 +new"]])
+    try runGit(["stash", "store", "-m", "By hand", "stash@{1}"], at: fixture.repository)
+    let again = try read()
+    XCTAssertEqual(again.map(\.message), ["By hand", "Nowhere", "WIP: Initial commit"], "The same commit twice is one stash")
+    XCTAssertEqual(again.map(\.branch), [nil, nil, "main"])
+
+    try runGit(["rm", "-q", "--cached", "README.md"], at: fixture.repository)
+    try fixture.write("changed\n", to: "README.md")
+    try runGit(["stash", "push", "-q", "--include-untracked"], at: fixture.repository)
+    let forgotten = try read()[0]
+    XCTAssertEqual(try files(forgotten).map(\.kind), [.untracked], "The same file is listed once")
+    XCTAssertEqual(try difference(files(forgotten)[0], forgotten), [". 1 +changed"])
+  }
+
+  func testTagsLeadToTheirCommitWithTheNewestFirst() throws {
+    let fixture = try ReaderFixture()
+    defer { fixture.remove() }
+    let at = fixture.repository
+    let first = try fixture.commit("First", at: "2026-12-20T10:00:00Z")
+    let second = try fixture.commit("Second", at: "2026-12-22T10:00:00Z")
+    try runGit(["tag", "plain", second], at: at)
+    try fixtureGit(
+      ["tag", "-a", "-m", "With a message", "v1", first], at: at, options: FixtureGitOptions(commitDate: "2026-12-24T10:00:00Z"))
+    try runGit(["tag", "file", "HEAD:README.md"], at: at)
+    try runGit(["tag", "-a", "-m", "A file", "file-message", "HEAD:README.md"], at: at)
+    let tags = try fixture.reader.tags(at: at.path, in: [fixture.workspace])
+    XCTAssertEqual(tags.map(\.name), ["v1", "plain"])
+    XCTAssertEqual(tags.map(\.commit), [first, second])
+    XCTAssertEqual(tags.map(\.subject), ["With a message", "Second"])
+    XCTAssertEqual(tags.first?.createdAt, ISO8601DateFormatter().date(from: "2026-12-24T10:00:00Z"))
+  }
+
+  func testComparesWithTheLastCommitInCommonWithTheDefaultBranchHereOrOnTheRemote() throws {
+    let fixture = try ReaderFixture()
+    defer { fixture.remove() }
+    let at = fixture.repository
+    let compare: (_ head: String) throws -> Comparison = {
+      try fixture.reader.comparison(of: $0, with: "main", at: at.path, in: [fixture.workspace])
+    }
+    try fixture.write("by someone else\n", to: "theirs.txt")
+    let remote = try fixture.commit("Theirs")
+    try runGit(["update-ref", "refs/remotes/origin/main", remote], at: at)
+    try runGit(["checkout", "-q", "-b", "work"], at: at)
+    try runGit(["branch", "-f", "main", "HEAD~1"], at: at)
+    try runGit(["mv", "README.md", "READ.md"], at: at)
+    try fixture.write("mine\n", to: "mine.txt")
+    let head = try fixture.commit("Mine")
+    try fixture.write("not committed\n", to: "mine.txt")
+    let comparison = try compare(head)
+    XCTAssertEqual(comparison.base, remote, "The default branch here is older than what the work started from")
+    XCTAssertEqual(
+      comparison.files,
+      [
+        ChangedFile(path: "READ.md", previousPath: "README.md", kind: .renamed, lines: .init(added: 0, removed: 0)),
+        ChangedFile(path: "mine.txt", kind: .added, lines: .init(added: 1, removed: 0)),
+      ])
+    let difference = try fixture.reader.difference(
+      of: comparison.files[1], from: comparison.base, to: head, at: at.path, in: [fixture.workspace])
+    XCTAssertEqual(numbered(difference), [". 1 +mine"])
+    XCTAssertEqual(try compare(remote).files, [])
+
+    try runGit(["checkout", "-q", "--orphan", "apart"], at: at)
+    let apart = try fixture.commit("Apart")
+    XCTAssertThrowsError(try compare(apart)) { XCTAssertTrue($0.localizedDescription.contains("no commit in common with main"), "\($0)") }
+    XCTAssertThrowsError(try fixture.reader.comparison(of: apart, with: "gone", at: at.path, in: [fixture.workspace])) {
+      XCTAssertTrue($0.localizedDescription.contains("no branch gone"), "\($0)")
+    }
+    for hash in ["HEAD", "--output=x"] {
+      XCTAssertThrowsError(try compare(hash), hash)
+      for (base, head) in [(hash, apart), (apart, hash)] {
+        XCTAssertThrowsError(
+          try fixture.reader.difference(of: comparison.files[1], from: base, to: head, at: at.path, in: [fixture.workspace]), hash)
+      }
+    }
+  }
+
   func testARepositorysOwnSettingsNeitherChangeTheOutputNorStartAProgram() throws {
     let fixture = try ReaderFixture()
     defer { fixture.remove() }
@@ -427,6 +578,15 @@ final class RepositoryContentsParserTests: XCTestCase {
     }
     for text in ["refs/heads/a\0\0\(hash)", "refs/tags/a\0\0\(hash)\0\0\01\0s", "refs/heads/a\0\0x\0\0\01\0s"] {
       XCTAssertThrowsError(try RepositoryContentsParser.branches(data(text)), text)
+    }
+    for text in ["refs/heads/a\0001 0", "refs/heads/a\0001 0\0x", "refs/tags/a\0001 0\0002 0"] {
+      XCTAssertThrowsError(try RepositoryContentsParser.commitsAhead(data(text), baseCount: 2), text)
+    }
+    for text in ["\(hash)\n\(hash)\n1", "HEAD\n\n1\nm", "\(hash)\nparent\n1\nm", "\(hash)\n\nnow\nm"] {
+      XCTAssertThrowsError(try RepositoryContentsParser.stashes(data(text)), text)
+    }
+    for text in ["refs/tags/a\0commit\0\(hash)", "refs/heads/a\0commit\0\(hash)\0\0\01\0s", "refs/tags/a\0tag\0\(hash)\0commit\0x\01\0s"] {
+      XCTAssertThrowsError(try RepositoryContentsParser.tags(data(text)), text)
     }
   }
 }

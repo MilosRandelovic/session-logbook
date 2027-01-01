@@ -58,8 +58,12 @@ struct CheckoutStatusReader {
   private func isMerged(_ branch: BranchRecord) -> Bool {
     guard !isDefault(branch), integratedBranches.contains(Data(branch.name.utf8)) else { return false }
     if hasOwnUpstream(branch) { return true }
-    guard let history = git(["reflog", "show", "--format=%gs", "refs/heads/" + branch.name, "--"]) else { return false }
-    return history.split(separator: "\n").contains { entry in
+    return git(Self.ownHistory(of: branch.name)).map(Self.hasCommits) ?? false
+  }
+
+  static func ownHistory(of branch: String) -> [String] { ["reflog", "show", "--format=%gs", "refs/heads/" + branch, "--"] }
+  static func hasCommits(inHistory history: String) -> Bool {
+    history.split(separator: "\n").contains { entry in
       ["commit", "cherry-pick", "revert", "am"].contains { entry.utf8.starts(with: $0.utf8) }
     }
   }
