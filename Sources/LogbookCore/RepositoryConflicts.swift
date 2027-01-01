@@ -37,6 +37,8 @@ public enum FileConflict: Equatable, Sendable {
   }
 
   case parts([Part])
+  /// A line of the file looks like one of Git’s marks, so that nothing says where one side ends.
+  case unclear
   /// It has no marks of Git in it any more.
   case edited
   /// Only one of the two files can be used. A side that deleted it has none.
@@ -56,19 +58,22 @@ struct ConflictedText {
 
   let lines: [Data]
   private(set) var parts: [Part] = []
+  private(set) var isUnclear = false
 
   /// Marks that don’t belong together are text to this, as they are to Git.
   init(_ contents: Data) {
     lines = contents.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false).map { Data($0) }
     var (start, base, middle): (Int?, Int?, Int?) = (nil, nil, nil)
+    var hasSecondMiddle = false
     for (index, line) in lines.enumerated() {
       switch Self.mark(line) {
-      case UInt8(ascii: "<"): (start, base, middle) = (index, nil, nil)
+      case UInt8(ascii: "<"): (start, base, middle, hasSecondMiddle) = (index, nil, nil, false)
       case UInt8(ascii: "|") where start != nil && middle == nil: base = index
-      case UInt8(ascii: "=") where start != nil && middle == nil: middle = index
+      case UInt8(ascii: "=") where start != nil: if middle == nil { middle = index } else { hasSecondMiddle = true }
       case UInt8(ascii: ">"):
         if let start, let middle {
           parts.append(Part(range: start..<(index + 1), ours: (start + 1)..<(base ?? middle), theirs: (middle + 1)..<index))
+          isUnclear = isUnclear || hasSecondMiddle
         }
         (start, base, middle) = (nil, nil, nil)
       default: break
@@ -205,6 +210,7 @@ extension RepositoryReader {
       !contents.prefix(8_000).contains(0)
     else { return (whole, nil) }
     let text = ConflictedText(contents)
+    guard !text.isUnclear else { return (.unclear, nil) }
     return (text.parts.isEmpty ? .edited : .parts(text.shown), text)
   }
 }

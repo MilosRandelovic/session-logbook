@@ -688,6 +688,26 @@ final class RepositorySyncTests: XCTestCase {
     XCTAssertEqual(try status(), [])
   }
 
+  func testALineThatLooksLikeAMarkLeavesTheConflictToTheEditor() throws {
+    let marked = { (ours: String, theirs: String) in ConflictedText(Data("<<<<<<< a\n\(ours)\n=======\n\(theirs)\n>>>>>>> b\n".utf8)) }
+    XCTAssertTrue(marked("Install\n=======\nmore", "x").isUnclear)
+    XCTAssertTrue(marked("x", "Install\n=======\nmore").isUnclear)
+    XCTAssertFalse(marked("Install\n======\nmore", "x").isUnclear)
+    XCTAssertFalse(ConflictedText(Data("Install\n=======\n<<<<<<< a\nx\n=======\ny\n>>>>>>> b\n".utf8)).isUnclear)
+    try fixture.write("Title\n", to: "file")
+    try fixture.commit("Before")
+    try git("switch", "--quiet", "--create", "side")
+    try fixture.write("Side\n", to: "file")
+    try fixture.commit("Side")
+    try git("switch", "--quiet", "main")
+    try fixture.write("Install\n=======\n", to: "file")
+    try fixture.commit("Main")
+    XCTAssertEqual(try merge("side"), .conflicts)
+    XCTAssertEqual(try conflict("file"), .unclear)
+    try fixture.write("Install\n=======\n", to: "file")
+    XCTAssertEqual(try conflict("file"), .edited)
+  }
+
   func testOtherUnfinishedWorkIsRecognizedAndCancelled() throws {
     try makeConflict()
     let side = try fixture.hash("side")

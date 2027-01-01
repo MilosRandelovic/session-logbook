@@ -58,6 +58,7 @@ struct ConflictView: View {
   private var summary: String {
     switch conflict.value(for: subject) {
     case .parts(let parts)?: parts.count.counted("place") + " to solve"
+    case .unclear?: "Has to be solved in an editor"
     case .edited?: "Edited"
     case .whole?: "One of the two has to be chosen"
     case nil: ""
@@ -80,6 +81,10 @@ struct ConflictView: View {
           }
         }
       }
+    case .unclear:
+      Text(
+        "A line of this file looks like one of the marks that Git leaves, so Logbook can’t tell where one side ends. Solve it in your editor."
+      ).foregroundStyle(.secondary)
     case .edited:
       Text("The marks that Git left in this file are gone. If it is the way you want it, it can be committed.").foregroundStyle(.secondary)
       button("Mark as Solved", .stage([file]), identifier: "mark-solved")
