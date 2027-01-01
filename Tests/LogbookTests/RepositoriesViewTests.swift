@@ -163,6 +163,8 @@ import XCTest
     XCTAssertTrue(window.outline.contains("fresh has no commits yet."), window.outline)
     try await window.press("history-\(head)")
     try await window.waitFor("file-README.md")
+    browser.section = .comparison
+    try await window.waitFor("fresh has nothing to compare yet.")
   }
 
   func testSaysThatTheFolderOfAWorktreeIsGone() async throws {

@@ -1,7 +1,8 @@
 import LogbookCore
 import SwiftUI
 
-/// The details in the Repositories tab: the name and branch of a repository above its files, history and branches.
+/// The details in the Repositories tab: the name and branch of a repository above its files and history, and its branches or
+/// what a worktree has that the default branch lacks.
 struct RepositoryDetailView: View {
   let model: LogbookModel
   let browser: RepositoryBrowser
@@ -130,7 +131,7 @@ struct PlaceView: View {
           place.checkout?.summary(at: date) ?? "", systemImage: "folder.badge.questionmark",
           description: Text(
             place.checkout?.status.location == .unreachable
-              ? "Git still lists this worktree. The command git worktree prune takes it off the list."
+              ? "Git still lists this worktree. If its folder was deleted, the command git worktree prune takes it off the list."
               : "Logbook only reads folders inside a workspace.")
         ).frame(maxHeight: .infinity)
       }
@@ -145,7 +146,11 @@ struct PlaceView: View {
   }
 
   @ViewBuilder private func comparison(at date: Date) -> some View {
-    if let defaultBranch, !repository.isDefaultBranch(place.branchName) {
+    if place.head == nil {
+      ContentUnavailableView(
+        "No Commits Yet", systemImage: "arrow.triangle.branch", description: Text("\(place.title) has nothing to compare yet.")
+      ).frame(maxHeight: .infinity)
+    } else if let defaultBranch, !repository.isDefaultBranch(place.branchName) {
       ChangesView(
         browser: browser.compared, source: comparisonSource, heading: "Changed against \(defaultBranch)", workspaces: model.workspaces,
         revision: model.scanRevision, date: date, preferences: preferences)
