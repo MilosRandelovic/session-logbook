@@ -398,6 +398,51 @@ final class RepositoryWriterTests: XCTestCase {
     XCTAssertEqual(fixture.text("new"), "mine\n")
   }
 
+  func testUndoingADiscardKeepsWhatIsNoLongerAmongTheChanges() throws {
+    for name in ["committed", "taken out/file", "ignored", "deleted"] { try fixture.write("old\n", to: name) }
+    try fixture.commit("Before")
+    for name in ["committed", "taken out/file", "ignored"] { try fixture.write("mine\n", to: name) }
+    try fixture.remove("deleted")
+    let changes = try ["committed", "taken out/file", "ignored", "deleted"].map { ($0, try fixture.discard($0)) }
+    for (name, _) in changes { try fixture.write("theirs\n", to: name) }
+    try runGit(["rm", "--quiet", "--cached", "taken out/file", "ignored"], at: fixture.repository)
+    try fixture.write("/ignored\n", to: ".git/info/exclude")
+    try runGit(["commit", "--quiet", "-m", "Theirs", "committed", "deleted"], at: fixture.repository)
+    XCTAssertEqual(try fixture.changes().filter { !$0.isStaged }.map(\.path), ["taken out/"])
+    for (name, change) in changes {
+      assertRefuses("\(name) has changed since", try fixture.undo(change))
+      XCTAssertEqual(fixture.text(name), "theirs\n")
+    }
+  }
+
+  func testUndoingADiscardKeepsAFileThatIsNowInPlaceOfItsFolder() throws {
+    try fixture.write("mine\n", to: "folder/new")
+    let change = try fixture.discard("folder/")
+    try fixture.write("theirs\n", to: "folder")
+    assertRefuses("folder/new has changed since", try fixture.undo(change))
+    XCTAssertEqual(fixture.text("folder"), "theirs\n")
+  }
+
+  func testWhatGitIgnoresInANewFolderStays() throws {
+    try fixture.write(".env\n/folder/trees/\n", to: ".git/info/exclude")
+    try fixture.write("new\n", to: "folder/deeper/new")
+    try fixture.write("new\n", to: "folder/only new/new")
+    try fixture.write("secret\n", to: "folder/deeper/.env")
+    try runGit(["worktree", "add", "--quiet", "-b", "tree", "folder/trees/tree"], at: fixture.repository)
+    try fixture.write("work\n", to: "folder/trees/tree/work")
+    XCTAssertEqual(try fixture.changes().map(\.path), ["folder/"])
+    let change = try fixture.discard("folder/")
+    XCTAssertEqual(try fixture.changes(), [])
+    XCTAssertNil(fixture.text("folder/deeper/new"))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.url("folder/only new").path), "Nothing is left in it")
+    XCTAssertEqual(fixture.text("folder/deeper/.env"), "secret\n")
+    XCTAssertEqual(fixture.text("folder/trees/tree/work"), "work\n")
+    try fixture.undo(change)
+    XCTAssertEqual(fixture.text("folder/deeper/new"), "new\n")
+    XCTAssertEqual(fixture.text("folder/only new/new"), "new\n")
+    XCTAssertEqual(try fixture.changes().map(\.path), ["folder/"])
+  }
+
   func testDiscardingNeverClearsAwayWhatIsInThePlaceOfAFile() throws {
     for name in ["folder/file", "file"] { try fixture.write("old\n", to: name) }
     try fixture.commit("Before")

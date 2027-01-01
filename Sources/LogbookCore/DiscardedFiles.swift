@@ -5,12 +5,16 @@ struct HeldFile: Equatable, Sendable {
   let path: String
   /// False for one that was deleted, and that discarding brought back.
   let wasThere: Bool
-  /// Discarding left the staged or committed file in its place.
-  let isTracked: Bool
+  /// What Git has staged for the file that discarding left in its place. It tells whether that is still the same one.
+  let staged: [Data]
+
+  /// Otherwise nothing took its place.
+  var isReplaced: Bool { !staged.isEmpty }
 }
 
-/// Where discarded files wait in case they are wanted back: in the folder that Git keeps for the checkout, which is on the same volume, and
-/// which neither Git nor anyone who looks at the files of the checkout takes for a part of it.
+/// Where discarded files wait in case they are wanted back: in the folder that Git keeps for the checkout, which neither Git nor anyone who
+/// looks at the files of the checkout takes for a part of it. They are only moved, so a worktree on another volume than its repository can’t
+/// discard anything.
 struct DiscardedFiles {
   static let folderName = "logbook-discarded"
   /// As long as Git keeps what nothing leads to any more.

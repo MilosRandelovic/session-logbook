@@ -26,11 +26,10 @@ extension RepositoryWriter {
     let spellings = Dictionary(known.map { (Self.folded($0), $0) }, uniquingKeysWith: { first, _ in first })
     for path in paths.subtracting(known) {
       guard let found = try directory.first(onTheWayTo: String(decoding: path, as: UTF8.self)) else { continue }
-      let name = Data(found.path.utf8)
-      guard !known.contains(name) else { continue }
       // Most volumes don’t tell apart names that differ only in case, such as the old and the new one of a file.
-      if let other = spellings[Self.folded(name)], let same = try? directory.information(at: String(decoding: other, as: UTF8.self)),
-        same.st_ino == found.information.st_ino, same.st_dev == found.information.st_dev
+      if let other = spellings[Self.folded(Data(found.path.utf8))],
+        let same = try? directory.information(at: String(decoding: other, as: UTF8.self)), same.st_ino == found.information.st_ino,
+        same.st_dev == found.information.st_dev
       {
         continue
       }

@@ -44,7 +44,7 @@ public struct RepositoryWriter: Sendable {
   /// Has the next commit include these files as they are now.
   public func stage(_ files: [ChangedFile], at path: String, in workspaces: [WorkspaceRoot]) throws -> UndoableChange {
     try changeIndex(at: path, in: workspaces) { directory in
-      try refuseNestedRepositories(in: files, at: directory)
+      let files = try single(files, at: directory)
       try git(["add", "--all"] + Self.pathsFromInput, input: Self.list(files.flatMap(\.paths)), at: directory)
     }
   }
@@ -83,30 +83,36 @@ public struct RepositoryWriter: Sendable {
 
   func index(at directory: OwnedDirectory) throws -> IndexEntries { try IndexEntries(git(["ls-files", "--stage", "-z"], at: directory)) }
 
-  /// Git would stage a repository inside a folder as nothing but a link to its last commit, and discarding it would take its history along.
-  private func refuseNestedRepositories(in files: [ChangedFile], at directory: OwnedDirectory) throws {
-    for folder in files where folder.isFolder {
-      let contents = try git(["ls-files", "-z", "--others", "--exclude-standard", "--", folder.path], at: directory)
-      if let nested = RepositoryContentsParser.paths(contents).first(where: { $0.utf8.last == UInt8(ascii: "/") }) {
-        throw LogbookError.invalid("\(nested.dropLast()) is a repository of its own. Have Git ignore it, or work in it there.")
+  /// The files in new folders in place of these, without what Git ignores there, such as a worktree or a `.env`.
+  private func single(_ files: [ChangedFile], at directory: OwnedDirectory) throws -> [ChangedFile] {
+    try files.flatMap { file in
+      guard file.isFolder else { return [file] }
+      let contents = try git(["ls-files", "-z", "--others", "--exclude-standard", "--", file.path], at: directory)
+      return try RepositoryContentsParser.paths(contents).map { path in
+        // Git would stage it as nothing but a link to its last commit, and discarding it would take its history along.
+        guard path.utf8.last != UInt8(ascii: "/") else {
+          throw LogbookError.invalid("\(path.dropLast()) is a repository of its own. Have Git ignore it, or work in it there.")
+        }
+        return ChangedFile(path: path, kind: .untracked)
       }
     }
   }
 
   // MARK: The files themselves
 
-  /// Puts these files back to what is staged, or else committed, and removes those that are new.
+  /// Puts these files back to what is staged, or else committed, and removes those that are new. What Git ignores in a new folder stays.
   ///
   /// What they were moves into the folder that Git keeps for the checkout, so that it can come back.
   public func discard(_ files: [ChangedFile], at path: String, in workspaces: [WorkspaceRoot]) throws -> UndoableChange {
     try write(path, in: workspaces) { directory in
-      try refuseNestedRepositories(in: files, at: directory)
       // A new name that Git was only told about is a file that is gone and one that is new.
-      let files = files.flatMap { file in
+      let files = try single(files, at: directory).flatMap { file in
         file.kind == .renamed ? file.paths.map { ChangedFile(path: $0, kind: $0 == file.path ? .added : .deleted) } : [file]
       }
+      let index = try index(at: directory)
       let held = try files.map { file in
-        HeldFile(path: file.path, wasThere: try isThere(file, in: directory), isTracked: file.kind != .untracked && file.kind != .added)
+        let isNew = file.kind == .untracked || file.kind == .added
+        return HeldFile(path: file.path, wasThere: try isThere(file, in: directory), staged: isNew ? [] : index[file.path])
       }
       let store = DiscardedFiles(checkout: directory, gitDirectory: try reader.gitDirectory(of: directory), startingAt: now())
       var taken: [HeldFile] = []
@@ -117,14 +123,15 @@ public struct RepositoryWriter: Sendable {
         }
         let forgotten = files.filter { $0.kind == .added }.map(\.path)
         if !forgotten.isEmpty { try git(["update-index", "--force-remove", "-z", "--stdin"], input: Self.list(forgotten), at: directory) }
-        let tracked = held.filter(\.isTracked).map(\.path)
-        if !tracked.isEmpty {
-          try git(["checkout-index", "--force", "--index", "-z", "--stdin"], input: Self.list(tracked), at: directory)
+        let replaced = held.filter(\.isReplaced).map(\.path)
+        if !replaced.isEmpty {
+          try git(["checkout-index", "--force", "--index", "-z", "--stdin"], input: Self.list(replaced), at: directory)
         }
       } catch {
-        for file in taken.reversed() { try? store.putBack(file.path, replacing: file.isTracked) }
+        for file in taken.reversed() { try? store.putBack(file.path, replacing: file.isReplaced) }
         throw error
       }
+      for file in held where !file.isReplaced { directory.removeEmptyDirectories(above: file.path) }
       return UndoableChange(.files(held, folder: store.name))
     }
   }
@@ -271,16 +278,27 @@ public struct RepositoryWriter: Sendable {
   }
 
   func putBack(_ files: [HeldFile], from folder: String, in directory: OwnedDirectory) throws {
-    let changed = Set(try reader.changes(at: directory).filter { !$0.isStaged }.map(\.path))
+    let (index, changed) = (try index(at: directory), try reader.changedPaths([], at: directory))
     for file in files {
-      let isTaken = file.isTracked ? changed.contains(file.path) : try directory.information(at: file.path) != nil
-      guard !isTaken else { throw LogbookError.invalid("\(file.path) has changed since, so this can’t be undone.") }
+      let isAsLeft =
+        file.isReplaced
+        ? index[file.path] == file.staged && !changed.contains(Data(file.path.utf8)) : isNothing(at: file.path, in: directory)
+      guard isAsLeft else { throw LogbookError.invalid("\(file.path) has changed since, so this can’t be undone.") }
     }
     let store = DiscardedFiles(checkout: directory, gitDirectory: try reader.gitDirectory(of: directory), name: folder)
     for file in files {
-      if file.wasThere { try store.putBack(file.path, replacing: file.isTracked) } else { try directory.removeFile(at: file.path) }
+      if file.wasThere {
+        try store.putBack(file.path, replacing: file.isReplaced)
+      } else if file.isReplaced {
+        try directory.removeFile(at: file.path)
+      }
     }
     store.remove()
+  }
+
+  private func isNothing(at path: String, in directory: OwnedDirectory) -> Bool {
+    // It throws when something that isn’t a folder is on the way there by now.
+    do { return try directory.information(at: path) == nil } catch { return false }
   }
 
   // MARK: Git

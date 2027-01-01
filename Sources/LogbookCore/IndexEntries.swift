@@ -20,6 +20,8 @@ struct IndexEntries: Equatable {
     }
   }
 
+  subscript(_ path: String) -> [Data] { entries[Data(path.utf8)] ?? [] }
+
   func changes(to later: IndexEntries) -> [Change] {
     Set(entries.keys).union(later.entries.keys).sorted { $0.lexicographicallyPrecedes($1) }.compactMap { path in
       let change = Change(path: path, before: entries[path] ?? [], after: later.entries[path] ?? [])

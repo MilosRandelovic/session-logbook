@@ -169,7 +169,7 @@ The search field above **History** finds commits by their message, author, paths
 
 Write the message in the field at the bottom and press **Commit** or ⌘Return. Git makes the commit with your own configuration, so your hooks, filters and signing key apply, and what a hook says when it refuses a commit appears above the message. **Amend Last Commit** puts what is staged into the last commit instead, until that commit is on a remote.
 
-Nothing asks before it discards something, because it can be undone. **Undo**, which appears at the bottom, and ⌘Z bring back what was discarded, and take back a commit or what was staged, one step at a time, for as long as Logbook is running. Logbook refuses to undo something that has changed since, so that it doesn't overwrite newer work. What was discarded waits in the repository's Git folder under `logbook-discarded` for two weeks.
+Nothing asks before it discards something, because it can be undone. What Git ignores in a new folder stays when the folder is discarded. **Undo**, which appears at the bottom, and ⌘Z bring back what was discarded, and take back a commit or what was staged, one step at a time, for as long as Logbook is running. Logbook refuses to undo something that has changed since, so that it doesn't overwrite newer work. What was discarded waits in the repository's Git folder under `logbook-discarded` for two weeks.
 
 ### Pull, push and merge
 

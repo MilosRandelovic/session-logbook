@@ -266,8 +266,10 @@ final class RepositorySyncTests: XCTestCase {
     try git("rm", "--quiet", "--force", "a")
 
     try git("branch", "one", "side~1")
-    guard case .staged(_, let single) = try merge("one", by: .squash) else { return XCTFail("Nothing was staged") }
+    guard case .staged(let committed, let single) = try merge("one", by: .squash) else { return XCTFail("Nothing was staged") }
     XCTAssertEqual(single, "Add a")
+    try git("commit", "--quiet", "-m", "One")
+    assertRefuses("has changed since", try undo(committed))
   }
 
   func testAMergeThatAHookRefusesIsNotTakenForAConflict() throws {
@@ -320,6 +322,8 @@ final class RepositorySyncTests: XCTestCase {
     assertRefuses("a has changed since", try undo(change))
     XCTAssertEqual(try fixture.hash("HEAD"), merge)
     try fixture.write("a\n", to: "a")
+    let touched = fixture.repository.appendingPathComponent("a").path
+    try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_000_000)], ofItemAtPath: touched)
     try undo(change)
     XCTAssertNil(text("a"), "It was only touched")
   }
@@ -561,6 +565,25 @@ final class RepositorySyncTests: XCTestCase {
       XCTAssertEqual(text(name), kept, name)
       XCTAssertEqual(try status(), before, name)
     }
+  }
+
+  func testAFileThatBothSidesRenamedIsDeletedAndComesBack() throws {
+    try fixture.write("1\n2\n3\n4\n5\n", to: "old")
+    try fixture.commit("Before")
+    try git("switch", "--quiet", "--create", "side")
+    try git("mv", "old", "theirs")
+    try fixture.commit("Side")
+    try git("switch", "--quiet", "main")
+    try git("mv", "old", "ours")
+    try fixture.commit("Main")
+    XCTAssertEqual(try merge("side"), .conflicts)
+    XCTAssertEqual(try conflict("old"), .whole(hasOurs: false, hasTheirs: false))
+    let before = try status()
+    let change = try writer.choose(.ours, for: file("old"), at: place.path, in: place.workspaces)
+    XCTAssertEqual(before.filter { $0.hasSuffix(" old") }, ["DD old"])
+    XCTAssertEqual(try status(), before.filter { !$0.hasSuffix(" old") })
+    try undo(change)
+    XCTAssertEqual(try status(), before)
   }
 
   func testAConflictAboutALinkIsSolvedAsAWhole() throws {

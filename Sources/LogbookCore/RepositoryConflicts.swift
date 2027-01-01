@@ -238,22 +238,23 @@ extension RepositoryWriter {
         throw LogbookError.invalid("The conflict in \(file.path) is solved already.")
       }
       let before = try index(at: directory)
-      let held = HeldFile(
-        path: file.path, wasThere: try directory.information(at: file.path) != nil, isTracked: side == .ours ? hasOurs : hasTheirs)
+      let wasThere = try directory.information(at: file.path) != nil
       let store = DiscardedFiles(checkout: directory, gitDirectory: try reader.gitDirectory(of: directory), startingAt: now())
-      if held.wasThere { try store.take(file.path) }
+      if wasThere { try store.take(file.path) }
       do {
-        if held.isTracked {
+        if side == .ours ? hasOurs : hasTheirs {
           try git(["checkout", "--quiet", side == .ours ? "--ours" : "--theirs", "--", file.path], at: directory)
           try git(["add", "--", file.path], at: directory)
         } else {
           try git(["update-index", "--force-remove", "--", file.path], at: directory)
         }
       } catch {
-        if held.wasThere { try? store.putBack(file.path, replacing: true) }
+        if wasThere { try? store.putBack(file.path, replacing: true) }
         throw error
       }
-      return UndoableChange(.chosen(held, folder: store.name, before.changes(to: try index(at: directory))))
+      let after = try index(at: directory)
+      let held = HeldFile(path: file.path, wasThere: wasThere, staged: after[file.path])
+      return UndoableChange(.chosen(held, folder: store.name, before.changes(to: after)))
     }
   }
 
