@@ -531,11 +531,13 @@ final class RepositoryWriterTests: XCTestCase {
     XCTAssertEqual(try fixture.status(), [" A moved", " A new", " D old"])
     XCTAssertEqual(fixture.text("moved"), lines(1...9))
 
-    // One that is gone by then, which Git can’t be told about any more.
-    let gone = try fixture.change("new")
+    // One of two is gone by then, so that Git can only be told about the other.
+    try fixture.write("kept\n", to: "kept")
+    try runGit(["add", "--intent-to-add", "kept"], at: fixture.repository)
+    let listed = try ["new", "kept"].map { try fixture.change($0) }
     try FileManager.default.removeItem(at: fixture.url("new"))
-    try fixture.undo(fixture.writer.discard([gone], at: fixture.place.path, in: fixture.place.workspaces))
-    XCTAssertEqual(try fixture.status(), [" A moved", " D old"])
+    try fixture.undo(fixture.writer.discard(listed, at: fixture.place.path, in: fixture.place.workspaces))
+    XCTAssertEqual(try fixture.status(), [" A kept", " A moved", " D old"])
   }
 
   func testADiscardIsUndoneAlsoWhenGitCanNotBeToldAboutAFileAgain() throws {

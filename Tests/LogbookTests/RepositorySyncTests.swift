@@ -569,8 +569,8 @@ final class RepositorySyncTests: XCTestCase {
     try fixture.write("theirs\n", to: "own")
     try fixture.commit("Theirs")
     try git("-c", "protocol.file.allow=always", "submodule", "--quiet", "add", server.path, "module")
-    try git("config", "--file", ".gitmodules", "submodule.module.ignore", "all")
     try fixture.commit("Add a submodule")
+    try git("config", "diff.ignoreSubmodules", "all")
     try git("switch", "--quiet", "main")
     let module = fixture.repository.appendingPathComponent("module")
     try FileManager.default.removeItem(at: module)
@@ -1321,6 +1321,12 @@ final class RepositorySyncTests: XCTestCase {
     XCTAssertEqual(text("README.md"), "initial\n")
     XCTAssertEqual(try apply(129), .applied)
     XCTAssertEqual(text("README.md"), "aside\n")
+    try fixture.commit("Aside")
+    try makeBranches()
+    assertRefuses(
+      "told to fail",
+      try writer.answering { $0[0] == "merge-tree" ? 129 : nil }.merge(
+        .init(name: "side"), by: .merge, at: place.path, in: place.workspaces))
   }
 
   func testAProgramThatHasTheIndexIsNamedAsTheReason() throws {
