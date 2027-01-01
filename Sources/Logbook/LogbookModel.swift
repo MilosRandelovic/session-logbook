@@ -734,9 +734,8 @@ struct CleanupPresentation: Identifiable {
       var added: [(workspace: String, names: [String])] = []
       for folder in folders {
         let path = canonicalWorkspacePath(folder.path)
-        let roots = workspaces.map { (name: $0.name, path: canonicalWorkspacePath($0.path)) }
-        let owner = roots.filter { path.path(below: $0.path) != nil }.max { $0.path.utf8.count < $1.path.utf8.count }
-        guard let owner, let name = path.path(below: owner.path),
+        guard let owner = workspaces.closest(where: { path.path(below: canonicalWorkspacePath($0.path)) != nil }),
+          let name = path.path(below: canonicalWorkspacePath(owner.path)),
           let workspace = configuration.workspaces.first(where: { $0.name == owner.name })
         else {
           throw RefusedChange(reason: "\(path.abbreviatedPath) isn’t inside a workspace. Add a workspace for the folder it is in first.")
