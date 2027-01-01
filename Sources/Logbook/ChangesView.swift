@@ -185,7 +185,7 @@ struct ChangesView: View {
   }
 
   private func inspection(of file: ChangedFile) -> (() -> Void)? {
-    guard let inspect, let inspection = source?.inspection(of: file) else { return nil }
+    guard let inspect, let inspection = source?.inspection(of: file, among: contents?.files ?? []) else { return nil }
     return { inspect(inspection) }
   }
 
@@ -468,17 +468,17 @@ extension ChangedFile.Kind {
 }
 
 extension ChangesBrowser.Source {
-  /// Nil for a file whose lines don’t come from commits, or that isn’t there any more.
-  func inspection(of file: ChangedFile) -> FileInspection? {
+  /// Nil for a file whose lines don’t come from commits, or that isn’t there any more. `files` are all that changed.
+  func inspection(of file: ChangedFile, among files: [ChangedFile]) -> FileInspection? {
     switch self {
     case .commit(let commit, let path), .comparison(let commit, _, let path):
-      file.kind == .deleted ? nil : FileInspection(file: .init(path: file.path, commit: commit), checkout: path)
+      return file.kind == .deleted ? nil : FileInspection(file: .init(path: file.path, commit: commit), checkout: path)
     case .workingTree(let path):
-      switch file.kind {
-      case .modified, .renamed: FileInspection(file: .init(path: file.path), checkout: path, committedPath: file.previousPath)
-      case .added, .copied, .deleted, .typeChanged, .untracked, .conflicted: nil
-      }
-    case .stash: nil
+      // What isn’t staged is compared with what is, which says how the last commit has it.
+      let staged = files.first { $0.isStaged && $0.path.utf8.elementsEqual(file.path.utf8) } ?? file
+      return [file, staged].allSatisfy { [.modified, .renamed].contains($0.kind) }
+        ? FileInspection(file: .init(path: file.path), checkout: path, committedPath: file.previousPath ?? staged.previousPath) : nil
+    case .stash: return nil
     }
   }
 }

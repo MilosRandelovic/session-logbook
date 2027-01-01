@@ -69,9 +69,22 @@ final class CodeColoringTests: XCTestCase {
     XCTAssertEqual(HistoryMatches(matches: [], missesContents: true).summary, "0 commits, without contents, which take too long here")
   }
 
+  func testWhatIsStagedSaysHowTheLastCommitHasAFile() {
+    let inspection = { (kind: ChangedFile.Kind, staged: ChangedFile) in
+      let file = ChangedFile(path: "new", kind: kind)
+      return ChangesBrowser.Source.workingTree("/r").inspection(of: file, among: [staged, file])
+    }
+    let renamed = ChangedFile(path: "new", previousPath: "old", kind: .renamed, isStaged: true)
+    XCTAssertEqual(inspection(.modified, renamed), FileInspection(file: .init(path: "new"), checkout: "/r", committedPath: "old"))
+    XCTAssertNil(inspection(.deleted, renamed), "It isn’t there any more")
+    XCTAssertNil(inspection(.modified, ChangedFile(path: "new", kind: .added, isStaged: true)), "No commit has it")
+    let other = ChangedFile(path: "other", previousPath: "old", kind: .renamed, isStaged: true)
+    XCTAssertEqual(inspection(.modified, other), FileInspection(file: .init(path: "new"), checkout: "/r"))
+  }
+
   func testOnlyLinesThatComeFromCommitsAreBlamed() {
     let inspection = { (source: ChangesBrowser.Source, kind: ChangedFile.Kind) in
-      source.inspection(of: ChangedFile(path: "a", kind: kind))?.file
+      source.inspection(of: ChangedFile(path: "a", kind: kind), among: [])?.file
     }
     XCTAssertEqual(inspection(.commit("c", at: "/r"), .added), .init(path: "a", commit: "c"))
     XCTAssertNil(inspection(.commit("c", at: "/r"), .deleted))
