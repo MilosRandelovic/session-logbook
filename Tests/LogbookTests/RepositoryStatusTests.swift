@@ -222,6 +222,21 @@ final class RepositoryStatusTests: XCTestCase {
     XCTAssertEqual(status.worktrees.first?.aheadOfDefault, 0)
   }
 
+  func testABranchWithoutACheckoutIsNoWorkOnceItIsMergedOnTheRemote() throws {
+    var fixture = try StatusFixture()
+    defer { fixture.remove() }
+    let repository = try fixture.addRepository("app")
+    for name in ["done", "open"] {
+      try runGit(["checkout", "-q", "-b", name, "main"], at: repository)
+      try fixture.commit(name, in: repository)
+    }
+    try runGit(["checkout", "-q", "main"], at: repository)
+    XCTAssertEqual(fixture.scan().items.map(\.branch), ["done", "open"])
+    try runGit(["push", "origin", "done:main"], at: repository)
+    XCTAssertEqual(try fixture.status().mainCheckout?.upstream?.behind, 1)
+    XCTAssertEqual(fixture.scan().items.map(\.branch), ["open"])
+  }
+
   func testWithoutARemoteTheLocalDefaultBranchIsWhatCounts() throws {
     var fixture = try StatusFixture()
     defer { fixture.remove() }

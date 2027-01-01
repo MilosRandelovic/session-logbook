@@ -327,13 +327,14 @@ public struct GitDiscovery: Sendable {
     let localDefault = defaultReference.flatMap { branchNames.contains(Data($0.name.utf8)) ? $0.localReference : nil }
     let mergedBranches = discoverMergedBranches(at: repository, into: localDefault, diagnostics: diagnostics)
     let repositoryAdministration = openCommonDirectory(at: repository, diagnostics: diagnostics)
-    // Until the default branch is pulled, a merge on the remote shows only there, so a checked out branch counts as merged into either.
-    let hasOtherBranch = worktrees.contains { $0.branch.map { Data($0.utf8) } != defaultBranch.map { Data($0.utf8) } && !$0.isBare }
+    // Until the default branch is pulled, a merge on the remote shows only there, so a branch counts as merged into either.
+    let hasOtherBranch = branches.contains { Data($0.name.utf8) != defaultBranch.map { Data($0.utf8) } }
     let mergedOnRemote =
       hasOtherBranch ? discoverMergedBranches(at: repository, into: defaultReference?.remoteReference, diagnostics: diagnostics) : []
+    let integratedBranches = mergedBranches.union(mergedOnRemote)
     let statusReader = CheckoutStatusReader(
-      listedPath: listedPath, defaultBranch: defaultReference, integratedBranches: mergedBranches.union(mergedOnRemote),
-      canonicalPath: canonicalPath, git: { git($0, at: repository, diagnostics: diagnostics) })
+      listedPath: listedPath, defaultBranch: defaultReference, integratedBranches: integratedBranches, canonicalPath: canonicalPath,
+      git: { git($0, at: repository, diagnostics: diagnostics) })
     var results: [StagedWork] = []
 
     for branch in branches {
@@ -372,7 +373,7 @@ public struct GitDiscovery: Sendable {
           if worktree != nil { results.append(StagedWork(item: nil, checkout: checkout, metadata: metadata, status: status)) }
           continue
         }
-        if inventory != nil && worktree == nil && mergedBranches.contains(Data(branch.name.utf8)) { continue }
+        if inventory != nil && worktree == nil && integratedBranches.contains(Data(branch.name.utf8)) { continue }
 
         results.append(
           StagedWork(

@@ -16,7 +16,7 @@ struct DefaultBranch {
 struct CheckoutStatusReader {
   let listedPath: String
   let defaultBranch: DefaultBranch?
-  /// Checked out branches whose commits are all on the default branch, here or on the remote.
+  /// Branches whose commits are all on the default branch, here or on the remote.
   let integratedBranches: Set<Data>
   let canonicalPath: (_ path: String) -> String
   let git: (_ arguments: [String]) -> String?
