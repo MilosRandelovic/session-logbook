@@ -143,7 +143,10 @@ extension RepositoryWriter {
         throw LogbookError.invalid("Something is staged already. Commit it or unstage it first.")
       }
       let current = try self.branch(of: directory)
-      if method != .rebase { try refuseFilesInTheWay(ofChangesIn: ["\(head)...\(tip)"], at: directory) }
+      if method != .rebase {
+        try refuseFilesInTheWay(ofChangesIn: ["\(head)...\(tip)"], at: directory)
+        try refuseFilesInTheWay(of: reader.pathsWritten(merging: tip, into: head, at: directory), at: directory)
+      }
       switch method {
       case .merge:
         // The message is made from the short name, which can also be that of something else, such as a tag.
@@ -182,6 +185,7 @@ extension RepositoryWriter {
     // A commit can add a file that a later one removes again, and that Git ignores since.
     let paths = ["log", "-z", "--format=", "--name-only", "--no-renames", "--no-ext-diff", "--no-show-signature", head, "^" + tip, "--"]
     try refuseFilesInTheWay(of: Set(git(paths, at: directory).split(separator: 0).map { Data($0) }), at: directory)
+    try refuseFilesInTheWay(of: reader.pathsWritten(merging: head, into: tip, at: directory), at: directory)
     // The user can have Git move the other branches in between along, which undoing this wouldn’t move back.
     let result = try run(["-c", "rebase.updateRefs=false", "rebase", "--quiet", "--no-autosquash", tip], at: directory)
     guard result.status != 0 else { return }
@@ -205,6 +209,9 @@ extension RepositoryWriter {
         let advice = unfinished.kind == .rebase ? "Discard them, or finish the rebase in the terminal" : "Unstage them first"
         throw LogbookError.invalid("\(other) has other changes, which would be lost as well. \(advice).")
       }
+      if let start = try start(of: unfinished.kind, at: directory) {
+        try refuseFilesInTheWay(of: files(of: start, at: directory), at: directory)
+      }
       switch unfinished.kind {
       case .merge: try git(["merge", "--abort"], at: directory)
       case .cherryPick: try git(["cherry-pick", "--abort"], at: directory)
@@ -213,6 +220,21 @@ extension RepositoryWriter {
       case .squash: try git(["reset", "--quiet", "--merge"], at: directory)
       }
     }
+  }
+
+  /// The commit that Git goes back to when this is cancelled.
+  private func start(of unfinished: UnfinishedMerge.Kind, at directory: OwnedDirectory) throws -> String? {
+    let names =
+      switch unfinished {
+      case .merge, .squash: [String]()
+      case .cherryPick, .revert: ["sequencer/head"]
+      case .rebase: ["rebase-merge/orig-head", "rebase-apply/orig-head"]
+      }
+    let folder = try reader.gitDirectory(of: directory)
+    for name in names where try folder.information(at: name) != nil {
+      if let commit = try folder.contents(at: name, limit: 100).flatMap({ GitOutput.line(from: $0) }) { return commit }
+    }
+    return try head(of: directory)
   }
 
   func moveBack(_ change: BranchMove, in directory: OwnedDirectory) throws {

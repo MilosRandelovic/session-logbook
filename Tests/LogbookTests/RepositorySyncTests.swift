@@ -426,6 +426,74 @@ final class RepositorySyncTests: XCTestCase {
     XCTAssertEqual(text("secret"), "theirs\n")
   }
 
+  func testAFileThatGitIgnoresIsNotReplacedByCancelling() throws {
+    // `file` is changed on both sides, and `side` no longer has the secret.
+    try fixture.write("before\n", to: "file")
+    try fixture.write("old\n", to: "secret")
+    try fixture.commit("Before")
+    try fixture.write("/secret\n", to: ".git/info/exclude")
+    try git("switch", "--quiet", "--create", "side")
+    try git("rm", "--quiet", "secret")
+    try fixture.commit("Take the secret out")
+    try fixture.write("side\n", to: "file")
+    try fixture.commit("Side")
+    let both = try git("commit-tree", "side^{tree}", "-p", "main", "-m", "Both")
+    try git("switch", "--quiet", "main")
+    try fixture.write("main\n", to: "file")
+    try fixture.commit("Main")
+    let before = try fixture.hash("HEAD")
+    for command in [
+      ["merge", "side"], ["cherry-pick", both], ["cherry-pick", "side~1", "side"], ["revert", "HEAD~1"], ["rebase", "side"],
+      ["merge", "--squash", "side"],
+    ] {
+      XCTAssertThrowsError(try fixtureGit(command, at: fixture.repository))
+      let unfinished = try XCTUnwrap(unfinished())
+      try fixture.write("mine\n", to: "secret")
+      assertRefuses("secret isn’t in Git", try cancel(unfinished))
+      XCTAssertEqual(text("secret"), "mine\n", "\(command)")
+      try FileManager.default.removeItem(at: fixture.repository.appendingPathComponent("secret"))
+      try cancel(unfinished)
+      XCTAssertEqual(try fixture.hash("HEAD"), before, "\(command)")
+      XCTAssertEqual(text("secret"), "old\n", "\(command)")
+    }
+  }
+
+  func testAFileThatGitIgnoresIsNotReplacedInAFolderThatWasRenamed() throws {
+    for name in ["a", "b", "c"] { try fixture.write("\(name)\n", to: "old/\(name)") }
+    try fixture.commit("Before")
+    try fixture.write("aside\n", to: "old/secret")
+    try git("add", "old/secret")
+    let change = try stash()
+    try git("switch", "--quiet", "--create", "side")
+    try fixture.write("theirs\n", to: "old/secret")
+    try fixture.commit("Add a secret")
+    try git("switch", "--quiet", "--create", "own", "main")
+    try git("mv", "old", "new")
+    try fixture.write("secret\n", to: ".git/info/exclude")
+    try fixture.commit("Rename the folder")
+    try fixture.write("mine\n", to: "new/secret")
+    for method in [MergeMethod.merge, .squash] { assertRefuses("new/secret isn’t in Git", try merge("side", by: method)) }
+    assertRefuses("new/secret isn’t in Git", try apply(stashes()[0]))
+    assertRefuses("new/secret isn’t in Git", try undo(change))
+    try git("switch", "--quiet", "side")
+    assertRefuses("new/secret isn’t in Git", try merge("own", by: .rebase))
+    XCTAssertEqual(text("new/secret"), "mine\n")
+  }
+
+  func testTheFolderOfASubmoduleIsNotInTheWay() throws {
+    try git("branch", "without")
+    try git("-c", "protocol.file.allow=always", "submodule", "--quiet", "add", server.path, "module")
+    try fixture.commit("Add a submodule")
+    try checkOut("without", .here)
+    XCTAssertEqual(text("module/README.md"), "initial\n", "Git leaves it there")
+    try checkOut("main", .here)
+    try checkOut("without", .here)
+    try fixture.write("own\n", to: "own")
+    try fixture.commit("Own")
+    _ = try merged("main")
+    XCTAssertEqual(try status(), [])
+  }
+
   func testAFileThatGitIgnoresIsInTheWayOfAFolderAndTheOtherWayAround() throws {
     try makeIgnoredFile("secret/deep/file", isAhead: false)
     try fixture.write("mine\n", to: "secret")

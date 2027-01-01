@@ -169,7 +169,7 @@ extension RepositoryWriter {
       if let file = contents.new.filter({ !isNothing(at: $0, in: directory) }).firstPath {
         throw LogbookError.invalid("\(file) is there already. Move it away first.")
       }
-      try refuseFilesInTheWay(ofChangesIn: [stash.id + "^1", stash.id], at: directory)
+      try refuseFilesInTheWay(ofApplying: stash.id, at: directory)
       // What was staged is staged again where that is possible. Git first unstages everything else for that, so only when there is nothing.
       let isNothingStaged = try reader.changedPaths(["--cached"], at: directory).isEmpty
       var result = try run(["stash", "apply", "--quiet"] + (isNothingStaged ? ["--index"] : []) + [stash.id], at: directory)
@@ -199,9 +199,19 @@ extension RepositoryWriter {
     if let file = contents.changed.intersection(changed).union(isThere).firstPath {
       throw LogbookError.invalid("\(file) has changed since, so this can’t be undone.")
     }
-    try refuseFilesInTheWay(ofChangesIn: [stash + "^1", stash], at: directory)
+    try refuseFilesInTheWay(ofApplying: stash, at: directory)
     try git(["stash", "apply", "--quiet", "--index", stash], at: directory)
     try drop(stash, at: directory)
+  }
+
+  private func refuseFilesInTheWay(ofApplying stash: String, at directory: OwnedDirectory) throws {
+    try refuseFilesInTheWay(ofChangesIn: [stash + "^1", stash], at: directory)
+    let paths: Set<Data>
+    do { paths = try reader.pathsWritten(merging: stash, into: "HEAD", since: stash + "^1", at: directory) } catch is LogbookError {
+      // Git before 2.40 can’t try a merge since a given commit. What could be in the way then needs a folder that was renamed.
+      return
+    }
+    try refuseFilesInTheWay(of: paths, at: directory)
   }
 
   /// The files it has changes of, staged or not, and those that were new to Git.

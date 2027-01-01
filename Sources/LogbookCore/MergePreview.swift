@@ -56,9 +56,20 @@ extension RepositoryReader {
     }
   }
 
+  /// The files that Git writes when it merges `tip` into `head`. One that is new in a folder which the other side renamed goes to the folder’s
+  /// new name, which no comparison of two commits shows. `base` is what both are compared with, when it isn’t their last common commit.
+  func pathsWritten(merging tip: String, into head: String, since base: String? = nil, at directory: OwnedDirectory) throws -> Set<Data> {
+    try trying(toMerge: tip, into: head, since: base, at: directory) { tree, conflicts, storage in
+      try changedPaths(["--diff-filter=d", Self.withoutSubmodules, head, tree], at: directory, storage: storage).union(
+        conflicts.map { Data($0.utf8) })
+    }
+  }
+
+  static let withoutSubmodules = "--ignore-submodules=all"
+
   /// `body` gets what the merge comes to and the files that conflict.
   private func trying<Value>(
-    toMerge tip: String, into head: String, at directory: OwnedDirectory,
+    toMerge tip: String, into head: String, since base: String? = nil, at directory: OwnedDirectory,
     _ body: (_ tree: String, _ conflicts: [String], _ storage: ObjectStorage) throws -> Value
   ) throws -> Value {
     let objects = try git(["rev-parse", "--path-format=absolute", "--git-path", "objects"], at: directory)
@@ -67,8 +78,8 @@ extension RepositoryReader {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
     defer { try? FileManager.default.removeItem(at: folder) }
     let storage = ObjectStorage(folder: folder, existing: existing)
-    let output = try git(
-      ["merge-tree", "--write-tree", "-z", "--name-only", "--no-messages", head, tip], at: directory, acceptedStatus: 1, storage: storage)
+    let options = ["--write-tree", "-z", "--name-only", "--no-messages"] + (base.map { ["--merge-base=" + $0] } ?? [])
+    let output = try git(["merge-tree"] + options + [head, tip], at: directory, acceptedStatus: 1, storage: storage)
     let records = RepositoryContentsParser.paths(output)
     guard let tree = records.first, RepositoryContentsParser.isHash(tree) else { throw RepositoryContentsParser.unreadable("merge") }
     return try body(tree, Array(records.dropFirst()), storage)

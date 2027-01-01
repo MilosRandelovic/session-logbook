@@ -13,7 +13,8 @@ extension RepositoryWriter {
 
   /// For when the folder gets these changes, as `git diff` takes them.
   func refuseFilesInTheWay(ofChangesIn range: [String], at directory: OwnedDirectory) throws {
-    try refuseFilesInTheWay(of: reader.changedPaths(["--diff-filter=d"] + range, at: directory), at: directory)
+    try refuseFilesInTheWay(
+      of: reader.changedPaths(["--diff-filter=d", RepositoryReader.withoutSubmodules] + range, at: directory), at: directory)
   }
 
   /// Git itself takes care of the files it knows.
@@ -37,8 +38,10 @@ extension RepositoryWriter {
     }
   }
 
+  /// Without its submodules, because Git leaves the folder of one where it is.
   func files(of commit: String, at directory: OwnedDirectory) throws -> Set<Data> {
-    Set(try git(["ls-tree", "-r", "-z", "--name-only", commit], at: directory).split(separator: 0).map { Data($0) })
+    let entries = try git(["ls-tree", "-r", "-z", commit], at: directory).split(separator: 0).filter { !$0.starts(with: "160000 ".utf8) }
+    return Set(entries.compactMap { $0.split(separator: UInt8(ascii: "\t"), maxSplits: 1).last.map { Data($0) } })
   }
 
   private static func folded(_ path: Data) -> String {
