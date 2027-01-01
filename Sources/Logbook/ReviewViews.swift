@@ -195,7 +195,7 @@ struct CommentEditor: View {
         focus, equals: editor
       ).frame(height: 48).disabled(isSaving).accessibilityLabel("Comment").accessibilityIdentifier("comment-text")
       HStack(spacing: 10) {
-        Button("Cancel") { model.cancel(editor) }.accessibilityIdentifier("cancel-comment")
+        Button("Cancel") { model.cancel(editor) }.disabled(isSaving).accessibilityIdentifier("cancel-comment")
         Button(isNew ? "Add Comment" : "Save") { model.save(editor) }.buttonStyle(.borderedProminent).disabled(isBlank || isSaving)
           .keyboardShortcut(isFocused ? KeyboardShortcut(.return, modifiers: .command) : nil).accessibilityIdentifier("save-comment")
       }
