@@ -4,7 +4,7 @@ import Foundation
 @testable import LogbookCore
 @testable import LogbookMCP
 
-/// The workspaces a test puts in the store are written to a configuration file of its own too, so loading that file changes nothing.
+/// The workspaces a test puts in the store are written to a configuration file of its own too, so loading that file keeps them.
 extension LogbookStore {
   // Named after the database, because several fixtures keep theirs in one folder.
   static func fixtureConfigurationURL(databasePath: String) -> URL { URL(fileURLWithPath: databasePath + ".config.yml") }
@@ -28,7 +28,7 @@ extension LogbookStore {
     try writeFixtureConfiguration()
   }
 
-  /// Names the only workspace’s folder by another path in the file, which is loaded with the next change made in the app.
+  /// Names the only workspace’s folder by another path in the file, which takes effect the next time the file is loaded.
   func changeFixtureRoot(to folder: URL) throws {
     try fixtureConfiguration.update { configuration in
       configuration.workspaces.map { ConfigurationEdit.setWorkspace($0.name, .root(folder.path)) }
@@ -83,7 +83,8 @@ extension MCPServer {
   }
 }
 
-/// The product's scan over workspaces that list every repository in their folder, for tests that are about what a scan makes of a repository.
+/// The product's scan over workspaces that list every repository in their folder, or the folder itself when it is one, for
+/// tests that are about what a scan makes of a repository.
 extension GitDiscovery {
   func scanFolders(in workspaces: [WorkspaceRoot]) -> DiscoveryScan<DiscoveredWork> { scan(in: workspaces.map(listing)) }
   func discoverFolders(in workspaces: [WorkspaceRoot]) -> [DiscoveredWork] { scanFolders(in: workspaces).items }

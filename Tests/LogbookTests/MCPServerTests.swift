@@ -4,6 +4,7 @@ import XCTest
 
 @testable import Logbook
 @testable import LogbookCore
+@testable import LogbookMCP
 
 // The lock carries the exact live MCP identity from the capture task to the joined test.
 private final class WireLifecycleObservation: @unchecked Sendable {
@@ -816,20 +817,25 @@ final class MCPServerTests: XCTestCase {
     let repository = directory.appendingPathComponent("workspace/repo")
     try initializeRepository(at: repository, branch: "feature/listed")
     let store = LogbookStore(runtime: fixtureRuntime, databaseURL: directory.appendingPathComponent("logbook.sqlite3"))
+    try registerWork(in: store, repositoryPath: repository.path, branch: "feature/listed")
     let configuration = store.fixtureConfiguration
+    let responses = RequestEvaluationResponses()
+    var server = MCPServer(
+      store: store, environment: [:], now: fixtureRuntime.now, discovery: GitDiscovery(runtime: fixtureRuntime),
+      harnessActivityDiscovery: FixtureEmptyHarnessDiscovery(), writeResponse: { responses.append($0) }, serverVersion: "0.0.0")
     func list() throws -> [String: Any] {
-      let harness = HarnessActivityDiscovery(
-        runtime: fixtureRuntime, codexSessionsURL: directory, claudeProjectsURL: directory, grokSessionsURL: directory)
-      let responses = try runNativeMCP(
-        lines: [request(id: 1, method: "tools/call", params: ["name": "list_work", "arguments": [:]])], store: store, harness: harness,
-        now: fixtureRuntime.now)
-      return try XCTUnwrap(try result(for: 1, in: responses)["structuredContent"] as? [String: Any])
+      server.process(line: try jsonLine(request(id: 1, method: "tools/call", params: ["name": "list_work", "arguments": [:]])))
+      let response = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(responses.snapshot().last)) as? [String: Any])
+      return try XCTUnwrap(try result(for: 1, in: [response])["structuredContent"] as? [String: Any])
     }
     XCTAssertEqual(try list()["scanDiagnostics"] as? [String], ["No workspaces configured; local discovery was not run."])
     try configuration.update { _ in
       [.addWorkspace(.init(name: "w", root: repository.deletingLastPathComponent().path, repositories: [.init(name: "repo")]))]
     }
-    XCTAssertEqual(try list()["scanComplete"] as? Bool, true)
+    let added = try list()
+    XCTAssertEqual(added["scanComplete"] as? Bool, true)
+    let entry = try XCTUnwrap((added["entries"] as? [[String: Any]])?.first { $0["branch"] as? String == "feature/listed" })
+    XCTAssertNotNil(entry["observedActivityAt"], "Only a scan of the listed repository finds activity on the branch")
     XCTAssertEqual(try store.listWorkspaces().map { $0.repositories == [$0.path + "/repo"] }, [true])
     try Data("version: 1\nworkspaces:\n  - nome: w\n".utf8).write(to: configuration.fileURL)
     let broken = try list()

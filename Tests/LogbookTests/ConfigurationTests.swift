@@ -183,29 +183,74 @@ final class ConfigurationTests: XCTestCase {
 
       """,
     ]
-    let edits: [ConfigurationEdit] = [
-      .addWorkspace(
-        .init(name: "c #1", root: "~/c", remote: "h:{name}", worktrees: "t", protectedBranches: ["m"], repositories: [.init(name: "z")])),
-      .removeWorkspace("a"), .removeWorkspace("b"), .moveWorkspace("a", to: 1), .moveWorkspace("b", to: 0),
-      .setWorkspace("b", .name("yes: no")), .setWorkspace("a", .remote("h:{name}")), .setWorkspace("a", .remote(nil)),
-      .setWorkspace("b", .protectedBranches(["a, b", "#c"])), .addRepositories(["p", "q"], to: "a"), .addRepositories(["p"], to: "b"),
-      .removeRepository("x", from: "a"), .removeRepository("y", from: "a"), .moveRepository("x", from: "a", to: "b"),
-      .moveRepository("y", from: "a", to: "b"), .setRepository("x", in: "a", .remote(nil)),
-      .setRepository("x", in: "a", .remote(.address("h:x"))), .setRepository("y", in: "a", .checks(["say \"hi\"", "a\\b"])),
-      .setRepository("x", in: "a", .protectedBranches(["main"])), .setWorkspace("a", .protectedBranches(["main"])),
-      .setWorkspace("a", .protectedBranches([])), .setWorkspace("a", .protectedBranches(["trunk"])),
-      .setWorkspace("b", .name("\"q\"\t\\n")), .setRepository("y", in: "a", .protectedBranches([])),
-      .setRepository("y", in: "a", .checks(["one"])), .setRepository("y", in: "a", .checks(["one", "- 2: #"])),
+    // Each edit is paired with its result, said without the code under test.
+    typealias Change = (_ configuration: inout LogbookConfiguration) -> Void
+    func workspace(_ name: String, _ change: @escaping (_ workspace: inout LogbookConfiguration.Workspace) -> Void) -> Change {
+      { for index in $0.workspaces.indices where $0.workspaces[index].name == name { change(&$0.workspaces[index]) } }
+    }
+    func repository(_ name: String, _ change: @escaping (_ repository: inout LogbookConfiguration.Repository) -> Void) -> Change {
+      workspace("a") { for index in $0.repositories.indices where $0.repositories[index].name == name { change(&$0.repositories[index]) } }
+    }
+    func moveWorkspace(_ name: String, to position: Int) -> Change {
+      {
+        let moved = $0.workspaces.filter { $0.name == name }
+        $0.workspaces.removeAll { $0.name == name }
+        $0.workspaces.insert(contentsOf: moved, at: min(position, $0.workspaces.count))
+      }
+    }
+    func moveRepository(_ name: String) -> Change {
+      { configuration in
+        let moved = configuration.workspaces.filter { $0.name == "a" }.flatMap(\.repositories).filter { $0.name == name }
+        workspace("a") { $0.repositories.removeAll { $0.name == name } }(&configuration)
+        workspace("b") { $0.repositories += moved }(&configuration)
+      }
+    }
+    let added = LogbookConfiguration.Workspace(
+      name: "c #1", root: "~/c", remote: "h:{name}", worktrees: "t", protectedBranches: ["m"], repositories: [.init(name: "z")])
+    let edits: [(edit: ConfigurationEdit, change: Change)] = [
+      (.addWorkspace(added), { $0.workspaces.append(added) }), (.removeWorkspace("a"), { $0.workspaces.removeAll { $0.name == "a" } }),
+      (.removeWorkspace("b"), { $0.workspaces.removeAll { $0.name == "b" } }), (.moveWorkspace("a", to: 1), moveWorkspace("a", to: 1)),
+      (.moveWorkspace("b", to: 0), moveWorkspace("b", to: 0)),
+      (.setWorkspace("b", .name("yes: no")), workspace("b") { $0.name = "yes: no" }),
+      (.setWorkspace("b", .name("\"q\"\t\\n")), workspace("b") { $0.name = "\"q\"\t\\n" }),
+      (.setWorkspace("a", .root("~/moved #1")), workspace("a") { $0.root = "~/moved #1" }),
+      (.setWorkspace("a", .remote("h:{name}")), workspace("a") { $0.remote = "h:{name}" }),
+      (.setWorkspace("a", .remote(nil)), workspace("a") { $0.remote = nil }),
+      (.setWorkspace("a", .worktrees(".trees")), workspace("a") { $0.worktrees = ".trees" }),
+      (.setWorkspace("a", .worktrees(nil)), workspace("a") { $0.worktrees = nil }),
+      (.setWorkspace("b", .protectedBranches(["a, b", "#c"])), workspace("b") { $0.protectedBranches = ["a, b", "#c"] }),
+      (.setWorkspace("a", .protectedBranches(["main"])), workspace("a") { $0.protectedBranches = ["main"] }),
+      (.setWorkspace("a", .protectedBranches([])), workspace("a") { $0.protectedBranches = [] }),
+      (.setWorkspace("a", .protectedBranches(["trunk"])), workspace("a") { $0.protectedBranches = ["trunk"] }),
+      (.addRepositories(["p", "q"], to: "a"), workspace("a") { $0.repositories += [.init(name: "p"), .init(name: "q")] }),
+      (.addRepositories(["p"], to: "b"), workspace("b") { $0.repositories.append(.init(name: "p")) }),
+      (.removeRepository("x", from: "a"), workspace("a") { $0.repositories.removeAll { $0.name == "x" } }),
+      (.removeRepository("y", from: "a"), workspace("a") { $0.repositories.removeAll { $0.name == "y" } }),
+      (.moveRepository("x", from: "a", to: "b"), moveRepository("x")), (.moveRepository("y", from: "a", to: "b"), moveRepository("y")),
+      (.setRepository("x", in: "a", .remote(nil)), repository("x") { $0.remote = nil }),
+      (.setRepository("x", in: "a", .remote(.address("h:x"))), repository("x") { $0.remote = .address("h:x") }),
+      (.setRepository("x", in: "a", .protectedBranches(["main"])), repository("x") { $0.protectedBranches = ["main"] }),
+      (.setRepository("y", in: "a", .protectedBranches([])), repository("y") { $0.protectedBranches = [] }),
+      (.setRepository("y", in: "a", .checks(["say \"hi\"", "a\\b"])), repository("y") { $0.checks = ["say \"hi\"", "a\\b"] }),
+      (.setRepository("y", in: "a", .checks(["one"])), repository("y") { $0.checks = ["one"] }),
+      (.setRepository("y", in: "a", .checks(["one", "- 2: #"])), repository("y") { $0.checks = ["one", "- 2: #"] }),
     ]
     for layout in layouts {
       for first in edits {
-        // `editing` itself compares the written file with the intended configuration, so returning at all is the check.
-        let result = try LogbookConfiguration.editing(layout, with: first)
-        for second in edits where (try? result.configuration.applying(second)) != nil {
-          do { _ = try LogbookConfiguration.editing(result.text, with: second) } catch let error as ConfigurationError {
+        var expected = try LogbookConfiguration(text: layout)
+        first.change(&expected)
+        let result = try LogbookConfiguration.editing(layout, with: first.edit)
+        XCTAssertEqual(try LogbookConfiguration(text: result.text), expected, "\(first.edit)\n\(result.text)")
+        for second in edits where (try? result.configuration.applying(second.edit)) != nil {
+          do {
+            let text = try LogbookConfiguration.editing(result.text, with: second.edit).text
+            var both = expected
+            second.change(&both)
+            XCTAssertEqual(try LogbookConfiguration(text: text), both, "\(first.edit)\n\(second.edit)\n\(text)")
+          } catch let error as ConfigurationError {
             XCTAssertNotNil(
               error.message.range(of: "listed twice|are named|use the folder", options: .regularExpression),
-              "\(first)\n\(second)\n\(error)\n\(result.text)")
+              "\(first.edit)\n\(second.edit)\n\(error)\n\(result.text)")
           }
         }
       }
@@ -225,11 +270,18 @@ final class ConfigurationTests: XCTestCase {
   }
 
   func testEditsThatMakeAnInvalidFileAreRefused() {
-    for edit in [
-      ConfigurationEdit.setWorkspace("work", .name("personal")), .setWorkspace("work", .root("relative")),
-      .setWorkspace("work", .remote("no-placeholder")), .addRepositories(["api"], to: "work"), .removeWorkspace("gone"),
-      .removeRepository("gone", from: "work"),
-    ] { XCTAssertThrowsError(try LogbookConfiguration.editing(sample, with: edit), "\(edit)") }
+    let cases: [(ConfigurationEdit, String)] = [
+      (.setWorkspace("work", .name("personal")), "Two workspaces are named “personal”"),
+      (.setWorkspace("work", .root("relative")), "“root” must be a folder"),
+      (.setWorkspace("work", .remote("no-placeholder")), "needs {name}"), (.addRepositories(["api"], to: "work"), "“api” is listed twice"),
+      (.removeWorkspace("gone"), "“gone” is no longer in the configuration"),
+      (.removeRepository("gone", from: "work"), "“gone” is no longer in the workspace “work”"),
+    ]
+    for (edit, message) in cases {
+      XCTAssertThrowsError(try LogbookConfiguration.editing(sample, with: edit), "\(edit)") {
+        XCTAssertTrue($0.localizedDescription.contains(message), "\(edit)\n\($0)")
+      }
+    }
   }
 
   func testFirstEditStartsTheFileAndKeepsACommentAlreadyThere() throws {
@@ -347,7 +399,9 @@ final class ConfigurationStoreTests: XCTestCase {
     let link = directory.appendingPathComponent("link").path
     try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: first)
     let store = store()
-    XCTAssertThrowsError(try store.apply(LogbookConfiguration(workspaces: [.init(name: "a", root: first), .init(name: "b", root: link)])))
+    XCTAssertThrowsError(try store.apply(LogbookConfiguration(workspaces: [.init(name: "a", root: first), .init(name: "b", root: link)]))) {
+      XCTAssertEqual($0.localizedDescription, "“b” uses the same folder as another workspace.")
+    }
     XCTAssertEqual(try store.listWorkspaces(), [])
   }
 
@@ -357,8 +411,12 @@ final class ConfigurationStoreTests: XCTestCase {
     let document = try configuration.read()
     try write([.init(name: "two", root: "~/two")])
     let elsewhere = try configuration.readText()
-    XCTAssertThrowsError(try configuration.edit(.removeWorkspace("one"), of: document))
-    XCTAssertThrowsError(try configuration.edit(.addWorkspace(.init(name: "x", root: "~/x")), of: nil))
+    XCTAssertThrowsError(try configuration.edit(.removeWorkspace("one"), of: document)) {
+      XCTAssertEqual($0 as? ConfigurationError, .changedElsewhere)
+    }
+    XCTAssertThrowsError(try configuration.edit(.addWorkspace(.init(name: "x", root: "~/x")), of: nil)) {
+      XCTAssertEqual($0 as? ConfigurationError, .changedElsewhere)
+    }
     XCTAssertEqual(try configuration.readText(), elsewhere)
   }
 
@@ -377,8 +435,10 @@ final class ConfigurationStoreTests: XCTestCase {
     let configuration = ConfigurationStore(fileURL: file)
     let data = Data([0x76, 0xFF, 0xFE])
     try data.write(to: file)
-    XCTAssertThrowsError(try configuration.synchronize(store()))
-    XCTAssertThrowsError(try configuration.update { _ in [.addWorkspace(.init(name: "x", root: "~/x"))] })
+    XCTAssertThrowsError(try configuration.synchronize(store())) { XCTAssertTrue($0.localizedDescription.contains("isn’t UTF-8 text")) }
+    XCTAssertThrowsError(try configuration.update { _ in [.addWorkspace(.init(name: "x", root: "~/x"))] }) {
+      XCTAssertTrue($0.localizedDescription.contains("isn’t UTF-8 text"))
+    }
     XCTAssertEqual(try Data(contentsOf: file), data)
   }
 

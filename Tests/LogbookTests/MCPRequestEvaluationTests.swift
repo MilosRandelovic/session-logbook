@@ -42,7 +42,7 @@ private final class CapturingRequestHarnessDiscovery: HarnessActivityDiscovering
 }
 
 // The lock owns every read and write of responses delivered through the Sendable sink.
-private final class RequestEvaluationResponses: @unchecked Sendable {
+final class RequestEvaluationResponses: @unchecked Sendable {
   private let lock = NSLock()
   private var responses: [Data] = []
   func append(_ data: Data) { lock.withLock { responses.append(data) } }
