@@ -305,6 +305,30 @@ final class SessionActivityTests: XCTestCase {
     XCTAssertFalse(window.pressCommand("w"), "Without an opened tab in front the window takes it")
   }
 
+  func testSaysWhatFailedAndStaysAtTheLastCheckoutWhateverIsShown() async throws {
+    let repository = URL(fileURLWithPath: app)
+    for name in ["v1", "v2"] { try runGit(["tag", name], at: repository) }
+    try runGit(["branch", "idle"], at: repository)
+    open()
+    let entry = try XCTUnwrap(model.repositories.first)
+    tabs.open(entry, at: work)
+    let (tab, editor) = (tabs.repositories[0], tabs.editor)
+    let session = try XCTUnwrap(entry.sessions.first)
+    try await window.press("section-tags")
+    for item in ["session-\(session.id)", "tag-v1", "branch-local:idle"] {
+      try await window.press(item)
+      XCTAssertEqual(tab.checkout(in: entry)?.id, work)
+      // The sidebar can do this while any of them is shown.
+      await editor.perform(.createBranch("main", from: .init(name: "main"), .here), in: work, of: model.workspaces)?.value
+      try await window.waitFor("edit-failure")
+      XCTAssertTrue(window.text(of: "edit-failure").first?.contains("already exists") == true, item)
+      try await window.press("dismiss-failure")
+      try await waitUntil { self.window.element("edit-failure") == nil }
+    }
+    tab.show(.checkout(app), in: entry)
+    XCTAssertEqual(tab.checkout(in: entry)?.id, app)
+  }
+
   func testShowsEverythingInTheRepository() async throws {
     let repository = root.appendingPathComponent("app")
     try Data("put aside\n".utf8).write(to: repository.appendingPathComponent("later.txt"))

@@ -79,30 +79,35 @@ struct RepositoryTabView: View {
         Divider()
         PlaceView(
           model: model, browser: tab.browser, editor: editor, preferences: preferences, repository: repository, place: place,
-          isInOwnTab: true)
+          actingOn: tab.checkout(in: repository), isInOwnTab: true)
       case .session(let session):
-        SessionView(session: session, repository: repository, date: date) { tab.show(.checkout($0), in: repository) }
+        withFeedback(SessionView(session: session, repository: repository, date: date) { tab.show(.checkout($0), in: repository) })
       case .stash(let stash):
         DetailHeader(
           title: stash.message, subtitle: "Stashed \(stash.branch.map { "on \($0), " } ?? "")\(stash.createdAt.briefly(at: date))",
           symbol: "tray.and.arrow.down"
         ) { stashActions(stash) }
         Divider()
-        changes(repository.readablePath(preferring: repository.path).map { .stash(stash, at: $0) }, heading: "Stashed files", at: date)
-          .feedback(of: tab.checkout(in: repository), in: repository, model: model, browser: tab.browser, editor: editor)
+        withFeedback(
+          changes(repository.readablePath(preferring: repository.path).map { .stash(stash, at: $0) }, heading: "Stashed files", at: date))
       case .tag(let tag):
         DetailHeader(
           title: tag.name, subtitle: [tag.subject, tag.createdAt?.briefly(at: date)].compactMap { $0 }.joined(separator: ", "),
           symbol: "tag"
         ) {}
         Divider()
-        changes(repository.readablePath(preferring: repository.path).map { .commit(tag.commit, at: $0) }, at: date)
+        withFeedback(changes(repository.readablePath(preferring: repository.path).map { .commit(tag.commit, at: $0) }, at: date))
       case nil:
         DetailHeader(title: repository.name, subtitle: repository.path.abbreviatedPath) {}
         Divider()
         UnreadRepositoryView(model: model, editor: editor, repository: repository)
       }
     }
+  }
+
+  /// The sidebar can make a branch or a worktree whatever is shown.
+  private func withFeedback(_ content: some View) -> some View {
+    content.feedback(of: tab.checkout(in: repository), in: repository, model: model, browser: tab.browser, editor: editor)
   }
 
   @ViewBuilder private func stashActions(_ stash: Stash) -> some View {

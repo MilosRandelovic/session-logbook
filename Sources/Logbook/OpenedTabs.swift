@@ -94,6 +94,7 @@ package enum WindowTab: Hashable {
   let browser: RepositoryBrowser
   var search = ""
   private var picked: RepositoryOutline.Item?
+  private var lastCheckout: String?
 
   init(id: String, reader: RepositoryReader) {
     self.id = id
@@ -107,6 +108,7 @@ package enum WindowTab: Hashable {
       browser.show(id, of: repository)
     } else if case .place(let place) = detail(in: repository) {
       browser.show(place.id, of: repository)
+      if let checkout = place.checkout { lastCheckout = checkout.id }
     }
   }
 
@@ -125,8 +127,7 @@ package enum WindowTab: Hashable {
 
   /// What a stash or another branch goes into: the checkout that was shown last, or the main one.
   func checkout(in repository: RepositoryEntry) -> CheckoutEntry? {
-    let shown = browser.shownSubject(in: [repository])?.place
-    return repository.checkouts.first { $0.id == shown } ?? repository.main
+    repository.checkouts.first { $0.id == lastCheckout } ?? repository.main
   }
 
   /// Nil when the repository couldn’t be read.

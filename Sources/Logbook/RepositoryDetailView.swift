@@ -36,7 +36,7 @@ struct RepositoryDetailView: View {
       if let checkout {
         PlaceView(
           model: model, browser: browser, editor: editor, preferences: preferences, repository: repository, place: .checkout(checkout),
-          isInOwnTab: false, note: checkoutCount)
+          actingOn: checkout, isInOwnTab: false, note: checkoutCount)
       } else {
         UnreadRepositoryView(model: model, editor: editor, repository: repository)
       }
@@ -89,6 +89,8 @@ struct PlaceView: View {
   let preferences: UserDefaults
   let repository: RepositoryEntry
   let place: RepositoryPlace
+  /// What is done here is done in this checkout, which for a branch without one is another.
+  let actingOn: CheckoutEntry?
   let isInOwnTab: Bool
   var note = ""
 
@@ -103,7 +105,7 @@ struct PlaceView: View {
       FileInspectionView(
         browser: browser, inspection: inspection, repository: repository, workspaces: model.workspaces, revision: model.scanRevision,
         date: model.activityEvaluationDate, preferences: preferences
-      ).id(inspection).feedback(of: place.checkout ?? repository.main, in: repository, model: model, browser: browser, editor: editor)
+      ).id(inspection).feedback(of: actingOn, in: repository, model: model, browser: browser, editor: editor)
     } else {
       views
     }
@@ -135,7 +137,7 @@ struct PlaceView: View {
         expectedConflicts
         if let review { reviewBar(review) }
       }
-      content.feedback(of: place.checkout ?? repository.main, in: repository, model: model, browser: browser, editor: editor)
+      content.feedback(of: actingOn, in: repository, model: model, browser: browser, editor: editor)
       if let contents, let checkout = place.checkout, contents.canCommit {
         Divider()
         CommitArea(
