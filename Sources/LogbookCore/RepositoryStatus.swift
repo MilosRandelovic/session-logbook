@@ -43,7 +43,8 @@ public struct RepositoryStatus: Identifiable, Equatable, Sendable {
 /// One folder a repository is checked out in.
 public struct CheckoutStatus: Identifiable, Equatable, Sendable {
   public struct Changes: Equatable, Sendable {
-    /// As many entries as `git status` lists, so an untracked folder counts once.
+    /// As many files as `RepositoryReader.changes` lists: an untracked folder counts once, and so does a file that Git was told to forget and
+    /// that is still there.
     public let count: Int
     public let conflictCount: Int
 

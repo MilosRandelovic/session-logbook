@@ -68,7 +68,10 @@ enum RepositoryContentsParser {
     return files.map { ChangedFile(path: $0.path, previousPath: $0.previousPath, kind: $0.kind, lines: counts[$0.path]) }
   }
 
-  /// `git status --porcelain=v1 -z`, one entry for each file whatever part of its change is staged.
+  /// What both the list of changes and the scan that counts them ask for, so that they agree.
+  static let statusArguments = ["status", "--porcelain=v1", "-z", "--untracked-files=normal", "--find-renames"]
+
+  /// The answer to `statusArguments`, one entry for each file whatever part of its change is staged.
   static func changes(_ output: Data) throws -> [ChangedFile] {
     var records = records(output)[...]
     var files: [ChangedFile] = []

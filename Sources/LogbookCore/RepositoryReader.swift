@@ -62,8 +62,7 @@ public struct RepositoryReader: Sendable {
   /// The files that differ from the last commit, staged or not.
   public func changes(at path: String, in workspaces: [WorkspaceRoot]) throws -> [ChangedFile] {
     try read(path, in: workspaces) { directory in
-      try RepositoryContentsParser.changes(
-        git(["status", "--porcelain=v1", "-z", "--untracked-files=normal", "--find-renames"], at: directory))
+      try RepositoryContentsParser.changes(git(RepositoryContentsParser.statusArguments, at: directory))
     }
   }
 

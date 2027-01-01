@@ -603,10 +603,7 @@ public struct GitDiscovery: Sendable {
       diagnostics.scope = previousScope
       diagnostics.kind = previousKind
     }
-    guard
-      let output = git(
-        ["status", "--porcelain=v1", "-z", "--untracked-files=normal", "--find-renames"], at: directory, diagnostics: diagnostics)
-    else { return nil }
+    guard let output = git(RepositoryContentsParser.statusArguments, at: directory, diagnostics: diagnostics) else { return nil }
     var records = output.split(separator: "\0", omittingEmptySubsequences: false).map(String.init)
     if records.last == "" { records.removeLast() }
     var latestChange: CheckoutStatus.LatestChange?
@@ -616,7 +613,7 @@ public struct GitDiscovery: Sendable {
     var unavailableDateCount = 0
     var changeCount = 0
     var conflictCount = 0
-    var removedFromIndex: Set<Data> = []
+    var changedPaths: Set<Data> = []
     var index = 0
 
     while index < records.count {
@@ -625,7 +622,6 @@ public struct GitDiscovery: Sendable {
       dirtyRecordWillInspect?(record)
       let bytes = Array(record.utf8)
       let status = String(decoding: bytes.prefix(2), as: UTF8.self)
-      changeCount += 1
       let validOrdinary =
         (status.first == " " && "MTADRC".contains(status.last ?? "?"))
         || ("MTARC".contains(status.first ?? "?") && " MTD".contains(status.last ?? "?")) || (status.first == "D" && status.last == " ")
@@ -633,15 +629,15 @@ public struct GitDiscovery: Sendable {
       let hasCompanion = status.contains("R") || status.contains("C")
       let companionIsValid = !hasCompanion || (index + 1 < records.count && !records[index + 1].isEmpty)
       guard bytes.count >= 4, bytes[2] == 0x20, validStatus, companionIsValid else {
+        changeCount += 1
         unavailableDateCount += 1
         index += 1
         continue
       }
       if ["DD", "AU", "UD", "UA", "DU", "AA", "UU"].contains(status) { conflictCount += 1 }
       let path = String(decoding: bytes.dropFirst(3), as: UTF8.self)
-      // A file that Git was told to forget and that is still there has two records, the untracked one last.
-      if status == "D " { removedFromIndex.insert(Data(path.utf8)) }
-      if status == "??", removedFromIndex.contains(Data(path.utf8)) { changeCount -= 1 }
+      // A file that Git was told to forget and that is still there has two records. It is one change, as in `RepositoryContentsParser.changes`.
+      if changedPaths.insert(Data(path.utf8)).inserted { changeCount += 1 }
       // Porcelain deletions have no live file timestamp. Dirty state remains valid without inventing when the deletion happened.
       if validOrdinary && (status.last == "D" || status == "D ") {
         index += hasCompanion ? 2 : 1
