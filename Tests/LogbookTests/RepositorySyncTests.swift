@@ -275,6 +275,135 @@ final class RepositorySyncTests: XCTestCase {
     assertRefuses("No merges", try merge("side"))
   }
 
+  // MARK: Files in the way
+
+  /// `secret` is ignored, and `tracking` has a file of that name. `main` is `isAhead` or has nothing that the other lacks.
+  private func makeIgnoredFile(_ name: String = "secret", isAhead: Bool) throws {
+    try fixture.write("/secret\n", to: ".git/info/exclude")
+    try git("switch", "--quiet", "--create", "tracking")
+    try fixture.write("theirs\n", to: name)
+    try git("add", "--force", name)
+    try fixture.commit("Add a secret")
+    try git("switch", "--quiet", "main")
+    if isAhead {
+      try fixture.write("main\n", to: "main")
+      try fixture.commit("Main")
+    }
+  }
+
+  func testAFileThatGitIgnoresIsNeverReplaced() throws {
+    try makeIgnoredFile(isAhead: false)
+    try git("push", "--quiet", "origin", "tracking:main")
+    try fixture.write("mine\n", to: "secret")
+    let actions: [(String, () throws -> Any)] = [
+      ("pull", { try self.pull() }), ("switch", { try self.checkOut("tracking", .here) }),
+      ("branch", { try self.createBranch("other", from: .init(name: "tracking"), .here) }), ("merge", { try self.merge("tracking") }),
+      ("squash", { try self.merge("tracking", by: .squash) }), ("rebase", { try self.merge("tracking", by: .rebase) }),
+    ]
+    for (name, action) in actions {
+      XCTAssertThrowsError(try action(), name) {
+        XCTAssertEqual($0.localizedDescription, "secret isn’t in Git here and would be replaced. Move it away first.", name)
+      }
+      XCTAssertEqual(text("secret"), "mine\n", name)
+      XCTAssertEqual(try git("branch", "--show-current"), "main", name)
+    }
+    try fixture.write("main\n", to: "main")
+    try fixture.commit("Main")
+    for method in MergeMethod.allCases { assertRefuses("secret isn’t in Git", try merge("tracking", by: method)) }
+    try FileManager.default.removeItem(at: fixture.repository.appendingPathComponent("secret"))
+    _ = try merged("tracking")
+    XCTAssertEqual(text("secret"), "theirs\n")
+  }
+
+  func testAFileThatGitIgnoresIsInTheWayOfAFolderAndTheOtherWayAround() throws {
+    try makeIgnoredFile("secret/deep/file", isAhead: false)
+    try fixture.write("mine\n", to: "secret")
+    assertRefuses("secret isn’t in Git", try checkOut("tracking", .here))
+    try FileManager.default.removeItem(at: fixture.repository.appendingPathComponent("secret"))
+    try checkOut("tracking", .here)
+    try git("rm", "--quiet", "-r", "secret")
+    try fixture.write("a file\n", to: "secret")
+    try git("add", "--force", "secret")
+    try fixture.commit("A file in place of the folder")
+    try git("switch", "--quiet", "--detach", "HEAD~1")
+    try fixture.write("mine\n", to: "secret/mine")
+    assertRefuses("secret isn’t in Git", try checkOut("tracking", .here))
+    try FileManager.default.removeItem(at: fixture.repository.appendingPathComponent("secret/mine"))
+    try checkOut("tracking", .here)
+    XCTAssertEqual(text("secret"), "a file\n", "What is in Git makes way")
+  }
+
+  func testAFileThatWasTakenOutOfGitDoesNotKeepBranchesFromBeingMerged() throws {
+    try makeIgnoredFile(isAhead: false)
+    try git("merge", "--quiet", "tracking")
+    try git("switch", "--quiet", "--create", "old")
+    try fixture.write("old\n", to: "old")
+    try fixture.commit("Old")
+    try git("switch", "--quiet", "main")
+    try git("rm", "--quiet", "--cached", "secret")
+    try fixture.commit("Take the secret out")
+    _ = try merged("old")
+    XCTAssertEqual(text("secret"), "theirs\n")
+    assertRefuses("secret isn’t in Git", try merge("tracking", by: .rebase))
+  }
+
+  func testAFileThatOwnCommitsAddAndRemoveIsNotReplacedByARebase() throws {
+    try makeBranches()
+    try fixture.write("old\n", to: "secret")
+    try fixture.commit("Add a secret")
+    try git("rm", "--quiet", "secret")
+    try fixture.write("/secret\n", to: ".gitignore")
+    try fixture.commit("Ignore it instead")
+    try fixture.write("mine\n", to: "secret")
+    assertRefuses("secret isn’t in Git", try merge("side", by: .rebase))
+    XCTAssertEqual(text("secret"), "mine\n")
+  }
+
+  func testAFileWhoseNameChangedItsCaseIsNotInTheWayOfItself() throws {
+    try fixture.write("text\n", to: "Name")
+    try fixture.commit("Add")
+    try git("switch", "--quiet", "--create", "renamed")
+    try git("mv", "Name", "name")
+    try fixture.commit("Rename")
+    try checkOut("main", .here)
+    try checkOut("renamed", .here)
+    XCTAssertEqual(try status(), [])
+  }
+
+  func testTheFirstCommitsOfABranchReplaceNothingEither() throws {
+    try git("switch", "--quiet", "--orphan", "empty")
+    try fixture.write("mine\n", to: "README.md")
+    assertRefuses("README.md isn’t in Git", try checkOut("main", .here))
+    try FileManager.default.removeItem(at: fixture.repository.appendingPathComponent("README.md"))
+    try checkOut("main", .here)
+  }
+
+  func testNothingIsMergedIntoWhatIsUnfinished() throws {
+    try makeConflict()
+    XCTAssertEqual(try merge("side"), .conflicts)
+    assertRefuses("Solve the conflicts that are here first", try merge("side"))
+    try git("merge", "--abort")
+    XCTAssertThrowsError(try fixtureGit(["rebase", "side"], at: fixture.repository))
+    try fixture.write("solved\n", to: "file")
+    try fixture.write("new\n", to: "new")
+    try git("add", "file", "new")
+    for method in MergeMethod.allCases { assertRefuses("A rebase is unfinished here", try merge("main", by: method)) }
+    XCTAssertEqual(try unfinished()?.kind, .rebase)
+    XCTAssertEqual(try git("show", ":file"), "solved")
+    XCTAssertEqual(try git("show", ":new"), "new")
+  }
+
+  func testRebasingLeavesOtherBranchesWhereTheyAre() throws {
+    try makeBranches()
+    try git("branch", "between")
+    try fixture.write("more\n", to: "more")
+    try fixture.commit("More")
+    try git("config", "rebase.updateRefs", "true")
+    let before = try fixture.hash("between")
+    _ = try merged("side", by: .rebase)
+    XCTAssertEqual(try fixture.hash("between"), before)
+  }
+
   // MARK: Conflicts
 
   func testConflictsAreSolvedOneByOne() throws {

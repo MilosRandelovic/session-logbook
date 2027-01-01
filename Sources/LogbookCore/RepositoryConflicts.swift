@@ -114,20 +114,31 @@ struct SolvedConflict: Equatable, Sendable {
 private let largestConflict = 4 * 1_024 * 1_024
 
 extension RepositoryReader {
+  func hasUnmergedFiles(at directory: OwnedDirectory) throws -> Bool { try !git(["ls-files", "--unmerged", "-z"], at: directory).isEmpty }
+
+  func isRebasing(at directory: OwnedDirectory) throws -> Bool { try isRebasing(in: gitDirectory(of: directory)) }
+
+  private func isRebasing(in folder: OwnedDirectory) throws -> Bool {
+    try ["rebase-merge", "rebase-apply"].contains { try folder.information(named: $0) != nil }
+  }
+
+  /// The folder that Git keeps for this checkout.
+  func gitDirectory(of directory: OwnedDirectory) throws -> OwnedDirectory {
+    guard let path = GitOutput.line(from: try git(["rev-parse", "--absolute-git-dir"], at: directory)) else {
+      throw RepositoryContentsParser.unreadable("folder")
+    }
+    return try OwnedDirectory.open(path: path)
+  }
+
   /// Nil when nothing is unfinished.
   public func unfinishedMerge(at path: String, in workspaces: [WorkspaceRoot]) throws -> UnfinishedMerge? {
     try read(path, in: workspaces) { directory in
-      guard let location = GitOutput.line(from: try git(["rev-parse", "--absolute-git-dir"], at: directory)) else {
-        throw RepositoryContentsParser.unreadable("folder")
-      }
-      let folder = try OwnedDirectory.open(path: location)
+      let folder = try gitDirectory(of: directory)
       let text = { (name: String) in try folder.contents(at: name, limit: largestConflict).map { String(decoding: $0, as: UTF8.self) } }
       // Git’s own remarks come last. They would be part of the message when it isn’t edited by an editor that Git started.
       let message = try text("MERGE_MSG")?.split(separator: "\n", omittingEmptySubsequences: false).prefix { !$0.hasPrefix("# Conflicts:") }
         .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-      if try ["rebase-merge", "rebase-apply"].contains(where: { try folder.information(named: $0) != nil }) {
-        return UnfinishedMerge(kind: .rebase, source: nil, message: message ?? "")
-      }
+      if try isRebasing(in: folder) { return UnfinishedMerge(kind: .rebase, source: nil, message: message ?? "") }
       for (name, kind) in [("MERGE_HEAD", UnfinishedMerge.Kind.merge), ("CHERRY_PICK_HEAD", .cherryPick), ("REVERT_HEAD", .revert)] {
         guard let commit = try text(name)?.split(separator: "\n").first else { continue }
         let quoted = kind == .merge ? message?.split(separator: "\n").first?.split(separator: "'", omittingEmptySubsequences: false) : nil
@@ -195,7 +206,7 @@ extension RepositoryWriter {
       let before = try index(at: directory)
       let held = HeldFile(
         path: file.path, wasThere: try directory.information(at: file.path) != nil, isTracked: side == .ours ? hasOurs : hasTheirs)
-      let store = DiscardedFiles(checkout: directory, gitDirectory: try gitDirectory(of: directory), startingAt: now())
+      let store = DiscardedFiles(checkout: directory, gitDirectory: try reader.gitDirectory(of: directory), startingAt: now())
       if held.wasThere { try store.take(file.path) }
       do {
         if held.isTracked {

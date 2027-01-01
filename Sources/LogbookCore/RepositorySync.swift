@@ -39,6 +39,7 @@ extension RepositoryWriter {
           return .diverged(from: .init(name: upstream.name, isRemote: upstream.remote != "."))
         }
       }
+      try refuseFilesInTheWay(ofMovingTo: tip, at: directory)
       try git(["merge", "--quiet", "--ff-only", tip], at: directory)
       return .moved(head.map { UndoableChange(.moved(.init(from: $0, to: tip, branch: branch, wasThereBefore: true))) })
     }
@@ -127,7 +128,13 @@ extension RepositoryWriter {
     try write(path, in: workspaces) { directory in
       guard let head = try head(of: directory) else { throw LogbookError.invalid("This branch has no commits to merge into yet.") }
       guard let tip = try resolve(branch.fullName, at: directory) else { throw LogbookError.invalid("\(branch.name) no longer exists.") }
+      guard try !reader.hasUnmergedFiles(at: directory) else { throw LogbookError.invalid("Solve the conflicts that are here first.") }
+      // Git would refuse as well, but not say that it had nothing to do with what is unfinished.
+      guard try !reader.isRebasing(at: directory) else {
+        throw LogbookError.invalid("A rebase is unfinished here. Finish it in the terminal, or cancel it.")
+      }
       let current = try self.branch(of: directory)
+      if method != .rebase { try refuseFilesInTheWay(ofChangesIn: ["\(head)...\(tip)"], at: directory) }
       switch method {
       case .merge:
         // The message is made from the short name, which can also be that of something else, such as a tag.
@@ -137,7 +144,7 @@ extension RepositoryWriter {
       case .rebase: try rebase(head, onto: tip, named: branch.name, at: directory)
       case .squash: try merging(["--squash", branch.fullName], at: directory)
       }
-      guard try !hasConflicts(at: directory) else { return .conflicts }
+      guard try !reader.hasUnmergedFiles(at: directory) else { return .conflicts }
       if method == .squash {
         let tree = GitOutput.line(from: try git(["write-tree"], at: directory)) ?? ""
         return .staged(UndoableChange(.squashed(tree)), message: try squashMessage(of: tip, named: branch.name, since: head, at: directory))
@@ -151,12 +158,8 @@ extension RepositoryWriter {
 
   private func merging(_ arguments: [String], at directory: OwnedDirectory) throws {
     let result = try run(["merge"] + arguments, at: directory)
-    guard result.status != 0, try !hasConflicts(at: directory) else { return }
+    guard result.status != 0, try !reader.hasUnmergedFiles(at: directory) else { return }
     throw failure(result, at: directory)
-  }
-
-  private func hasConflicts(at directory: OwnedDirectory) throws -> Bool {
-    try !git(["ls-files", "--unmerged", "-z"], at: directory).isEmpty
   }
 
   /// It stops at each commit that conflicts, where a merge has everything to solve at once. So Logbook only rebases when nothing conflicts.
@@ -165,16 +168,18 @@ extension RepositoryWriter {
     guard try git(own, at: directory) == git(own + ["--not", "--remotes"], at: directory) else {
       throw LogbookError.invalid("Some commits of this branch are on a remote already, so others can have them. Merge instead.")
     }
-    let result = try run(["rebase", "--quiet", "--no-autosquash", tip], at: directory)
+    try refuseFilesInTheWay(ofMovingTo: tip, at: directory)
+    // A commit can add a file that a later one removes again, and that Git ignores since.
+    let paths = ["log", "-z", "--format=", "--name-only", "--no-renames", "--no-ext-diff", "--no-show-signature", head, "^" + tip, "--"]
+    try refuseFilesInTheWay(of: git(paths, at: directory), at: directory)
+    // The user can have Git move the other branches in between along, which undoing this wouldn’t move back.
+    let result = try run(["-c", "rebase.updateRefs=false", "rebase", "--quiet", "--no-autosquash", tip], at: directory)
     guard result.status != 0 else { return }
-    guard try isRebasing(at: directory) else { throw failure(result, at: directory) }
+    guard try reader.isRebasing(at: directory) else { throw failure(result, at: directory) }
+    let conflicts = try reader.hasUnmergedFiles(at: directory)
     try git(["rebase", "--abort"], at: directory)
+    guard conflicts else { throw failure(result, at: directory) }
     throw LogbookError.invalid("The commits can’t be moved onto \(name) without conflicts. Merge instead, and solve them all at once.")
-  }
-
-  private func isRebasing(at directory: OwnedDirectory) throws -> Bool {
-    let folder = try gitDirectory(of: directory)
-    return try ["rebase-merge", "rebase-apply"].contains { try folder.information(named: $0) != nil }
   }
 
   private func squashMessage(of tip: String, named name: String, since head: String, at directory: OwnedDirectory) throws -> String {

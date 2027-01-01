@@ -1,0 +1,63 @@
+import Darwin
+import Foundation
+
+/// When Git puts a file of another commit into the folder, it replaces one there that it ignores without a word, because it takes that for
+/// something that can be made again. A `.env` can’t. So Logbook looks for such files before it has Git do that.
+extension RepositoryWriter {
+  /// For when the folder goes from what is checked out to another commit. That it doesn’t exist is for Git to say.
+  func refuseFilesInTheWay(ofMovingTo revision: String, at directory: OwnedDirectory) throws {
+    guard let tip = try resolve(revision, at: directory) else { return }
+    guard let head = try head(of: directory) else {
+      return try refuseFilesInTheWay(of: git(["ls-tree", "-r", "-z", "--name-only", tip], at: directory), at: directory)
+    }
+    try refuseFilesInTheWay(ofChangesIn: [head, tip], at: directory)
+  }
+
+  /// For when the folder gets these changes, as `git diff` takes them.
+  func refuseFilesInTheWay(ofChangesIn range: [String], at directory: OwnedDirectory) throws {
+    let paths = try git(["diff", "-z", "--name-only", "--no-renames", "--no-ext-diff", "--diff-filter=d"] + range + ["--"], at: directory)
+    try refuseFilesInTheWay(of: paths, at: directory)
+  }
+
+  /// `paths` has a zero after each. Git itself takes care of the files it knows.
+  func refuseFilesInTheWay(of paths: Data, at directory: OwnedDirectory) throws {
+    guard !paths.isEmpty else { return }
+    let known = Set(try git(["ls-files", "-z"], at: directory).split(separator: 0).map { Data($0) })
+    let spellings = Dictionary(known.map { (Self.folded($0), $0) }, uniquingKeysWith: { first, _ in first })
+    for path in paths.split(separator: 0) where !known.contains(path) {
+      guard let found = try directory.first(onTheWayTo: String(decoding: path, as: UTF8.self)) else { continue }
+      let name = Data(found.path.utf8)
+      guard !known.contains(name) else { continue }
+      // Most volumes don’t tell apart names that differ only in case, such as the old and the new one of a file.
+      if let other = spellings[Self.folded(name)], let same = try? directory.information(at: String(decoding: other, as: UTF8.self)),
+        same.st_ino == found.information.st_ino, same.st_dev == found.information.st_dev
+      {
+        continue
+      }
+      if found.information.st_mode & S_IFMT == S_IFDIR, try git(["ls-files", "-z", "--others", "--", found.path], at: directory).isEmpty {
+        continue
+      }
+      throw LogbookError.invalid("\(found.path) isn’t in Git here and would be replaced. Move it away first.")
+    }
+  }
+
+  private static func folded(_ path: Data) -> String {
+    String(decoding: path, as: UTF8.self).precomposedStringWithCanonicalMapping.lowercased()
+  }
+}
+
+private extension OwnedDirectory {
+  /// What is at a path below this directory, or the first thing on the way to it that isn’t a directory.
+  func first(onTheWayTo relativePath: String) throws -> (path: String, information: stat)? {
+    let names = relativePath.utf8.split(separator: UInt8(ascii: "/")).map { String(decoding: $0, as: UTF8.self) }
+    var folder = self
+    for (index, name) in names.enumerated() {
+      guard let information = try folder.information(named: name) else { return nil }
+      guard index < names.count - 1, information.st_mode & S_IFMT == S_IFDIR else {
+        return (names[...index].joined(separator: "/"), information)
+      }
+      folder = try folder.child(named: name)
+    }
+    return nil
+  }
+}

@@ -50,7 +50,9 @@ extension RepositoryWriter {
       let follows = start.isRemote && start.name.split(separator: "/", maxSplits: 1).last.map(String.init) == name
       let tracking = follows ? "--track" : "--no-track"
       switch destination {
-      case .here: try git(["switch", "--quiet", tracking, "--create", name, start.fullName], at: directory)
+      case .here:
+        try refuseFilesInTheWay(ofMovingTo: start.fullName, at: directory)
+        try git(["switch", "--quiet", tracking, "--create", name, start.fullName], at: directory)
       case .nowhere: try git(["branch", "--quiet", tracking, name, start.fullName], at: directory)
       case .worktree(let folder, let worktree):
         let location = try location(of: worktree, in: folder, of: directory, workspaces)
@@ -69,7 +71,9 @@ extension RepositoryWriter {
   {
     try write(path, in: workspaces) { directory in
       switch destination {
-      case .here: try git(["switch", "--quiet", "--no-guess", name], at: directory)
+      case .here:
+        try refuseFilesInTheWay(ofMovingTo: "refs/heads/" + name, at: directory)
+        try git(["switch", "--quiet", "--no-guess", name], at: directory)
       case .nowhere: break
       case .worktree(let folder, let worktree):
         let location = try location(of: worktree, in: folder, of: directory, workspaces)
@@ -137,10 +141,10 @@ extension RepositoryWriter {
     try write(path, in: workspaces) { directory in
       // What was staged is staged again where that is possible. Git changes nothing when it isn’t.
       var result = try run(["stash", "apply", "--quiet", "--index", stash.id], at: directory)
-      if result.status != 0, try !hasUnmergedFiles(at: directory) {
+      if result.status != 0, try !reader.hasUnmergedFiles(at: directory) {
         result = try run(["stash", "apply", "--quiet", stash.id], at: directory)
       }
-      guard try !hasUnmergedFiles(at: directory) else { return .conflicts }
+      guard try !reader.hasUnmergedFiles(at: directory) else { return .conflicts }
       guard result.status == 0 else { throw failure(result, at: directory) }
       if deleting { try drop(stash.id, at: directory) }
       return .applied
@@ -149,10 +153,6 @@ extension RepositoryWriter {
 
   public func delete(_ stash: Stash, at path: String, in workspaces: [WorkspaceRoot]) throws -> UndoableChange {
     try write(path, in: workspaces) { directory in UndoableChange(.deletedStash(stash.id, message: try drop(stash.id, at: directory))) }
-  }
-
-  private func hasUnmergedFiles(at directory: OwnedDirectory) throws -> Bool {
-    try !git(["ls-files", "--unmerged", "-z"], at: directory).isEmpty
   }
 
   /// Returns what Git called it in its list.

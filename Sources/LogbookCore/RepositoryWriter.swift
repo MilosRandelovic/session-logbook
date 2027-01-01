@@ -108,7 +108,7 @@ public struct RepositoryWriter: Sendable {
       let held = try files.map { file in
         HeldFile(path: file.path, wasThere: try isThere(file, in: directory), isTracked: file.kind != .untracked && file.kind != .added)
       }
-      let store = DiscardedFiles(checkout: directory, gitDirectory: try gitDirectory(of: directory), startingAt: now())
+      let store = DiscardedFiles(checkout: directory, gitDirectory: try reader.gitDirectory(of: directory), startingAt: now())
       var taken: [HeldFile] = []
       do {
         for file in held where file.wasThere {
@@ -180,13 +180,6 @@ public struct RepositoryWriter: Sendable {
       return try GitPatch.part(
         of: current, picking: lines, path: file.path, target: target, creatingWithMode: isNew ? (isExecutable ? "100755" : "100644") : nil)
     }
-  }
-
-  func gitDirectory(of directory: OwnedDirectory) throws -> OwnedDirectory {
-    guard let path = GitOutput.line(from: try git(["rev-parse", "--absolute-git-dir"], at: directory)) else {
-      throw RepositoryContentsParser.unreadable("folder")
-    }
-    return try OwnedDirectory.open(path: path)
   }
 
   // MARK: Commits
@@ -283,7 +276,7 @@ public struct RepositoryWriter: Sendable {
       let isTaken = file.isTracked ? changed.contains(file.path) : try directory.information(at: file.path) != nil
       guard !isTaken else { throw LogbookError.invalid("\(file.path) has changed since, so this can’t be undone.") }
     }
-    let store = DiscardedFiles(checkout: directory, gitDirectory: try gitDirectory(of: directory), name: folder)
+    let store = DiscardedFiles(checkout: directory, gitDirectory: try reader.gitDirectory(of: directory), name: folder)
     for file in files {
       if file.wasThere { try store.putBack(file.path, replacing: file.isTracked) } else { try directory.removeFile(at: file.path) }
     }
