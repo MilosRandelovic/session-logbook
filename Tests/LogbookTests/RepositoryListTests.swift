@@ -432,7 +432,7 @@ final class RepositoryInventoryTests: XCTestCase {
       claim("elsewhere", repository: app, branch: "feature", worktree: root + "/app-other"), claim("main", repository: app),
       claim("unlisted", repository: root + "/new"), claim("inner", repository: root + "/inner/deep"),
       claim("closed-unlisted", repository: root + "/inner", status: .completed), claim("outside", repository: "/outside/repo"),
-      claim("by-worktree-path", repository: work, branch: "other"),
+      claim("by-worktree-path", repository: work, branch: "other"), claim("deleted", repository: root + "/deleted"),
     ]
     let sessions = [session(at: work, age: 50), session("grok", at: work, age: 20), session("cursor", at: work, age: -20)]
     let read: (_ workspace: WorkspaceRoot, _ statuses: [RepositoryStatus]) -> WorkspaceInventory = {
@@ -456,9 +456,24 @@ final class RepositoryInventoryTests: XCTestCase {
     let partial = read(workspace, [status])
     XCTAssertEqual(partial.repositories[1], RepositoryEntry(workspaceID: "personal", path: gone.path))
     XCTAssertEqual(partial.unlisted.map(\.workspaceID), ["inner"], "What hasn’t been read could be the repository of any path beside it")
+    let unreadable = read(workspace, [status, RepositoryStatus(workspaceID: "personal", path: gone.path, condition: .unreadable)])
+    XCTAssertEqual(unreadable.unlisted.map(\.workspaceID), ["inner"])
     workspace.repositories.append(root + "/new")
-    let listed = read(workspace, [status, gone, RepositoryStatus(workspaceID: "personal", path: root + "/new", condition: .unreadable)])
+    let listed = read(workspace, [status, gone, RepositoryStatus(workspaceID: "personal", path: root + "/new")])
     XCTAssertEqual(listed.unlisted.map(\.workspaceID), ["inner"])
+  }
+
+  func testFindsTheSessionInARepositoryThatIsListedThroughALink() throws {
+    let root = canonicalPath(try makeTemporaryDirectory(prefix: "RepositoryInventory"))
+    defer { try? FileManager.default.removeItem(atPath: root) }
+    try FileManager.default.createDirectory(atPath: root + "/app", withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(atPath: root + "/link", withDestinationPath: root + "/app")
+    let workspace = WorkspaceRoot(id: "personal", path: root, name: "personal", addedAt: now, repositories: [root + "/link"])
+    let status = RepositoryStatus(
+      workspaceID: "personal", path: root + "/link", checkouts: [CheckoutStatus(path: root + "/link", branch: "main", head: commitHash)])
+    let inventory = WorkspaceInventory(
+      items: [], workspaces: [workspace], discoveries: [], repositories: [status], harnessActivity: [session(at: root + "/app")], at: now)
+    XCTAssertEqual(inventory.repositories.first?.main?.detected?.harness, "claude-code")
   }
 
   func testARepositoryHasTheSessionsThatNameItOrOneOfItsCheckouts() throws {
@@ -518,7 +533,7 @@ final class RepositoryInventoryTests: XCTestCase {
       discoveries: [
         branch("idle", "/work/app", "personal", nil, false), branch("open", "/work/app", "personal", "/work/app-open", false),
         branch("Detached", "/work/app", "personal", nil, true), branch("theirs", "/work/app", "other", nil, false),
-        branch("whole", "/work/whole", "personal", nil, false),
+        branch("whole", "/work/whole", "personal", nil, false), branch("main", "/work/app", "personal", nil, false),
       ], repositories: statuses, harnessActivity: [], at: now)
     XCTAssertEqual(inventory.repositories.map { $0.unfinishedBranches.map(\.branch) }, [["idle"], ["whole"]])
   }

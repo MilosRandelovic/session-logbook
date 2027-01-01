@@ -71,11 +71,11 @@ struct WorkspaceInventory: Equatable, Sendable {
               status: checkout,
               claims: claims.filter { reconciler.claimMatches($0, checkout: checkout, of: status, workspaces: workspaces) }.sorted {
                 $0.lastActivityAt > $1.lastActivityAt
-              }, detected: sessions[checkout.path]?.max { $0.activityAt < $1.activityAt })
+              }, detected: sessions[Self.folder(of: checkout)]?.max { $0.activityAt < $1.activityAt })
           },
           sessions: Self.sessions(of: status, claimsByFolder: claimsByFolder) { claim, checkout in
             reconciler.claimMatches(claim, checkout: checkout, of: status, workspaces: workspaces)
-          }, unfinishedBranches: Self.folders(of: status).flatMap { branches[$0] ?? [] }.filter { $0.workspaceID == workspace.id })
+          }, unfinishedBranches: Self.branches(Self.folders(of: status).flatMap { branches[$0] ?? [] }, of: status))
       }
     }
     unlisted = Self.unlisted(effective.filter(\.status.isOpen), folders: folders, in: workspaces, repositories: self.repositories)
@@ -93,8 +93,16 @@ struct WorkspaceInventory: Equatable, Sendable {
   }
 
   /// A listed path keeps the configuration’s spelling, while the scan resolves those of worktrees.
+  private static func folder(of checkout: CheckoutStatus) -> String {
+    checkout.location == .inWorkspace ? canonicalWorkspacePath(checkout.path) : checkout.path
+  }
   private static func folders(of status: RepositoryStatus) -> Set<String> {
-    Set([canonicalWorkspacePath(status.path)] + status.checkouts.map(\.path))
+    Set([canonicalWorkspacePath(status.path)] + status.checkouts.map(folder))
+  }
+  /// Those that no checkout has. A worktree that couldn’t be proven to be there is found as a branch as well.
+  private static func branches(_ found: [DiscoveredWork], of status: RepositoryStatus) -> [DiscoveredWork] {
+    let checkedOut = Set(status.checkouts.compactMap { $0.branch.map { Data($0.utf8) } })
+    return found.filter { $0.workspaceID == status.workspaceID && !checkedOut.contains(Data($0.branch.utf8)) }
   }
 
   private static func sessions(
@@ -112,14 +120,15 @@ struct WorkspaceInventory: Equatable, Sendable {
   private static func unlisted(
     _ claims: [WorkItem], folders: [String: String], in workspaces: [WorkspaceRoot], repositories: [RepositoryEntry]
   ) -> [UnlistedRepository] {
-    // A listed path keeps the configuration’s spelling, while the scan resolves those of worktrees.
     let known = Set(repositories.flatMap { [canonicalWorkspacePath($0.path)] + $0.checkouts.map(\.status.path) })
     let others = Dictionary(grouping: claims) { folders[$0.repositoryPath] ?? $0.repositoryPath }.filter { !known.contains($0.key) }
     return others.sorted { $0.key < $1.key }.compactMap { path, claims in
       // Of workspaces inside one another, the closest one is where it would be listed.
       let owner = workspaces.filter { pathIsAssociatedWithWorkspace(path, workspace: $0) }.max { $0.path.utf8.count < $1.path.utf8.count }
       // Until each listed repository has been read, this could be a worktree of one of them.
-      guard let owner, repositories.allSatisfy({ $0.workspaceID != owner.id || $0.status != nil }) else { return nil }
+      guard let owner, repositories.allSatisfy({ $0.workspaceID != owner.id || $0.isRead }) else { return nil }
+      // A claim can outlive the folder it names, which then can’t be added.
+      guard FileManager.default.fileExists(atPath: path) else { return nil }
       return UnlistedRepository(workspaceID: owner.id, path: path, claims: claims)
     }
   }
