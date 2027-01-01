@@ -79,7 +79,7 @@ struct RepositoryTabView: View {
         Divider()
         PlaceView(
           model: model, browser: tab.browser, editor: editor, preferences: preferences, repository: repository, place: place,
-          actingOn: tab.checkout(in: repository), isInOwnTab: true)
+          actingOn: tab.checkout(in: repository), isInOwnTab: true, show: { tab.show(.checkout($0), in: repository) })
       case .session(let session):
         withFeedback(SessionView(session: session, repository: repository, date: date) { tab.show(.checkout($0), in: repository) })
       case .stash(let stash):

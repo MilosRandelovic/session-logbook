@@ -142,18 +142,24 @@ struct DetailHeader<Controls: View>: View {
   let subtitle: String
   var symbol: String?
   var harness: String?
+  /// Takes the place of the subtitle.
+  var branchMenu: BranchMenu?
   @ViewBuilder let controls: Controls
 
   var body: some View {
     HStack(spacing: 10) {
       if let harness { HarnessMark(harness: harness, size: 28).accessibilityHidden(true) }
       VStack(alignment: .leading, spacing: 2) {
-        Text(title).font(.headline).lineLimit(1)
-        HStack(spacing: 4) {
-          if let symbol { Image(systemName: symbol).imageScale(.small) }
-          Text(subtitle).lineLimit(1).truncationMode(.middle)
-        }.font(.callout).foregroundStyle(.secondary)
-      }.frame(minWidth: 130, alignment: .leading).accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+        Text(title).font(.headline).lineLimit(1).accessibilityAddTraits(.isHeader)
+        if let branchMenu {
+          branchMenu
+        } else {
+          HStack(spacing: 4) {
+            if let symbol { Image(systemName: symbol).imageScale(.small) }
+            Text(subtitle).lineLimit(1).truncationMode(.middle)
+          }.font(.callout).foregroundStyle(.secondary)
+        }
+      }.frame(minWidth: 130, alignment: .leading).accessibilityElement(children: branchMenu == nil ? .combine : .contain)
       Spacer(minLength: 12)
       // They get their room first, and a toolbar leaves out its titles before the one on the left is cut.
       HStack(spacing: 10) { controls }.layoutPriority(1)

@@ -185,6 +185,8 @@ Conflicts are listed first in **File Status**. Each shows both versions of every
 
 **Branch**, and the **+** beside **Checkouts** and **Branches** in an opened repository, make a branch. It gets a worktree of its own unless you choose otherwise, named after the last part of the branch's name. Git is told to leave that folder out of the main checkout's changes, without changing `.gitignore`. Right-click a branch to check it out, in the main checkout or in a worktree, or to merge it.
 
+The branch below the name of a repository is a menu with the other ones. It checks out a local branch, or makes one from a branch on a remote. A branch can only be checked out in one place, so one that is checked out elsewhere takes you there.
+
 ### Review what an agent did
 
 **Against main** is where you review a branch. Click a line to comment on it, or press the space bar on the one that the arrow keys lead to, and tick the files you have looked at; a file you ticked is new again once the branch changes it further. A session can ask for a review with a note about what to look at, which appears above the files and beside its worktree.

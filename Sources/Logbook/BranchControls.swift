@@ -20,6 +20,58 @@ struct BranchPicker: View {
   }
 }
 
+/// Says which branch is checked out, and checks out another one in its place.
+struct BranchMenu: View {
+  let model: LogbookModel
+  let browser: RepositoryBrowser
+  let editor: CheckoutEditor
+  let repository: RepositoryEntry
+  let checkout: CheckoutEntry
+
+  private struct Key: Equatable {
+    let repository: String
+    let revision: Int
+  }
+
+  var body: some View {
+    let branches = browser.branches.value(for: RepositoryBrowser.repositorySubject(of: repository)) ?? []
+    let isElsewhere = { (branch: Branch) in repository.checkout(of: branch).map { $0.id != checkout.id } ?? false }
+    let (local, remote) = (branches.filter { !$0.isRemote }, branches.filter(\.isRemote))
+    Menu {
+      // Nothing is checked out by its name, or the branch has no commit yet.
+      if !local.contains(where: { $0.name == checkout.status.branch }) { Toggle(checkout.branchName, isOn: .constant(true)) }
+      ForEach(local.filter { !isElsewhere($0) }) { branch in
+        Toggle(branch.name, isOn: Binding(get: { branch.name == checkout.status.branch }, set: { if $0 { checkOut(branch.name) } }))
+      }
+      let elsewhere = local.filter(isElsewhere)
+      if !elsewhere.isEmpty {
+        Section("Checked Out Elsewhere") {
+          ForEach(elsewhere) { branch in
+            Button(branch.name) { if let other = repository.checkout(of: branch) { browser.show(other.id, of: repository) } }
+          }
+        }
+      }
+      let new = remote.compactMap { branch in branch.nameForCheckout(among: branches, in: repository).map { (branch, $0) } }
+      if !new.isEmpty {
+        Divider()
+        Menu("On a Remote") { ForEach(new, id: \.0.id) { branch, name in Button(branch.name) { create(name, from: branch) } } }
+      }
+    } label: {
+      Label(checkout.branchName, systemImage: "arrow.triangle.branch").lineLimit(1).truncationMode(.middle)
+    }.menuStyle(.borderlessButton).labelStyle(.titleAndIcon).font(.callout).padding(.leading, -4).disabled(
+      editor[checkout.id].isWorking || checkout.status.location != .inWorkspace
+    ).help("Check out another branch here").accessibilityLabel("Branch \(checkout.branchName)").accessibilityIdentifier("branch-menu").task(
+      id: Key(repository: repository.id, revision: model.scanRevision)
+    ) { await browser.loadBranches(of: repository, in: model.workspaces) }
+  }
+
+  private func checkOut(_ name: String) { editor.perform(.checkOut(name, .here), in: checkout.id, of: model.workspaces) }
+
+  private func create(_ name: String, from branch: Branch) {
+    editor.perform(.createBranch(name, from: branch.reference, .here), in: checkout.id, of: model.workspaces)
+  }
+}
+
 /// What can be done with a branch from a list.
 struct BranchActions: View {
   let model: LogbookModel

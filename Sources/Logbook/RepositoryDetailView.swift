@@ -24,8 +24,8 @@ struct RepositoryDetailView: View {
   private var details: some View {
     VStack(spacing: 0) {
       DetailHeader(
-        title: repository.name, subtitle: checkout?.branchName ?? repository.summary,
-        symbol: checkout == nil ? nil : "arrow.triangle.branch"
+        title: repository.name, subtitle: repository.summary,
+        branchMenu: checkout.map { BranchMenu(model: model, browser: browser, editor: editor, repository: repository, checkout: $0) }
       ) {
         if let checkout {
           CheckoutToolbar(model: model, browser: browser, editor: editor, repository: repository, checkout: checkout).id(checkout.id)
@@ -36,7 +36,7 @@ struct RepositoryDetailView: View {
       if let checkout {
         PlaceView(
           model: model, browser: browser, editor: editor, preferences: preferences, repository: repository, place: .checkout(checkout),
-          actingOn: checkout, isInOwnTab: false, note: checkoutCount)
+          actingOn: checkout, isInOwnTab: false, note: checkoutCount, show: { browser.show($0, of: repository) })
       } else {
         UnreadRepositoryView(model: model, editor: editor, repository: repository)
       }
@@ -94,6 +94,8 @@ struct PlaceView: View {
   let actingOn: CheckoutEntry?
   let isInOwnTab: Bool
   var note = ""
+  /// Picks another checkout.
+  let show: (_ checkout: String) -> Void
 
   private var defaultBranch: String? { repository.status?.defaultBranch }
   private var offered: [RepositoryBrowser.Section] { repository.sections(of: place, inOwnTab: isInOwnTab, hasChecks: !checks.isEmpty) }
@@ -239,7 +241,9 @@ struct PlaceView: View {
         browser: browser, repository: repository, place: place, workspaces: model.workspaces, revision: model.scanRevision, date: date,
         preferences: preferences)
     case .branches:
-      BranchesView(browser: browser, repository: repository, workspaces: model.workspaces, revision: model.scanRevision, date: date)
+      if let actingOn {
+        BranchesView(model: model, browser: browser, editor: editor, repository: repository, checkout: actingOn, show: show)
+      }
     case .comparison: comparison(at: date)
     case .checks:
       if let checkout = place.checkout {
@@ -283,11 +287,14 @@ struct PlaceView: View {
 }
 
 private struct BranchesView: View {
+  let model: LogbookModel
   let browser: RepositoryBrowser
+  let editor: CheckoutEditor
   let repository: RepositoryEntry
-  let workspaces: [WorkspaceRoot]
-  let revision: Int
-  let date: Date
+  /// Where another branch is merged into.
+  let checkout: CheckoutEntry
+  let show: (_ checkout: String) -> Void
+  @State private var newBranch: NewBranchRequest?
 
   private struct Key: Equatable {
     let repository: String
@@ -302,22 +309,33 @@ private struct BranchesView: View {
       } else if let branches = browser.branches.value(for: subject) {
         ScrollView {
           LazyVStack(alignment: .leading, spacing: 0) {
-            group("On This Mac", branches.filter { !$0.isRemote })
-            group("On a Remote", branches.filter(\.isRemote))
+            group("On This Mac", branches.filter { !$0.isRemote }, of: branches)
+            group("On a Remote", branches.filter(\.isRemote), of: branches)
           }.padding(.bottom, 12)
         }
       } else {
         Color.clear
       }
-    }.frame(maxWidth: .infinity, maxHeight: .infinity).task(id: Key(repository: repository.id, revision: revision)) {
-      await browser.loadBranches(of: repository, in: workspaces)
+    }.frame(maxWidth: .infinity, maxHeight: .infinity).task(id: Key(repository: repository.id, revision: model.scanRevision)) {
+      await browser.loadBranches(of: repository, in: model.workspaces)
+    }.sheet(item: $newBranch) { request in
+      NewBranchForm(
+        browser: browser, editor: editor, repository: repository, checkout: checkout, settings: model.settings(of: repository),
+        model: model, start: request.start
+      ) { newBranch = nil }
     }
   }
 
-  @ViewBuilder private func group(_ title: String, _ branches: [Branch]) -> some View {
-    if !branches.isEmpty {
+  @ViewBuilder private func group(_ title: String, _ shown: [Branch], of branches: [Branch]) -> some View {
+    if !shown.isEmpty {
       Text(title).font(.callout.weight(.medium)).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 4)
-      ForEach(branches) { branch in row(branch) }
+      ForEach(shown) { branch in
+        row(branch).contextMenu {
+          BranchActions(
+            model: model, editor: editor, repository: repository, branch: branch, branches: branches, checkout: checkout, show: show,
+            startBranch: { newBranch = NewBranchRequest(start: $0) })
+        }
+      }
     }
   }
 
@@ -332,7 +350,9 @@ private struct BranchesView: View {
       Text(branch.lastCommitSubject).foregroundStyle(.secondary).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
       Text(place.map { $0.id == repository.path ? "Main checkout" : $0.id.abbreviatedPath } ?? "").foregroundStyle(.secondary).lineLimit(1)
         .truncationMode(.head).frame(width: 190, alignment: .leading)
-      Text(branch.lastCommitAt?.briefly(at: date) ?? "").foregroundStyle(.secondary).frame(width: 96, alignment: .leading)
-    }.padding(.horizontal, 16).frame(height: 28).accessibilityElement(children: .combine).accessibilityIdentifier("branch-\(branch.id)")
+      Text(branch.lastCommitAt?.briefly(at: model.activityEvaluationDate) ?? "").foregroundStyle(.secondary).frame(
+        width: 96, alignment: .leading)
+    }.padding(.horizontal, 16).frame(height: 28).contentShape(Rectangle()).accessibilityElement(children: .combine).accessibilityIdentifier(
+      "branch-\(branch.id)")
   }
 }

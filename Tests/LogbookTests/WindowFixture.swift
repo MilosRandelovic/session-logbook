@@ -107,6 +107,23 @@ import XCTest
     menu.performActionForItem(at: menu.indexOfItem(withTitle: title))
   }
 
+  /// Chooses from the menu of a button, or from a menu in it, without showing it.
+  func choose(_ title: String, fromMenu name: String, file: StaticString = #filePath, line: UInt = #line) async throws {
+    try await waitUntil(file: file, line: line) { self.item(title, ofMenu: name) != nil }
+    guard let item = item(title, ofMenu: name) else { return }
+    item.menu?.performActionForItem(at: item.menu?.index(of: item) ?? 0)
+  }
+
+  func item(_ title: String, ofMenu name: String) -> NSMenuItem? {
+    // SwiftUI fills a menu only when it is about to open.
+    func items(_ menu: NSMenu) -> [NSMenuItem] {
+      menu.delegate?.menuNeedsUpdate?(menu)
+      menu.delegate?.menuWillOpen?(menu)
+      return menu.items.flatMap { [$0] + ($0.submenu.map(items) ?? []) }
+    }
+    return (element(name) as? NSPopUpButtonCell)?.menu.map(items)?.first { $0.title == title }
+  }
+
   /// The middle of an element in the window.
   func location(of name: String) -> NSPoint? {
     let selector = NSSelectorFromString("accessibilityFrame")

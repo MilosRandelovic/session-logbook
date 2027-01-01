@@ -467,6 +467,42 @@ final class CheckoutToolsTests: XCTestCase {
     try await window.waitFor("worktree-" + canonicalWorkspacePath(app + "/.worktrees/drift"))
   }
 
+  func testTheBranchBelowTheNameIsChangedForAnother() async throws {
+    for name in ["ready", "theirs"] { try git("branch", name, "main") }
+    try git("push", "-q", "origin", "theirs")
+    try git("branch", "-q", "-D", "theirs")
+    await model.rescan()
+    open()
+    try await window.press(row("app"))
+    try await window.choose("ready", fromMenu: "branch-menu")
+    try await window.waitFor("Checked out ready")
+    XCTAssertEqual(try git("branch", "--show-current"), "ready")
+    try await waitUntil { self.window.item("ready", ofMenu: "branch-menu")?.state == .on }
+    try await finishWork(in: app)
+    try await window.choose("origin/theirs", fromMenu: "branch-menu")
+    try await window.waitFor("Created theirs")
+    XCTAssertEqual(try git("rev-parse", "--abbrev-ref", "theirs@{upstream}"), "origin/theirs")
+    try await window.choose("work", fromMenu: "branch-menu")
+    try await waitUntil { self.window.isSelected("worktree-\(self.work)") }
+    XCTAssertEqual(try git("branch", "--show-current"), "theirs", "The one that has it is shown instead")
+  }
+
+  func testTheListOfBranchesInTheDetailsHasTheSameActions() async throws {
+    try git("branch", "ready", "main")
+    await model.rescan()
+    open()
+    try await window.press(row("app"))
+    browser.section = .branches
+    try await window.choose("New Branch from Here…", from: "branch-local:ready")
+    let sheet = try await waitForSheet()
+    try await waitUntil { self.window.element("new-branch-name", in: sheet) != nil }
+    window.type("more", into: sheet)
+    try await press("create-branch", in: sheet)
+    try await window.waitFor("Created more")
+    try await window.choose("Check Out in Main Checkout", from: "branch-local:ready")
+    try await window.waitFor("Checked out ready")
+  }
+
   func testAWorkspaceIsFetchedPulledAndCleanedUpAtOnce() async throws {
     let id = try XCTUnwrap(model.workspaces.first).id
     try git("remote", "add", "origin", root.path + "/gone.git", at: path("library"))
