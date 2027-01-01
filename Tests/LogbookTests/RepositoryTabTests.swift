@@ -339,6 +339,33 @@ final class SessionActivityTests: XCTestCase {
     XCTAssertEqual(tab.checkout(in: entry)?.id, app)
   }
 
+  func testActionsGoWhereABranchIsCheckedOutMeanwhile() async throws {
+    let repository = URL(fileURLWithPath: app)
+    for name in ["idle", "other"] { try runGit(["branch", name], at: repository) }
+    try runGit(["tag", "v1"], at: repository)
+    open()
+    tabs.open(try XCTUnwrap(model.repositories.first), at: work)
+    let tab = tabs.repositories[0]
+    try await window.press("branch-local:idle")
+    let new = canonicalWorkspacePath(app) + "/.trees/idle"
+    try runGit(["worktree", "add", "-q", new, "idle"], at: repository)
+    await model.rescan()
+    let entry = try XCTUnwrap(model.repositories.first { $0.path == app })
+    try await waitUntil { tab.checkout(in: entry)?.id == new }
+    tabs.editor[new].confirmation = .init(
+      action: .fetch, question: .init(title: "About the new one", explanation: "", confirm: "Yes", cancel: "No"))
+    try await waitUntil { self.window.panel.attachedSheet != nil }
+    tabs.editor[new].confirmation = nil
+    try await waitUntil { self.window.panel.attachedSheet == nil }
+    tab.show(.tag("v1"), in: entry)
+    XCTAssertEqual(tab.checkout(in: entry)?.id, new, "It was shown last")
+    tab.show(.checkout(new), in: entry)
+    try runGit(["worktree", "remove", "--force", new], at: repository)
+    await model.rescan()
+    let without = try XCTUnwrap(model.repositories.first { $0.path == app })
+    XCTAssertEqual(tab.checkout(in: without)?.id, app, "That is what is shown in its place")
+  }
+
   func testShowsEverythingInTheRepository() async throws {
     let repository = root.appendingPathComponent("app")
     try Data("put aside\n".utf8).write(to: repository.appendingPathComponent("later.txt"))

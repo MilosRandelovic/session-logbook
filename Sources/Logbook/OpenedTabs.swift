@@ -102,13 +102,13 @@ package enum WindowTab: Hashable {
   }
 
   func show(_ item: RepositoryOutline.Item, in repository: RepositoryEntry) {
+    lastCheckout = checkout(in: repository)?.id
     picked = item
     if case .branch(let id) = item, browser.branches.value(for: RepositoryBrowser.repositorySubject(of: repository)) == nil {
       // It is shown as soon as the branches are read.
       browser.show(id, of: repository)
     } else if case .place(let place) = detail(in: repository) {
       browser.show(place.id, of: repository)
-      if let checkout = place.checkout { lastCheckout = checkout.id }
     }
   }
 
@@ -125,9 +125,11 @@ package enum WindowTab: Hashable {
     return (repository.main ?? repository.checkouts.first).map { .checkout($0.id) }
   }
 
-  /// What a stash or another branch goes into: the checkout that was shown last, or the main one.
+  /// The checkout that actions change: the one that is shown, or for a stash or a branch without one, the one that was shown last, or the main
+  /// one. A branch that is shown can be checked out meanwhile.
   func checkout(in repository: RepositoryEntry) -> CheckoutEntry? {
-    repository.checkouts.first { $0.id == lastCheckout } ?? repository.main
+    if case .place(.checkout(let checkout)) = detail(in: repository) { return checkout }
+    return repository.checkouts.first { $0.id == lastCheckout } ?? repository.main
   }
 
   /// Nil when the repository couldn’t be read.

@@ -8,7 +8,7 @@ struct HistoryView: View {
   let editor: CheckoutEditor
   let repository: RepositoryEntry
   let place: RepositoryPlace
-  /// The checkout whose feedback is shown around this.
+  /// The checkout that actions change. For a branch without one it is the checkout that was shown last, or the main one.
   let actingOn: CheckoutEntry?
   let preferences: UserDefaults
   let checksRunner: (_ checkout: CheckoutEntry) -> (() -> Void)?

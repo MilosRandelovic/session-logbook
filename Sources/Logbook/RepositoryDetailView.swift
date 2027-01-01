@@ -90,7 +90,7 @@ struct PlaceView: View {
   let preferences: UserDefaults
   let repository: RepositoryEntry
   let place: RepositoryPlace
-  /// What is done here is done in this checkout, which for a branch without one is another.
+  /// The checkout that actions change. For a branch without one it is the checkout that was shown last, or the main one.
   let actingOn: CheckoutEntry?
   let isInOwnTab: Bool
   var note = ""
