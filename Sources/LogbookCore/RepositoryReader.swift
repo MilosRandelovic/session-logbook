@@ -40,12 +40,16 @@ public struct RepositoryReader: Sendable {
   }
 
   func commits(_ revisions: [String], limit: Int, at directory: OwnedDirectory, options: [String] = []) throws -> [Commit] {
-    let output = try git(
-      [
-        "log", "-z", "--date-order", "--decorate=full", "--no-show-signature", "--ignore-missing", "--max-count=\(limit)",
-        "--format=" + RepositoryContentsParser.historyFormat,
-      ] + options + ["--end-of-options"] + revisions + ["--"], at: directory)
+    let output = try git(["log"] + Self.historyOptions(limit: limit) + options + ["--end-of-options"] + revisions + ["--"], at: directory)
     return try RepositoryContentsParser.history(output)
+  }
+
+  /// What `git log` needs to print commits the way the parser reads them.
+  static func historyOptions(limit: Int) -> [String] {
+    [
+      "-z", "--date-order", "--decorate=full", "--no-show-signature", "--ignore-missing", "--max-count=\(limit)",
+      "--format=" + RepositoryContentsParser.historyFormat,
+    ]
   }
 
   public func details(of commit: String, at path: String, in workspaces: [WorkspaceRoot]) throws -> CommitDetails {

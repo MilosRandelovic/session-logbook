@@ -114,12 +114,7 @@ extension RepositoryReader {
         at: directory))
   }
 
-  private static func searchOptions(limit: Int) -> [String] {
-    [
-      "-z", "--date-order", "--decorate=full", "--no-show-signature", "--ignore-missing", "--no-ext-diff", "--no-textconv",
-      "--max-count=\(limit)", "--format=" + RepositoryContentsParser.historyFormat,
-    ]
-  }
+  private static func searchOptions(limit: Int) -> [String] { historyOptions(limit: limit) + ["--no-ext-diff", "--no-textconv"] }
 
   private static func pathspec(containing text: String) -> String {
     ":(icase)*" + text.map { #"\*?["#.contains($0) ? "\\\($0)" : String($0) }.joined() + "*"

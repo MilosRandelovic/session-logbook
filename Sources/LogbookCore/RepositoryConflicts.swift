@@ -202,16 +202,22 @@ extension RepositoryReader {
   }
 
   func conflict(in file: ChangedFile, at directory: OwnedDirectory) throws -> (shown: FileConflict, text: ConflictedText?) {
-    let entries = RepositoryContentsParser.paths(try git(["ls-files", "--unmerged", "-z", "--", file.path], at: directory))
-    let stages = Set(entries.compactMap { $0.split(separator: "\t").first?.last })
-    guard !stages.isEmpty else { throw LogbookError.invalid("The conflict in \(file.path) is solved already.") }
-    let whole = FileConflict.whole(hasOurs: stages.contains("2"), hasTheirs: stages.contains("3"))
-    guard stages.isSuperset(of: ["2", "3"]), let contents = try directory.contents(at: file.path, limit: largestConflict),
+    let (hasOurs, hasTheirs) = try sides(of: file, at: directory)
+    let whole = FileConflict.whole(hasOurs: hasOurs, hasTheirs: hasTheirs)
+    guard hasOurs, hasTheirs, let contents = try directory.contents(at: file.path, limit: largestConflict),
       !contents.prefix(8_000).contains(0)
     else { return (whole, nil) }
     let text = ConflictedText(contents)
     guard !text.isUnclear else { return (.unclear, nil) }
     return (text.parts.isEmpty ? .edited : .parts(text.shown), text)
+  }
+
+  /// Which sides of a conflict still have the file.
+  func sides(of file: ChangedFile, at directory: OwnedDirectory) throws -> (hasOurs: Bool, hasTheirs: Bool) {
+    let entries = RepositoryContentsParser.paths(try git(["ls-files", "--unmerged", "-z", "--", file.path], at: directory))
+    let stages = Set(entries.compactMap { $0.split(separator: "\t").first?.last })
+    guard !stages.isEmpty else { throw LogbookError.invalid("The conflict in \(file.path) is solved already.") }
+    return (stages.contains("2"), stages.contains("3"))
   }
 }
 
@@ -240,9 +246,7 @@ extension RepositoryWriter {
   {
     try write(path, in: workspaces) { directory in
       // It can also be a folder by now, or have been edited into something that is neither side.
-      guard case (let hasOurs, let hasTheirs)? = try sides(of: file, at: directory) else {
-        throw LogbookError.invalid("The conflict in \(file.path) is solved already.")
-      }
+      let (hasOurs, hasTheirs) = try reader.sides(of: file, at: directory)
       let before = try index(at: directory)
       let wasThere = try directory.information(at: file.path) != nil
       let store = DiscardedFiles(checkout: directory, gitDirectory: try reader.gitDirectory(of: directory), startingAt: now())
@@ -262,12 +266,6 @@ extension RepositoryWriter {
       let held = HeldFile(path: file.path, wasThere: wasThere, staged: after[file.path])
       return UndoableChange(.chosen(held, folder: store.name, before.changes(to: after)))
     }
-  }
-
-  private func sides(of file: ChangedFile, at directory: OwnedDirectory) throws -> (hasOurs: Bool, hasTheirs: Bool)? {
-    let entries = RepositoryContentsParser.paths(try git(["ls-files", "--unmerged", "-z", "--", file.path], at: directory))
-    let stages = Set(entries.compactMap { $0.split(separator: "\t").first?.last })
-    return stages.isEmpty ? nil : (stages.contains("2"), stages.contains("3"))
   }
 
   func unsolve(_ change: SolvedConflict, in directory: OwnedDirectory) throws {
