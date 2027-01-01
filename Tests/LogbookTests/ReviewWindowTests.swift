@@ -107,6 +107,23 @@ final class ReviewWindowTests: RepositoryWindowTestCase {
     XCTAssertEqual(try store.reviews().comments, [])
   }
 
+  func testALineIsCommentedOnWithTheKeyboard() async throws {
+    show(.comparison)
+    try await window.press("line-0-1")
+    try await window.waitFor("comment-text")
+    try await window.press("line-0-1")
+    try await waitUntil { self.reviews.openEditors.isEmpty }
+    window.press(.downArrow)
+    await window.settle()
+    window.type(" ")
+    try await window.waitFor("comment-text")
+    let editor = try XCTUnwrap(reviews.openEditors.first)
+    XCTAssertEqual(editor, .new(subject, .init(path: "a.txt", line: 2, code: "2")))
+    await window.settle()
+    window.type("a b")
+    try await waitUntil { self.reviews.texts[editor] == "a b" }
+  }
+
   func testSaysWhoAskedForAReviewAndFinishesIt() async throws {
     try store.requestReview(ofWork: claim.id, note: "The second line")
     await model.refresh()

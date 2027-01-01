@@ -159,8 +159,10 @@ struct CommentCard: View {
 struct CommentEditor: View {
   let editor: ReviewModel.Editor
   let model: ReviewModel
-  @FocusState private var isFocused: Bool
+  /// The editor that is typed in, which the lines around it have to leave the keys to.
+  let focus: FocusState<ReviewModel.Editor?>.Binding
 
+  private var isFocused: Bool { focus.wrappedValue == editor }
   private var text: String { model.texts[editor] ?? "" }
   private var isBlank: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
   private var isNew: Bool { if case .new = editor { true } else { false } }
@@ -168,7 +170,7 @@ struct CommentEditor: View {
   var body: some View {
     VStack(alignment: .trailing, spacing: 8) {
       TextEditor(text: Binding(get: { text }, set: { model.edit(editor, text: $0) })).font(.body).scrollContentBackground(.hidden).focused(
-        $isFocused
+        focus, equals: editor
       ).frame(height: 48).accessibilityLabel("Comment").accessibilityIdentifier("comment-text")
       HStack(spacing: 10) {
         Button("Cancel") { model.cancel(editor) }.accessibilityIdentifier("cancel-comment")
@@ -176,8 +178,8 @@ struct CommentEditor: View {
           isFocused ? KeyboardShortcut(.return, modifiers: .command) : nil
         ).accessibilityIdentifier("save-comment")
       }
-    }.padding(10).reviewBox(Color.accentColor, background: Color(nsColor: .textBackgroundColor)).onAppear { isFocused = true }.onExitCommand
-    { if isBlank { model.cancel(editor) } }
+    }.padding(10).reviewBox(Color.accentColor, background: Color(nsColor: .textBackgroundColor)).onAppear { focus.wrappedValue = editor }
+      .onExitCommand { if isBlank { model.cancel(editor) } }
   }
 }
 

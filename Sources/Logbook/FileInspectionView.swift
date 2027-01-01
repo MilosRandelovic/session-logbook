@@ -23,7 +23,7 @@ struct FileInspectionView: View {
   var body: some View {
     VStack(spacing: 0) {
       HStack(spacing: 10) {
-        Button("Back", systemImage: "chevron.left") { browser.inspections.removeLast() }.labelStyle(.iconOnly).keyboardShortcut(
+        Button("Back", systemImage: "chevron.left") { _ = browser.inspections.popLast() }.labelStyle(.iconOnly).keyboardShortcut(
           .cancelAction
         ).help("Back").accessibilityIdentifier("close-inspection")
         Text(inspection.file.path.pathComponents.last ?? "").fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
@@ -223,7 +223,13 @@ private struct FileHistoryView: View {
             }.id(item.id)
           }
         }.padding(8)
-      }.movesWithArrowKeys($isFocused, in: proxy, rows: { commits.map(\.id) }, picked: { picked?.id }) { pickedCommit = $0 }
+      }.movesWithArrowKeys($isFocused, in: proxy, rows: { commits.map(\.id) }, picked: { picked?.id }) { pickedCommit = $0 }.onKeyPress(
+        .return
+      ) {
+        guard let picked else { return .ignored }
+        show(picked.id)
+        return .handled
+      }
     }
   }
 

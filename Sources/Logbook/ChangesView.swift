@@ -112,7 +112,7 @@ struct ChangesView: View {
           guard let file = browser.file, let box = box(of: file), contents.canToggle(file), !isBusy else { return .ignored }
           box.toggle()
           return .handled
-        }
+        }.onDeleteCommand { if let edit, let file = browser.file, file.canBeDiscarded, !isBusy { edit(.discard([file])) } }
       }
     } else {
       Color.clear

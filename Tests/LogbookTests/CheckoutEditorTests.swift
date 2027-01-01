@@ -284,8 +284,8 @@ import XCTest
     try await pressUndo(leaving: 1)
     XCTAssertEqual(editor[work].failure, "notes.txt has changed since, so this can’t be undone.")
     try FileManager.default.removeItem(atPath: work + "/notes.txt")
-    // While something else is done, it does nothing.
-    let other = editor.perform(.fetch, in: work, of: model.workspaces)
+    // While something else is done, it does nothing. This one fails, as nothing is followed.
+    let other = editor.perform(.pull, in: work, of: model.workspaces)
     try await pressUndo(leaving: 1)
     await other?.value
     XCTAssertNil(text("notes.txt"))
@@ -400,6 +400,28 @@ import XCTest
     try await window.press("toggle-staged-notes.txt")
     try await window.waitFor("edit-failure")
     XCTAssertTrue(window.isSelected("staged-notes.txt"), "It is still there")
+  }
+
+  func testLinesArePickedAndFilesDiscardedWithTheKeyboard() async throws {
+    try write("one\ntwo\nthree\n", to: "notes.txt")
+    try await openFileStatus()
+    try await window.moveKeyboard(to: "line-0-0")
+    window.press(.downArrow)
+    window.press(.downArrow)
+    await window.settle()
+    window.type(" ")
+    try await window.press("Stage 2 Lines")
+    try await window.waitFor("staged-notes.txt")
+    XCTAssertEqual(String(decoding: try fixtureGit(["show", ":notes.txt"], at: URL(fileURLWithPath: work)), as: UTF8.self), "one\nthree\n")
+    try await waitUntil { !self.editor[self.work].isWorking }
+    try await window.moveKeyboard(to: "staged-notes.txt")
+    window.press(.delete)
+    await window.settle()
+    XCTAssertEqual(text("notes.txt"), "one\ntwo\nthree\n", "What is staged is unstaged first")
+    try await window.moveKeyboard(to: "file-notes.txt")
+    window.press(.delete)
+    try await window.waitFor("Discarded notes.txt")
+    XCTAssertEqual(text("notes.txt"), "one\nthree\n")
   }
 
   func testTheEditMenuForgetsACheckoutThatIsNoLongerShown() async throws {

@@ -75,6 +75,10 @@ private struct HunkList: View {
   let edit: ((_ action: CheckoutAction) -> Void)?
   let review: Review?
   @State private var selection = LineSelection()
+  /// The line that the keyboard is at.
+  @State private var current: CommentPlacement.Line?
+  @FocusState private var isFocused: Bool
+  @FocusState private var focusedEditor: ReviewModel.Editor?
   private let language: CodeLanguage?
 
   init(file: ChangedFile, hunks: [FileDifference.Hunk], isBusy: Bool, edit: ((_ action: CheckoutAction) -> Void)?, review: Review?) {
@@ -105,6 +109,25 @@ private struct HunkList: View {
             return [.line(line)] + (remarks.byLine[line] ?? [])
           } + [.end(hunk)]
       }
+  }
+
+  /// The lines something can be done with.
+  private var usable: [Row] {
+    guard edit != nil || review != nil else { return [] }
+    return hunks.indices.flatMap { hunk in
+      hunks[hunk].lines.indices.filter {
+        let line = hunks[hunk].lines[$0]
+        return review != nil ? line.position(in: file.path) != nil : line.kind != .context
+      }.map { .line(.init(hunk: hunk, index: $0)) }
+    }
+  }
+
+  /// Picks a line, or opens the editor for a comment on it.
+  private func use(_ line: CommentPlacement.Line, _ extent: LineSelection.Extent) {
+    (isFocused, current) = (true, line)
+    let lines = hunks[line.hunk].lines
+    guard let review else { return selection.pick(line.index, in: line.hunk, of: lines, extent) }
+    if let position = lines[line.index].position(in: file.path) { review.model.toggleEditor(at: position, of: review.subject) }
   }
 
   /// The comments on this file and the editors that are open in it, by the line they belong to.
@@ -151,13 +174,18 @@ private struct HunkList: View {
           ForEach(rows(with: remarks)) { row in
             switch row {
             case .heading(let hunk): heading(hunk)
-            case .line(let place): line(place.index, in: place.hunk).modifier(HunkEdge())
+            case .line(let place):
+              line(place.index, in: place.hunk).overlay(alignment: .leading) {
+                if isFocused, current == place { Rectangle().fill(Color.accentColor).frame(width: 3).accessibilityHidden(true) }
+              }.modifier(HunkEdge())
             case .comment(let id, let isApart):
               if let review, let comment = remarks.comments[id] {
                 CommentCard(comment: comment, review: review, isApart: isApart).modifier(HunkEdge(isShown: !isApart))
               }
             case .editor(let editor, let isApart):
-              if let review { CommentEditor(editor: editor, model: review.model).modifier(HunkEdge(isShown: !isApart)) }
+              if let review {
+                CommentEditor(editor: editor, model: review.model, focus: $focusedEditor).modifier(HunkEdge(isShown: !isApart))
+              }
             case .end:
               UnevenRoundedRectangle(bottomLeadingRadius: 7, bottomTrailingRadius: 7).stroke(Color(nsColor: .separatorColor)).frame(
                 height: 8
@@ -165,16 +193,32 @@ private struct HunkList: View {
             }
           }
         }.padding(.horizontal, 14)
+      }.movesWithArrowKeys($isFocused, in: proxy) {
+        usable
+      } picked: {
+        current.map(Row.line)
+      } pick: {
+        if case .line(let line) = $0 { current = line }
+      }.onKeyPress(.space) {
+        guard focusedEditor == nil, let current, usable.contains(.line(current)) else { return .ignored }
+        use(current, .also)
+        return .handled
       }.onChange(of: pickedRow(among: remarks), initial: true) { _, row in if let row { proxy.scrollTo(row, anchor: .center) } }
-    }.onChange(of: file.id) { selection = LineSelection() }.onChange(of: hunks) { selection = LineSelection() }
+    }.onChange(of: review?.model.openEditors.isEmpty) { _, areClosed in
+      // The keyboard goes on from the line that the comment is on.
+      if areClosed == true, current != nil { isFocused = true }
+    }.onChange(of: file.id) { (selection, current) = (LineSelection(), nil) }.onChange(of: hunks) {
+      (selection, current) = (LineSelection(), nil)
+    }
   }
 
   @ViewBuilder private func line(_ index: Int, in hunk: Int) -> some View {
     let (lines, picked) = (hunks[hunk].lines, selection.lines(in: hunk))
     let line = DifferenceLine(line: lines[index], language: language)
-    if let review, let position = lines[index].position(in: file.path) {
+    let place = CommentPlacement.Line(hunk: hunk, index: index)
+    if review != nil, lines[index].position(in: file.path) != nil {
       CommentableLine(identifier: "line-\(hunk)-\(index)") {
-        review.model.toggleEditor(at: position, of: review.subject)
+        use(place, .only)
       } content: {
         line
       }
@@ -191,9 +235,9 @@ private struct HunkList: View {
         }
       }.contentShape(Rectangle()).onTapGesture {
         let modifiers = NSEvent.modifierFlags
-        selection.pick(index, in: hunk, of: lines, modifiers.contains(.shift) ? .through : modifiers.contains(.command) ? .also : .only)
+        use(place, modifiers.contains(.shift) ? .through : modifiers.contains(.command) ? .also : .only)
       }.accessibilityAddTraits(lines[index].kind == .context ? [] : isPicked ? [.isButton, .isSelected] : .isButton).accessibilityAction {
-        selection.pick(index, in: hunk, of: lines, .also)
+        use(place, .also)
       }.accessibilityIdentifier("line-\(hunk)-\(index)")
     }
   }

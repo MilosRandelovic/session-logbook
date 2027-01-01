@@ -151,6 +151,7 @@ import XCTest
 
   enum Key: UInt16 {
     case returnKey = 36
+    case delete = 51
     case escape = 53
     case downArrow = 125
     case upArrow = 126
@@ -158,6 +159,7 @@ import XCTest
     var characters: String {
       switch self {
       case .returnKey: "\r"
+      case .delete: "\u{7F}"
       case .escape: "\u{1B}"
       case .downArrow: "\u{F701}"
       case .upArrow: "\u{F700}"

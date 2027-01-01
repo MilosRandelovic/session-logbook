@@ -165,7 +165,7 @@ The search field above **History** finds commits by their message, author, paths
 
 ### Stage and commit
 
-**File Status** has the changed files in two lists: what the next commit takes, and what it leaves out. The checkbox of a file, or the space bar, moves it from one to the other. A file can be in both, when only a part of its changes is staged. The buttons above each hunk stage or discard that hunk. Click a changed line to stage or discard only that line; with Shift the lines up to it are picked as well, and with Command it is added to the picked ones. A file that goes through a filter of your own Git configuration, such as one in Git LFS, can only be staged or discarded as a whole.
+**File Status** has the changed files in two lists: what the next commit takes, and what it leaves out. The checkbox of a file, or the space bar, moves it from one to the other. The Delete key discards the picked file. A file can be in both, when only a part of its changes is staged. The buttons above each hunk stage or discard that hunk. Click a changed line to stage or discard only that line; with Shift the lines up to it are picked as well, and with Command it is added to the picked ones. With the keyboard, the arrow keys move from line to line and the space bar picks one. A file that goes through a filter of your own Git configuration, such as one in Git LFS, can only be staged or discarded as a whole.
 
 Write the message in the field at the bottom and press **Commit** or ⌘Return. Git makes the commit with your own configuration, so your hooks, filters and signing key apply, and what a hook says when it refuses a commit appears above the message. **Amend Last Commit** puts what is staged into the last commit instead, as long as that commit is only on this branch. Logbook commits only on the branch you see, and amends only the commit you chose, so it refuses when somebody else was faster.
 
@@ -185,7 +185,7 @@ Conflicts are listed first in **File Status**. Each shows both versions of every
 
 ### Review what an agent did
 
-**Against main** is where you review a branch. Click a line to comment on it, and tick the files you have looked at; a file you ticked is new again once the branch changes it further. A session can ask for a review with a note about what to look at, which appears above the files and beside its worktree.
+**Against main** is where you review a branch. Click a line to comment on it, or press the space bar on the one that the arrow keys lead to, and tick the files you have looked at; a file you ticked is new again once the branch changes it further. A session can ask for a review with a note about what to look at, which appears above the files and beside its worktree.
 
 Nothing you write reaches the session before you press **Send Comments**. They arrive as one message in its [inbox](#cross-harness-messages-preview), and a session without an open inbox finds them when it reads its review. Its answers appear under your comments, with the commit that solved each. **Finish Without Comments** tells it that you have none. When no session works on the branch, **Copy Comments** takes them to the clipboard.
 
