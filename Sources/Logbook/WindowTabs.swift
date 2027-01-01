@@ -1,51 +1,118 @@
 import AppKit
+import LogbookCore
 import SwiftUI
-
-package enum WindowTab: String, CaseIterable, Identifiable {
-  case repositories = "Repositories"
-  case activity = "Activity"
-
-  package var id: String { rawValue }
-  var symbol: String {
-    switch self {
-    case .repositories: "list.bullet"
-    case .activity: "waveform.path.ecg"
-    }
-  }
-}
 
 /// The tabs at the top of the window, in the place of its title bar.
 struct WindowTabStrip: View {
-  @Binding var selection: WindowTab
+  let tabs: OpenedTabs
+  let workspaces: [WorkspaceRoot]
+  let repositories: [RepositoryEntry]
   let isFullScreen: Bool
   static let height: CGFloat = 52
 
   var body: some View {
+    let current = tabs.current(in: repositories)
     HStack(alignment: .bottom, spacing: 2) {
-      ForEach(WindowTab.allCases) { tab in
-        WindowTabButton(title: tab.rawValue, symbol: tab.symbol, isSelected: selection == tab) { selection = tab }.accessibilityIdentifier(
-          "tab-\(tab.rawValue.lowercased())")
+      Group {
+        fixedTab("Repositories", symbol: "list.bullet", .repositories, current)
+        fixedTab("Activity", symbol: "waveform.path.ecg", .activity, current)
+        if !repositories.isEmpty { Divider().frame(height: 20).padding(.horizontal, 8).padding(.bottom, 11) }
+      }.layoutPriority(1)
+      ForEach(tabs.listed(in: repositories), id: \.tab.id) { tab, repository in
+        RepositoryTabButton(
+          repository: repository, isSelected: current == .repository(tab.id), select: { tabs.selection = .repository(tab.id) },
+          close: { tabs.close(tab.id, in: repositories) })
       }
+      if !repositories.isEmpty { openMenu.layoutPriority(1) }
       Spacer(minLength: 0)
     }.padding(.leading, isFullScreen ? 12 : 92).padding(.trailing, 12).frame(height: Self.height, alignment: .bottom).background(
       Color.sidebarBackground.overlay(Color.primary.opacity(0.04))
     ).overlay(alignment: .bottom) { Divider() }
   }
+
+  private func fixedTab(_ title: String, symbol: String, _ tab: WindowTab, _ current: WindowTab) -> some View {
+    Button {
+      tabs.selection = tab
+    } label: {
+      Label(title, systemImage: symbol).tabTitle(isSelected: current == tab).fixedSize().padding(.horizontal, 14).frame(
+        height: TabShape.height
+      ).contentShape(Rectangle())
+    }.buttonStyle(.plain).background(TabShape(isSelected: current == tab)).accessibilityAddTraits(current == tab ? .isSelected : [])
+      .accessibilityIdentifier("tab-\(title.lowercased())")
+  }
+
+  private var openMenu: some View {
+    Menu {
+      ForEach(workspaces) { workspace in
+        Section(workspace.name) {
+          ForEach(repositories.filter { $0.workspaceID == workspace.id }) { repository in Button(repository.name) { tabs.open(repository) }
+          }
+        }
+      }
+    } label: {
+      Image(systemName: "plus").foregroundStyle(.secondary)
+    }.menuStyle(.button).menuIndicator(.hidden).buttonStyle(.plain).frame(width: 34, height: TabShape.height).fixedSize().help(
+      "Open a repository in a tab"
+    ).accessibilityLabel("Open a repository in a tab").accessibilityIdentifier("tab-open")
+  }
 }
 
-private struct WindowTabButton: View {
-  let title: String
-  let symbol: String
+private struct RepositoryTabButton: View {
+  let repository: RepositoryEntry
   let isSelected: Bool
-  let action: () -> Void
+  let select: () -> Void
+  let close: () -> Void
 
   var body: some View {
-    Button(action: action) {
-      Label(title, systemImage: symbol).fontWeight(isSelected ? .semibold : .regular).foregroundStyle(isSelected ? .primary : .secondary)
-        .padding(.horizontal, 14).frame(height: 42).contentShape(Rectangle())
-    }.buttonStyle(.plain).background {
-      if isSelected { UnevenRoundedRectangle(topLeadingRadius: 8, topTrailingRadius: 8).fill(Color.detailBackground) }
-    }.accessibilityAddTraits(isSelected ? .isSelected : [])
+    HStack(spacing: 0) {
+      Button(action: select) {
+        HStack(spacing: 7) {
+          if let state = repository.tabState { Circle().fill(state.color).frame(width: 7, height: 7).accessibilityHidden(true) }
+          Text(repository.name).lineLimit(1).truncationMode(.middle).tabTitle(isSelected: isSelected)
+          Spacer(minLength: 0)
+        }.padding(.leading, 12).frame(maxHeight: .infinity).contentShape(Rectangle())
+      }.buttonStyle(.plain).accessibilityLabel(repository.name).accessibilityValue(repository.tabState?.rawValue ?? "")
+        .accessibilityAddTraits(isSelected ? .isSelected : []).accessibilityIdentifier("tab-\(repository.id)")
+      Button(action: close) {
+        Image(systemName: "xmark").font(.caption.weight(.medium)).foregroundStyle(.secondary).frame(width: 30).frame(maxHeight: .infinity)
+          .contentShape(Rectangle())
+      }.buttonStyle(.plain).keyboardShortcut(isSelected ? KeyboardShortcut("w") : nil).help("Close tab").accessibilityLabel(
+        "Close \(repository.name)")
+    }.frame(minWidth: 64, maxWidth: 184).frame(height: TabShape.height).background(TabShape(isSelected: isSelected)).help(
+      repository.path.abbreviatedPath)
+  }
+}
+
+private struct TabShape: View {
+  let isSelected: Bool
+  static let height: CGFloat = 42
+
+  var body: some View { if isSelected { UnevenRoundedRectangle(topLeadingRadius: 8, topTrailingRadius: 8).fill(Color.detailBackground) } }
+}
+
+private extension View {
+  func tabTitle(isSelected: Bool) -> some View {
+    fontWeight(isSelected ? .semibold : .regular).foregroundStyle(isSelected ? .primary : .secondary)
+  }
+}
+
+extension RepositoryEntry {
+  /// What the dot on a tab stands for.
+  enum TabState: String {
+    case changed = "Uncommitted changes"
+    case behind = "Behind its remote"
+
+    var color: Color {
+      switch self {
+      case .changed: .accentColor
+      case .behind: .orange
+      }
+    }
+  }
+
+  var tabState: TabState? {
+    if checkouts.contains(where: { ($0.status.changes?.count ?? 0) > 0 }) { return .changed }
+    return (main?.status.upstream?.behind ?? 0) > 0 ? .behind : nil
   }
 }
 

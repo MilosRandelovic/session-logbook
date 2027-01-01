@@ -9,13 +9,17 @@ struct RepositoryDetailView: View {
   let repository: RepositoryEntry
   /// Nil when the repository couldn’t be read.
   let checkout: CheckoutEntry?
+  let open: () -> Void
 
   var body: some View {
     VStack(spacing: 0) {
       DetailHeader(
         title: repository.name, subtitle: checkout?.branchName ?? repository.summary,
         symbol: checkout == nil ? nil : "arrow.triangle.branch"
-      ) { if let checkout { BadgeRow(badges: RepositoryBadge.badges(for: checkout, in: repository)) } }
+      ) {
+        if let checkout { BadgeRow(badges: RepositoryBadge.badges(for: checkout, in: repository)) }
+        Button("Open in Tab", action: open).buttonStyle(.borderedProminent).accessibilityIdentifier("open-in-tab")
+      }
       Divider()
       if let checkout {
         PlaceView(

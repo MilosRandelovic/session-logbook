@@ -27,6 +27,8 @@ import Observation
 
   let history = Loader<Subject, History>()
   let branches = Loader<Subject, [Branch]>()
+  let stashes = Loader<Subject, [Stash]>()
+  let tags = Loader<Subject, [Tag]>()
   /// The files of the row picked in the history, of File Status, and of the comparison with the default branch.
   let picked: ChangesBrowser
   let uncommitted: ChangesBrowser
@@ -69,6 +71,28 @@ import Observation
     await branches.load(Subject(repository: repository.id, checkout: "")) {
       try reader.branches(at: path, in: workspaces, defaultBranch: defaultBranch)
     }
+  }
+}
+
+extension RepositoryBrowser {
+  /// The branches, stashes and tags, each as soon as it is there.
+  func loadReferences(of repository: RepositoryEntry, in workspaces: [WorkspaceRoot]) async {
+    async let branches: Void = loadBranches(of: repository, in: workspaces)
+    async let stashes: Void = loadStashes(of: repository, in: workspaces)
+    async let tags: Void = loadTags(of: repository, in: workspaces)
+    _ = await (branches, stashes, tags)
+  }
+
+  private func loadStashes(of repository: RepositoryEntry, in workspaces: [WorkspaceRoot]) async {
+    guard let path = repository.readablePath(preferring: repository.path) else { return stashes.clear() }
+    let reader = reader
+    await stashes.load(Subject(repository: repository.id, checkout: "")) { try reader.stashes(at: path, in: workspaces) }
+  }
+
+  private func loadTags(of repository: RepositoryEntry, in workspaces: [WorkspaceRoot]) async {
+    guard let path = repository.readablePath(preferring: repository.path) else { return tags.clear() }
+    let reader = reader
+    await tags.load(Subject(repository: repository.id, checkout: "")) { try reader.tags(at: path, in: workspaces) }
   }
 }
 

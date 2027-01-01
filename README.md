@@ -10,6 +10,7 @@ A **workspace** is a folder and the repositories listed under it. A **theme** is
 
 - Every repository in one list, grouped by workspace, with its branch, uncommitted changes, commits to pull and push, and the agent working in it
 - Linked worktrees under their repository, each with who works there or what is left of it
+- A tab for any repository you open, with its sessions, checkouts, branches, stashes and tags beside their files and history
 - One history graph for all checkouts of a repository, with their uncommitted changes at the top, and the files and differences of each commit
 - First-class **Themes**, **Repositories**, and **Sessions** views of the work in them
 - Cross-repository pull-request and check-status summaries for each theme
@@ -131,9 +132,22 @@ The **Repositories** tab lists the repositories of the configuration file, group
 - **Merged** means that the default branch, here or as last fetched from `origin`, has every commit of a branch that had commits of its own.
 - **Active** means that a session's claim says it is working there, or that an agent's session was active there within the last hour.
 
-Select a repository or a worktree for its details: **File Status** shows its uncommitted files, **History** the commits of all checkouts of the repository in one graph, and **Branches** the local and remote branches. The details are read-only. Right-click a repository or a worktree and choose **Clean Up…** to remove branches and worktrees that are no longer needed.
+Select a repository or a worktree for its details: **File Status** shows its uncommitted files, **History** the commits of all checkouts of the repository in one graph, and **Branches** the local and remote branches. The details are read-only. Double-click it, or press **Open in Tab**, to [open the repository in a tab](#opened-repositories). Right-click a repository or a worktree and choose **Clean Up…** to remove branches and worktrees that are no longer needed.
 
 The **+** button adds a repository to the workspace whose folder it is in, or adds a workspace. A repository that a claim names but the file doesn't list appears under **Not in config**, with a button to add it. To take one off the list, right-click it and choose **Remove from Workspace**; its folder stays.
+
+### Opened repositories
+
+An opened repository has a tab of its own beside **Repositories** and **Activity**. The **+** after the tabs opens another one, and the **×** on a tab or ⌘W closes it. Logbook opens the same tabs again the next time it starts. The dot on a tab is blue while a checkout of the repository has uncommitted changes, and orange while the main checkout is behind its remote.
+
+The sidebar lists what is in the repository, and the field above it searches all of it:
+
+- **Checkouts**: the main checkout and the linked worktrees.
+- **Sessions**: the sessions with a claim in the repository, and for a month those that have finished. Select one to see its summary, where it works and when it last did something. **Show Its Worktree** goes to the checkout it works in.
+- **Branches**, and a section for each remote with its branches. A branch that is checked out in a worktree shows that worktree.
+- **Stashes** and **Tags**, each with the files it changed.
+
+The details of a checkout are those of the **Repositories** tab, with **Against main** in place of **Branches**. It is named after the default branch and shows every file a branch changed since it left that branch, as far as it is committed. A branch that isn't checked out has its own history and this comparison.
 
 ## Archive and local cleanup
 

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import XCTest
 
 @testable import Logbook
 @testable import LogbookCore
@@ -70,11 +71,48 @@ import SwiftUI
     menu.performActionForItem(at: menu.indexOfItem(withTitle: title))
   }
 
-  private func menu(of name: String) -> NSMenu? {
+  private func location(of name: String) -> NSPoint? {
     let selector = NSSelectorFromString("accessibilityFrame")
-    guard let content = panel.contentView, let element = element(name) else { return nil }
+    guard let element = element(name) else { return nil }
     let frame = unsafeBitCast(element.method(for: selector), to: (@convention(c) (NSObject, Selector) -> NSRect).self)(element, selector)
-    let location = panel.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY))
+    return panel.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY))
+  }
+
+  func doubleClick(_ name: String, file: StaticString = #filePath, line: UInt = #line) async throws {
+    try await waitFor(name, file: file, line: line)
+    guard let location = location(of: name) else { return }
+    for clickCount in [1, 2] {
+      for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+        guard
+          let event = NSEvent.mouseEvent(
+            with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: panel.windowNumber, context: nil, eventNumber: clickCount, clickCount: clickCount, pressure: 1)
+        else { continue }
+        panel.sendEvent(event)
+        // SwiftUI takes each event up before it expects the next one.
+        await Task.yield()
+      }
+    }
+  }
+
+  /// Presses a key with the Command key. False when nothing in the window takes it.
+  func pressCommand(_ key: String) -> Bool {
+    NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
+      windowNumber: panel.windowNumber, context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: 0
+    ).map(panel.performKeyEquivalent) ?? false
+  }
+
+  func pressDownArrow() {
+    let arrow = String(UnicodeScalar(NSDownArrowFunctionKey).map(Character.init) ?? " ")
+    let event = NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: [.numericPad, .function], timestamp: ProcessInfo.processInfo.systemUptime,
+      windowNumber: panel.windowNumber, context: nil, characters: arrow, charactersIgnoringModifiers: arrow, isARepeat: false, keyCode: 125)
+    if let event { panel.sendEvent(event) }
+  }
+
+  private func menu(of name: String) -> NSMenu? {
+    guard let content = panel.contentView, let location = location(of: name) else { return nil }
     guard
       let click = NSEvent.mouseEvent(
         with: .rightMouseDown, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
@@ -122,5 +160,56 @@ import SwiftUI
   private func string(_ object: NSObject, _ selector: Selector) -> String? {
     guard object.responds(to: selector) else { return nil }
     return object.perform(selector)?.takeUnretainedValue() as? String
+  }
+}
+
+/// The window over a workspace with the repositories `app`, which has a worktree with work in it, and `library`, which is clean.
+@MainActor class RepositoryWindowTestCase: XCTestCase {
+  var model: LogbookModel!
+  var store: LogbookStore!
+  var root: URL!
+  var preferences: UserDefaults!
+  var tabs: OpenedTabs!
+  var browser: RepositoryBrowser { tabs.browser }
+  var window: HostedView!
+  /// The path the model has for a folder of the workspace.
+  func path(_ name: String) -> String { (model.workspaces.first?.path ?? "") + "/" + name }
+  func entry(_ name: String) -> RepositoryEntry { RepositoryEntry(workspaceID: model.workspaces.first?.id ?? "", path: path(name)) }
+  func row(_ name: String) -> String { "repository-\(entry(name).id)" }
+  var app: String { path("app") }
+  var work: String { canonicalWorkspacePath(path("app-work")) }
+
+  override func setUp() async throws {
+    let (store, directory) = try makeTemporaryStore(now: fixtureRuntime.now)
+    addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+    self.store = store
+    root = URL(fileURLWithPath: canonicalPath(directory)).appendingPathComponent("workspace")
+    for name in ["app", "library"] { try initializeRepository(at: root.appendingPathComponent(name)) }
+    let work = root.appendingPathComponent("app-work")
+    try runGit(["worktree", "add", "-q", "-b", "work", work.path], at: root.appendingPathComponent("app"))
+    try Data("one\ntwo\n".utf8).write(to: work.appendingPathComponent("notes.txt"))
+    let workspace = LogbookConfiguration.Workspace(
+      name: "personal", root: root.path, repositories: [.init(name: "app"), .init(name: "library")])
+    let text = try LogbookConfiguration.editing("", with: .addWorkspace(workspace)).text
+    try Data(text.utf8).write(to: store.fixtureConfiguration.fileURL)
+    try store.fixtureConfiguration.synchronize(store)
+    _ = try registerWork(in: store, repositoryPath: root.appendingPathComponent("app").path, branch: "work", worktreePath: work.path)
+    preferences = try XCTUnwrap(UserDefaults(suiteName: directory.appendingPathComponent("preferences").path))
+    model = LogbookModel(
+      runtime: fixtureRuntime, store: store, discovery: GitDiscovery(runtime: fixtureRuntime),
+      harnessActivityDiscovery: FixtureEmptyHarnessDiscovery())
+    await model.refresh()
+  }
+
+  override func tearDown() async throws {
+    window?.close()
+    window = nil
+    await model.cancelActions()
+  }
+
+  /// Afterwards the window refreshes the model itself, so a test makes its changes before.
+  func open() {
+    tabs = OpenedTabs(reader: RepositoryReader(runtime: fixtureRuntime), preferences: preferences)
+    window = HostedView(ContentView(model: model, preferences: preferences, tabs: tabs))
   }
 }

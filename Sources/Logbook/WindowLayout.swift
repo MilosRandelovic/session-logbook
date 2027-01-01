@@ -141,10 +141,12 @@ struct DetailHeader<Controls: View>: View {
   let title: String
   let subtitle: String
   var symbol: String?
+  var harness: String?
   @ViewBuilder let controls: Controls
 
   var body: some View {
     HStack(spacing: 10) {
+      if let harness { HarnessMark(harness: harness, size: 28).accessibilityHidden(true) }
       VStack(alignment: .leading, spacing: 2) {
         Text(title).font(.headline).lineLimit(1)
         HStack(spacing: 4) {

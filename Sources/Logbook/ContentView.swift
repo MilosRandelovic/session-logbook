@@ -5,28 +5,30 @@ import SwiftUI
 package struct ContentView: View {
   @Bindable var model: LogbookModel
   private let preferences: UserDefaults
-  @State private var tab: WindowTab
+  @State private var tabs: OpenedTabs
   @State private var isFullScreen = false
   @State private var collapsed = CollapsedGroups()
-  @State private var browser: RepositoryBrowser
 
   package init(model: LogbookModel, preferences: UserDefaults, reader: RepositoryReader, tab: WindowTab = .repositories) {
-    self.init(model: model, preferences: preferences, browser: RepositoryBrowser(reader: reader), tab: tab)
+    self.init(model: model, preferences: preferences, tabs: OpenedTabs(reader: reader, preferences: preferences, selection: tab))
   }
 
-  init(model: LogbookModel, preferences: UserDefaults, browser: RepositoryBrowser, tab: WindowTab = .repositories) {
+  init(model: LogbookModel, preferences: UserDefaults, tabs: OpenedTabs) {
     self.model = model
     self.preferences = preferences
-    self._tab = State(initialValue: tab)
-    self._browser = State(initialValue: browser)
+    self._tabs = State(initialValue: tabs)
   }
 
   package var body: some View {
     VStack(spacing: 0) {
-      WindowTabStrip(selection: $tab, isFullScreen: isFullScreen)
-      switch tab {
-      case .repositories: RepositoriesView(model: model, browser: browser, preferences: preferences)
+      WindowTabStrip(tabs: tabs, workspaces: model.workspaces, repositories: model.repositories, isFullScreen: isFullScreen)
+      switch tabs.current(in: model.repositories) {
+      case .repositories: RepositoriesView(model: model, browser: tabs.browser, preferences: preferences) { tabs.open($0, at: $1) }
       case .activity: ActivityView(model: model, preferences: preferences, collapsed: $collapsed)
+      case .repository(let id):
+        if let (tab, repository) = tabs.listed(in: model.repositories).first(where: { $0.tab.id == id }) {
+          RepositoryTabView(model: model, tab: tab, repository: repository, preferences: preferences).id(id)
+        }
       }
     }.ignoresSafeArea(edges: .top).background(TallTitleBar(isFullScreen: $isFullScreen)).alert(
       "Workspaces Weren’t Changed",

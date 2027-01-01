@@ -5,55 +5,7 @@ import XCTest
 @testable import Logbook
 @testable import LogbookCore
 
-/// The window over a workspace with the repositories `app`, which has a worktree with work in it, and `library`, which is clean.
-@MainActor final class RepositoriesViewTests: XCTestCase {
-  private var model: LogbookModel!
-  private var store: LogbookStore!
-  private var root: URL!
-  private var preferences: UserDefaults!
-  private var browser: RepositoryBrowser!
-  private var window: HostedView!
-  /// The path the model has for a folder of the workspace.
-  private func path(_ name: String) -> String { (model.workspaces.first?.path ?? "") + "/" + name }
-  private func entry(_ name: String) -> RepositoryEntry { RepositoryEntry(workspaceID: model.workspaces.first?.id ?? "", path: path(name)) }
-  private func row(_ name: String) -> String { "repository-\(entry(name).id)" }
-  private var app: String { path("app") }
-  private var work: String { canonicalWorkspacePath(path("app-work")) }
-
-  override func setUp() async throws {
-    let (store, directory) = try makeTemporaryStore(now: fixtureRuntime.now)
-    addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
-    self.store = store
-    root = URL(fileURLWithPath: canonicalPath(directory)).appendingPathComponent("workspace")
-    for name in ["app", "library"] { try initializeRepository(at: root.appendingPathComponent(name)) }
-    let work = root.appendingPathComponent("app-work")
-    try runGit(["worktree", "add", "-q", "-b", "work", work.path], at: root.appendingPathComponent("app"))
-    try Data("one\ntwo\n".utf8).write(to: work.appendingPathComponent("notes.txt"))
-    let workspace = LogbookConfiguration.Workspace(
-      name: "personal", root: root.path, repositories: [.init(name: "app"), .init(name: "library")])
-    let text = try LogbookConfiguration.editing("", with: .addWorkspace(workspace)).text
-    try Data(text.utf8).write(to: store.fixtureConfiguration.fileURL)
-    try store.fixtureConfiguration.synchronize(store)
-    _ = try registerWork(in: store, repositoryPath: root.appendingPathComponent("app").path, branch: "work", worktreePath: work.path)
-    preferences = try XCTUnwrap(UserDefaults(suiteName: directory.appendingPathComponent("preferences").path))
-    model = LogbookModel(
-      runtime: fixtureRuntime, store: store, discovery: GitDiscovery(runtime: fixtureRuntime),
-      harnessActivityDiscovery: FixtureEmptyHarnessDiscovery())
-    await model.refresh()
-  }
-
-  override func tearDown() async throws {
-    window?.close()
-    window = nil
-    await model.cancelActions()
-  }
-
-  /// Afterwards the window refreshes the model itself, so a test makes its changes before.
-  private func open() {
-    browser = RepositoryBrowser(reader: RepositoryReader(runtime: fixtureRuntime))
-    window = HostedView(ContentView(model: model, preferences: preferences, browser: browser))
-  }
-
+@MainActor final class RepositoriesViewTests: RepositoryWindowTestCase {
   func testPicksAWorktreeAndShowsItsFilesHistoryAndBranches() async throws {
     open()
     try await window.waitFor(row("app"))

@@ -1,0 +1,388 @@
+import AppKit
+import XCTest
+
+@testable import Logbook
+@testable import LogbookCore
+
+private let now = Date(timeIntervalSince1970: 2_000_000_000)
+
+private func claim(
+  _ id: String, session: String = "one", title: String? = nil, status: WorkStatus = .active, updated age: TimeInterval = 60,
+  created: TimeInterval = 7_800, closed: TimeInterval? = nil
+) -> WorkItem {
+  WorkItem(
+    id: id, sessionID: session, sessionTitle: title, harness: "claude-code", theme: "Theme", repositoryPath: "/work/app",
+    repositoryName: "app", branch: id, summary: "Work on \(id)", worktreePath: nil, pullRequestURL: nil, pullRequestState: nil,
+    checkStatus: .unknown, status: status, createdAt: now.addingTimeInterval(-created), updatedAt: now.addingTimeInterval(-age),
+    heartbeatAt: now.addingTimeInterval(-age), closedAt: closed.map { now.addingTimeInterval(-$0) })
+}
+
+private func checkout(_ path: String, branch: String) -> CheckoutEntry {
+  CheckoutEntry(status: CheckoutStatus(path: path, branch: branch, head: "h"))
+}
+
+private func repository(_ name: String, remotes: [String] = ["origin"], sessions: [RepositorySession] = []) -> RepositoryEntry {
+  let checkouts = [checkout("/work/\(name)-side", branch: "side"), checkout("/work/\(name)", branch: "main")]
+  return RepositoryEntry(
+    workspaceID: "personal", path: "/work/" + name,
+    status: RepositoryStatus(
+      workspaceID: "personal", path: "/work/" + name, defaultBranch: "main", remotes: remotes, checkouts: checkouts.map(\.status)),
+    checkouts: checkouts, sessions: sessions)
+}
+
+private func branch(_ name: String, isRemote: Bool = false) -> Branch {
+  Branch(name: name, isRemote: isRemote, head: "b", lastCommitSubject: "")
+}
+
+final class RepositoryOutlineTests: XCTestCase {
+  private let stash = Stash(id: "s", message: "Try a lock", createdAt: now)
+  private let tag = Tag(name: "v1", commit: "t", subject: "One")
+
+  private func rows(_ outline: RepositoryOutline) -> [String] {
+    outline.sections.map { "\($0.title): \($0.rows.map(\.title).joined(separator: " "))" }
+  }
+
+  func testListsTheMainCheckoutFirstAndLeavesOutWhatIsEmpty() throws {
+    let session = try XCTUnwrap(RepositorySession([.init(item: claim("side", title: "Scan"), checkout: nil)]))
+    let branches = [branch("main"), branch("side"), branch("origin/main", isRemote: true)]
+    let outline = RepositoryOutline(repository: repository("app", sessions: [session]), branches: branches, stashes: [stash], tags: [tag])
+    XCTAssertEqual(
+      rows(outline), ["Checkouts: main side", "Sessions: Scan", "Branches: main side", "origin: main", "Stashes: Try a lock", "Tags: v1"])
+    XCTAssertEqual(rows(RepositoryOutline(repository: repository("app"))), ["Checkouts: main side"])
+  }
+
+  func testARemoteKeepsItsNameWhateverIsInIt() {
+    let names = ["team/fork/fix", "team/fork/feature/a", "team/b", "origin/main", "removed/old"]
+    let outline = RepositoryOutline(
+      repository: repository("app", remotes: ["origin", "team", "team/fork"]), branches: names.map { branch($0, isRemote: true) })
+    XCTAssertEqual(rows(outline).dropFirst(), ["origin: main", "removed: old", "team: b", "team/fork: fix feature/a"])
+  }
+
+  func testASearchLooksInEverySectionAndUnfoldsThem() throws {
+    let branches = [branch("main"), branch("side"), branch("origin/side", isRemote: true)]
+    let outline: (_ search: String) -> RepositoryOutline = { [tag] in
+      RepositoryOutline(repository: repository("app"), branches: branches, tags: [tag], search: $0)
+    }
+    XCTAssertEqual(rows(outline(" SIDE ")), ["Checkouts: side", "Branches: side", "origin: side"])
+    XCTAssertEqual(rows(outline("nowhere")), [])
+    let remote = { (outline: RepositoryOutline) in try XCTUnwrap(outline.sections.first { $0.title == "origin" }) }
+    XCTAssertFalse(outline("").isExpanded(try remote(outline("")), toggled: []))
+    XCTAssertTrue(outline("").isExpanded(try remote(outline("")), toggled: ["remote:origin"]))
+    XCTAssertTrue(outline("side").isExpanded(try remote(outline("side")), toggled: []))
+  }
+
+  func testTheArrowKeysPassOverWhatIsFolded() {
+    let outline = RepositoryOutline(
+      repository: repository("app"), branches: [branch("main"), branch("origin/main", isRemote: true)], stashes: [stash])
+    let next = { (item: RepositoryOutline.Item?, isBelow: Bool) in outline.neighbour(of: item, isBelow: isBelow, toggled: []) }
+    XCTAssertEqual(next(.checkout("/work/app"), true), .checkout("/work/app-side"))
+    XCTAssertEqual(next(.branch("local:main"), true), .stash("s"), "The remote is folded")
+    XCTAssertEqual(next(.stash("s"), true), .stash("s"))
+    XCTAssertEqual(next(.stash("s"), false), .branch("local:main"))
+    XCTAssertEqual(next(.checkout("/work/app"), false), .checkout("/work/app"))
+    XCTAssertEqual(next(.branch("remote:origin/main"), true), .checkout("/work/app"))
+    XCTAssertEqual(next(nil, false), .stash("s"))
+    XCTAssertEqual(outline.neighbour(of: .checkout("/work/app"), isBelow: true, toggled: ["checkouts", "branches"]), .stash("s"))
+  }
+}
+
+final class SessionActivityTests: XCTestCase {
+  func testListsWhatHappenedWithTheNewestFirst() {
+    let item = claim("a", status: .completed, updated: 50, created: 400, closed: 50)
+    let entry = CheckoutEntry(
+      status: CheckoutStatus(
+        path: "/work/app", branch: "a", head: "h", latestChange: .init(path: "Sources/a.swift", modifiedAt: now.addingTimeInterval(-20)),
+        lastCommitSubject: "Read it", lastCommitAt: now.addingTimeInterval(-100)))
+    XCTAssertEqual(
+      SessionActivity.list(for: item, in: entry).map(\.text),
+      ["Last changed file, Sources/a.swift", "Last update from the session", "Finished", "Last commit, Read it", "Registered in Logbook"])
+    XCTAssertEqual(SessionActivity.list(for: claim("a"), in: nil).map(\.text), ["Last update from the session", "Registered in Logbook"])
+  }
+
+  func testSaysWhatIsStillToCommitAndPush() {
+    let app = repository("app")
+    let summary = { (count: Int, upstream: CheckoutStatus.Upstream?, ahead: Int?) in
+      CheckoutEntry(
+        status: CheckoutStatus(
+          path: "/work/app", branch: "a", head: "h", upstream: upstream, aheadOfDefault: ahead, changes: .init(count: count))
+      ).changeSummary(in: app)
+    }
+    XCTAssertEqual(summary(4, .init(name: "origin/a", ahead: 2), nil), "4 files, 2 commits to push")
+    XCTAssertEqual(summary(1, nil, 1), "1 file, 1 commit not on main")
+    XCTAssertEqual(summary(0, .init(name: "origin/a", ahead: 2, isGone: true), 3), "3 commits not on main")
+    XCTAssertEqual(summary(0, .init(name: "origin/a", behind: 2), nil), "None")
+  }
+}
+
+@MainActor final class OpenedTabsTests: XCTestCase {
+  private var preferences: UserDefaults!
+  private let entries = ["app", "library", "tools"].map { repository($0) }
+
+  override func setUp() async throws {
+    let directory = try makeTemporaryDirectory(prefix: "OpenedTabs")
+    addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+    preferences = try XCTUnwrap(UserDefaults(suiteName: directory.appendingPathComponent("preferences").path))
+  }
+
+  private func makeTabs() -> OpenedTabs { OpenedTabs(reader: RepositoryReader(runtime: fixtureRuntime), preferences: preferences) }
+  private func names(_ tabs: OpenedTabs, in entries: [RepositoryEntry]) -> [String] { tabs.listed(in: entries).map(\.repository.name) }
+
+  func testOpensARepositoryOnceAndRemembersIt() throws {
+    let tabs = makeTabs()
+    tabs.browser.section = .changes
+    tabs.open(entries[0], at: "/work/app-side")
+    let tab = try XCTUnwrap(tabs.repositories.first)
+    XCTAssertEqual(tabs.selection, .repository(entries[0].id))
+    XCTAssertEqual(tab.selection(in: entries[0]), .checkout("/work/app-side"))
+    XCTAssertEqual(tab.browser.section, .changes)
+    tabs.open(entries[1])
+    tabs.browser.section = .branches
+    tabs.open(entries[0], at: "/work/app")
+    XCTAssertEqual(names(tabs, in: entries), ["app", "library"])
+    XCTAssertTrue(tabs.repositories[0] === tab)
+    XCTAssertEqual(tab.selection(in: entries[0]), .checkout("/work/app"))
+    XCTAssertEqual(tab.browser.section, .changes, "A tab has its branches in the sidebar")
+    tabs.open(entries[0])
+    XCTAssertEqual(tab.selection(in: entries[0]), .checkout("/work/app"))
+    let again = makeTabs()
+    XCTAssertEqual(names(again, in: entries), ["app", "library"])
+    XCTAssertEqual(again.selection, .repositories)
+  }
+
+  func testClosingTheTabInFrontShowsTheNextOne() {
+    let tabs = makeTabs()
+    for entry in entries { tabs.open(entry) }
+    tabs.selection = .repository(entries[1].id)
+    tabs.close(entries[1].id, in: entries)
+    XCTAssertEqual(tabs.selection, .repository(entries[2].id))
+    tabs.close(entries[2].id, in: entries)
+    XCTAssertEqual(tabs.selection, .repository(entries[0].id), "The last one gives way to the one before it")
+    tabs.open(entries[1])
+    tabs.close(entries[0].id, in: entries)
+    XCTAssertEqual(tabs.selection, .repository(entries[1].id), "Another tab stays in front")
+    tabs.close(entries[1].id, in: entries)
+    XCTAssertEqual(tabs.selection, .repositories)
+    XCTAssertEqual(makeTabs().repositories.map(\.id), [])
+  }
+
+  func testATabWaitsForARepositoryThatLeftTheConfiguration() {
+    let tabs = makeTabs()
+    for entry in entries { tabs.open(entry) }
+    let others = Array(entries.dropLast())
+    XCTAssertEqual(tabs.current(in: others), .repositories)
+    XCTAssertEqual(names(tabs, in: others), ["app", "library"])
+    XCTAssertEqual(tabs.current(in: entries), .repository(entries[2].id))
+    tabs.selection = .repository(entries[1].id)
+    tabs.close(entries[1].id, in: others)
+    XCTAssertEqual(tabs.selection, .repository(entries[0].id), "Only a tab that can be seen comes to the front")
+  }
+
+  func testWhatIsGoneGivesWayToTheMainCheckout() {
+    let tab = RepositoryTab(id: entries[0].id, reader: RepositoryReader(runtime: fixtureRuntime))
+    let main = RepositoryTab.Detail.place(.checkout(entries[0].checkouts[1]))
+    XCTAssertEqual(tab.detail(in: entries[0]), main)
+    XCTAssertEqual(tab.selection(in: entries[0]), .checkout("/work/app"))
+    for item in [RepositoryOutline.Item.checkout("/gone"), .session("gone"), .branch("local:gone"), .stash("gone"), .tag("gone")] {
+      tab.show(item, in: entries[0])
+      XCTAssertEqual(tab.detail(in: entries[0]), main)
+      XCTAssertEqual(tab.selection(in: entries[0]), .checkout("/work/app"))
+    }
+    let unread = RepositoryEntry(workspaceID: "personal", path: "/work/app")
+    XCTAssertNil(tab.detail(in: unread))
+    XCTAssertNil(tab.selection(in: unread))
+  }
+
+  func testAnotherCheckoutStartsFromItsOwnCommit() {
+    let tab = RepositoryTab(id: entries[0].id, reader: RepositoryReader(runtime: fixtureRuntime))
+    tab.show(.checkout("/work/app"), in: entries[0])
+    tab.browser.pickedRow = "older"
+    tab.show(.checkout("/work/app"), in: entries[0])
+    XCTAssertEqual(tab.browser.pickedRow, "older")
+    tab.show(.checkout("/work/app-side"), in: entries[0])
+    XCTAssertNil(tab.browser.pickedRow)
+  }
+
+  func testTheDotSaysWhatNeedsAttention() {
+    let state = { (changes: [Int], behind: Int) in
+      let checkouts = changes.enumerated().map { index, count in
+        CheckoutEntry(
+          status: CheckoutStatus(
+            path: index == 0 ? "/work/app" : "/work/other", branch: "b", head: "h",
+            upstream: .init(name: "origin/b", behind: index == 0 ? behind : 9), changes: .init(count: count)))
+      }
+      return RepositoryEntry(workspaceID: "personal", path: "/work/app", checkouts: checkouts).tabState
+    }
+    XCTAssertNil(state([0, 0], 0), "Only the main checkout is expected to follow its remote")
+    XCTAssertEqual(state([0, 2], 3), .changed)
+    XCTAssertEqual(state([0, 0], 3), .behind)
+  }
+
+  func testAWorktreeInsideTheRepositoryHasAShortName() {
+    XCTAssertEqual(entries[0].folder(of: "/work/app/.worktrees/one"), ".worktrees/one")
+    XCTAssertEqual(entries[0].folder(of: "/work/app-side"), "/work/app-side")
+  }
+}
+
+/// The opened tab of `app`, in the window the Repositories tab is tested in.
+@MainActor final class RepositoryTabViewTests: RepositoryWindowTestCase {
+  private var tab: String { "tab-\(entry("app").id)" }
+
+  func testADoubleClickOpensACheckoutInATab() async throws {
+    open()
+    // While the window is still being filled, the second click comes too late to belong to the first.
+    try await window.waitFor("history-" + (model.repositories.first?.main?.status.head ?? ""))
+    try await window.doubleClick("worktree-\(work)")
+    try await waitUntil { self.window.isSelected(self.tab) }
+    try await waitUntil { self.window.isSelected("worktree-\(self.work)") }
+    XCTAssertNil(window.element("repository-search"))
+    try await window.press("tab-repositories")
+    try await window.waitFor("repository-search")
+    XCTAssertEqual(tabs.browser.subject?.checkout, work)
+    try await window.doubleClick(row("library"))
+    try await waitUntil { self.window.isSelected("tab-\(self.entry("library").id)") }
+    XCTAssertEqual(tabs.repositories.map(\.id), [entry("app").id, entry("library").id])
+  }
+
+  func testOpensFromTheDetailsAndTheMenuAndClosesAgain() async throws {
+    open()
+    try await window.press("open-in-tab")
+    try await waitUntil { self.window.isSelected(self.tab) }
+    try await window.press("Close app")
+    try await window.waitFor("repository-search")
+    XCTAssertNil(window.element(tab))
+    try await window.choose("Open in Tab", from: "worktree-\(work)")
+    try await waitUntil { self.window.isSelected("worktree-\(self.work)") && self.window.isSelected(self.tab) }
+    XCTAssertTrue(window.pressCommand("w"))
+    try await window.waitFor("repository-search")
+    XCTAssertFalse(window.pressCommand("w"), "Without an opened tab in front the window takes it")
+  }
+
+  func testShowsEverythingInTheRepository() async throws {
+    let repository = root.appendingPathComponent("app")
+    try Data("put aside\n".utf8).write(to: repository.appendingPathComponent("later.txt"))
+    try runGit(["stash", "push", "-q", "--include-untracked", "-m", "For later"], at: repository)
+    try runGit(["tag", "v1"], at: repository)
+    try runGit(["branch", "idle"], at: repository)
+    try runGit(["update-ref", "refs/remotes/origin/main", "main"], at: repository)
+    open()
+    tabs.open(try XCTUnwrap(model.repositories.first), at: app)
+    try await window.press(
+      "stash-\(try GitOutput.line(from: String(decoding: fixtureGit(["rev-parse", "stash"], at: repository), as: UTF8.self)))")
+    try await window.waitFor("file-later.txt")
+    try await window.waitFor("put aside")
+    XCTAssertNil(window.element("tag-v1"))
+    try await window.press("section-tags")
+    try await window.press("tag-v1")
+    try await window.waitFor("file-README.md")
+    // A branch that isn’t checked out has no files, so its history stands in for File Status until a checkout is picked again.
+    tabs.repositories[0].browser.section = .changes
+    try await window.press("branch-local:idle")
+    try await waitUntil { self.window.outline.contains("Not checked out") }
+    try await window.waitFor("Against main")
+    try await window.waitFor("history-" + (model.repositories.first?.main?.status.head ?? ""))
+    XCTAssertNil(window.element("File Status"))
+    try await window.press("section-remote:origin")
+    try await window.press("branch-remote:origin/main")
+    try await waitUntil { self.window.outline.contains("On a remote") }
+    // A branch in a worktree is shown through it.
+    try await window.press("branch-local:work")
+    try await window.waitFor("File Status")
+    XCTAssertTrue(window.isSelected("branch-local:work"))
+    XCTAssertTrue(window.text(of: "branch-local:work").contains { $0.contains("Worktree") }, window.outline)
+    try await window.waitFor("file-notes.txt")
+    tabs.repositories[0].browser.section = .comparison
+    try await window.waitFor("No Changes")
+    try await window.press("checkout-main")
+    try await window.waitFor("This Is main")
+
+    tabs.repositories[0].search = "idle"
+    try await waitUntil { self.window.element("checkout-main") == nil && self.window.element("branch-local:idle") != nil }
+    tabs.repositories[0].search = "nowhere"
+    try await window.waitFor("Nothing Found")
+  }
+
+  func testTheComparisonFollowsTheDefaultBranch() async throws {
+    let worktree = root.appendingPathComponent("app-work")
+    try runGit(["add", "notes.txt"], at: worktree)
+    try runGit(["commit", "-q", "-m", "Take notes"], at: worktree)
+    await model.rescan()
+    open()
+    tabs.browser.section = .comparison
+    tabs.open(try XCTUnwrap(model.repositories.first), at: work)
+    try await window.waitFor("file-notes.txt")
+    try runGit(["merge", "-q", "--ff-only", "work"], at: root.appendingPathComponent("app"))
+    await model.rescan()
+    try await window.waitFor("No Changes")
+  }
+
+  func testASessionLeadsToItsWorktree() async throws {
+    open()
+    let repository = try XCTUnwrap(model.repositories.first)
+    let session = try XCTUnwrap(repository.sessions.first)
+    XCTAssertEqual(session.claims.map(\.checkout), [work])
+    tabs.open(repository)
+    try await window.press("session-\(session.id)")
+    try await window.waitFor("Where It Works")
+    XCTAssertTrue(window.outline.contains("1 file"), window.outline)
+    try await window.press("show-checkout")
+    try await waitUntil { self.window.isSelected("worktree-\(self.work)") }
+    XCTAssertNil(window.element("Where It Works"))
+  }
+
+  func testASessionSaysWhenItsWorktreeIsGoneAndLinksItsPullRequest() async throws {
+    _ = try registerWork(
+      in: store, sessionID: "other", repositoryPath: root.appendingPathComponent("app").path, branch: "gone", summary: "Move it",
+      worktreePath: root.appendingPathComponent("app-gone").path, pullRequestURL: "https://github.com/owner/app/pull/7",
+      pullRequestState: .merged)
+    await model.refresh()
+    open()
+    let repository = try XCTUnwrap(model.repositories.first)
+    let session = try XCTUnwrap(repository.sessions.first { $0.title == "Move it" })
+    tabs.open(repository)
+    try await window.press("session-\(session.id)")
+    try await waitUntil { self.window.outline.contains("which no longer has this branch") }
+    XCTAssertNil(window.element("show-checkout"))
+    XCTAssertTrue(window.outline.contains("#7"), window.outline)
+    XCTAssertTrue(window.outline.contains("Merged"), window.outline)
+  }
+
+  func testTheArrowKeysAndCleanUpWorkInTheTab() async throws {
+    open()
+    tabs.open(try XCTUnwrap(model.repositories.first))
+    try await window.press("branch-local:main")
+    try await waitUntil { self.window.isSelected("branch-local:main") }
+    // The list takes keys a moment after it was clicked. The last row stays selected however often the key is pressed.
+    try await waitUntil {
+      self.window.pressDownArrow()
+      return self.window.isSelected("branch-local:work")
+    }
+    try await window.choose("Clean Up…", from: "worktree-\(work)")
+    try await waitUntil { self.window.panel.attachedSheet != nil }
+    XCTAssertEqual(model.cleanupPresentation?.scope, .entry(repository: app, branch: "work", worktreePath: work))
+    model.dismissCleanup()
+    try await waitUntil { self.window.panel.attachedSheet == nil }
+  }
+
+  func testRemembersWhatIsFoldedAndOpened() async throws {
+    open()
+    tabs.open(try XCTUnwrap(model.repositories.first))
+    try await window.press("section-checkouts")
+    try await waitUntil { self.window.element("checkout-main") == nil }
+    window.close()
+    open()
+    try await window.press(tab)
+    try await window.waitFor("section-checkouts")
+    XCTAssertNil(window.element("checkout-main"))
+    try await window.press("section-checkouts")
+    try await window.waitFor("checkout-main")
+  }
+
+  func testSaysWhyAnOpenedRepositoryHasNothingToShow() async throws {
+    try FileManager.default.removeItem(at: root.appendingPathComponent("library"))
+    await model.rescan()
+    open()
+    tabs.open(try XCTUnwrap(model.repositories.last))
+    try await window.waitFor("Nothing to Show")
+    try await window.waitFor("Not on this Mac")
+  }
+}

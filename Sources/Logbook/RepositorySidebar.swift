@@ -18,6 +18,8 @@ struct RepositorySidebar: View {
   @Bindable var model: LogbookModel
   let browser: RepositoryBrowser
   @Binding var state: RepositorySidebarState
+  /// Opens a repository in a tab of its own, at one of its checkouts.
+  let open: (_ repository: RepositoryEntry, _ checkout: String) -> Void
   @State private var search = ""
   @State private var showsOptions = false
   @State private var showsScanDetails = false
@@ -136,9 +138,12 @@ struct RepositorySidebar: View {
     RepositoryRow(
       repository: repository, hasWorktrees: !row.worktrees.isEmpty, isExpanded: !isCollapsed,
       isSelected: browser.subject == .init(repository: repository.id, checkout: repository.path),
-      toggle: { state.toggle(repository: repository) }, select: { select(repository.path, of: repository) }
+      toggle: { state.toggle(repository: repository) }, select: { select(repository.path, of: repository) },
+      open: { open(repository, repository.path) }
     ).id(rowID(repository, repository.path)).contextMenu {
-      pathActions(repository.path)
+      Button("Open in Tab") { open(repository, repository.path) }
+      Divider()
+      PathActions(path: repository.path)
       Divider()
       Button("Clean Up…") { model.showCleanup(.repository(repository.path)) }
       Button("Remove from Workspace") { model.removeRepository(repository) }
@@ -148,23 +153,17 @@ struct RepositorySidebar: View {
         WorktreeRow(
           worktree: worktree, repository: repository, date: model.activityEvaluationDate,
           isSelected: browser.subject == .init(repository: repository.id, checkout: worktree.id),
-          select: { select(worktree.id, of: repository) }
+          select: { select(worktree.id, of: repository) }, open: { open(repository, worktree.id) }
         ).id(rowID(repository, worktree.id)).contextMenu {
-          pathActions(worktree.id)
+          Button("Open in Tab") { open(repository, worktree.id) }
+          Divider()
+          PathActions(path: worktree.id)
           Divider()
           Button("Clean Up…") {
             model.showCleanup(.entry(repository: repository.path, branch: worktree.status.branch, worktreePath: worktree.id))
           }
         }
       }
-    }
-  }
-
-  @ViewBuilder private func pathActions(_ path: String) -> some View {
-    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
-    Button("Copy Path") {
-      NSPasteboard.general.clearContents()
-      NSPasteboard.general.setString(path, forType: .string)
     }
   }
 
@@ -238,6 +237,18 @@ struct RepositorySidebar: View {
   }
 }
 
+struct PathActions: View {
+  let path: String
+
+  var body: some View {
+    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+    Button("Copy Path") {
+      NSPasteboard.general.clearContents()
+      NSPasteboard.general.setString(path, forType: .string)
+    }
+  }
+}
+
 private struct WorkspaceHeader: View {
   let section: RepositoryList.Section
   let isExpanded: Bool
@@ -289,7 +300,7 @@ private struct CountLabelStyle: LabelStyle {
   }
 }
 
-private struct DisclosureMark: View {
+struct DisclosureMark: View {
   let isExpanded: Bool
   var body: some View {
     Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.secondary).rotationEffect(
@@ -305,11 +316,12 @@ private struct RepositoryRow: View {
   let isSelected: Bool
   let toggle: () -> Void
   let select: () -> Void
+  let open: () -> Void
 
   private var isMissing: Bool { repository.status.map { $0.condition != .read } ?? false }
 
   var body: some View {
-    SelectableRow(isSelected: isSelected, indentation: 25, identifier: "repository-\(repository.id)", select: select) {
+    SelectableRow(isSelected: isSelected, indentation: 25, identifier: "repository-\(repository.id)", select: select, open: open) {
       SidebarRow(title: repository.name, detail: repository.summary, showsBranch: repository.main != nil, isSelected: isSelected) {
         Image(systemName: isMissing ? "exclamationmark.triangle" : "folder").foregroundStyle(isMissing ? .orange : .secondary)
       } badges: {
@@ -329,15 +341,17 @@ private struct RepositoryRow: View {
   }
 }
 
-private struct WorktreeRow: View {
+struct WorktreeRow: View {
   let worktree: CheckoutEntry
   let repository: RepositoryEntry
   let date: Date
   let isSelected: Bool
+  var indentation: CGFloat = 31
   let select: () -> Void
+  var open: (() -> Void)?
 
   var body: some View {
-    SelectableRow(isSelected: isSelected, indentation: 31, identifier: "worktree-\(worktree.id)", select: select) {
+    SelectableRow(isSelected: isSelected, indentation: indentation, identifier: "worktree-\(worktree.id)", select: select, open: open) {
       SidebarRow(title: worktree.branchName, detail: worktree.summary(at: date), showsBranch: false, isSelected: isSelected) {
         if let harness = worktree.harness {
           HarnessMark(harness: harness, size: 18)
@@ -351,21 +365,26 @@ private struct WorktreeRow: View {
   }
 }
 
-private struct SelectableRow<Content: View>: View {
+struct SelectableRow<Content: View>: View {
   let isSelected: Bool
   let indentation: CGFloat
+  var height: CGFloat = 38
   let identifier: String
   let select: () -> Void
+  /// For a double-click, which also selects.
+  var open: (() -> Void)?
   @ViewBuilder let content: Content
 
   var body: some View {
-    Button(action: select) { content.padding(.leading, indentation).padding(.trailing, 8).frame(height: 38).contentShape(Rectangle()) }
-      .buttonStyle(.plain).background(isSelected ? Color.accentColor.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 7))
-      .accessibilityAddTraits(isSelected ? .isSelected : []).accessibilityIdentifier(identifier)
+    Button(action: select) { content.padding(.leading, indentation).padding(.trailing, 8).frame(height: height).contentShape(Rectangle()) }
+      .simultaneousGesture(TapGesture(count: 2).onEnded { open?() }, including: open == nil ? .subviews : .all).buttonStyle(.plain)
+      .background(isSelected ? Color.accentColor.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 7)).accessibilityAddTraits(
+        isSelected ? .isSelected : []
+      ).accessibilityIdentifier(identifier)
   }
 }
 
-private struct SidebarRow<Icon: View, Badges: View>: View {
+struct SidebarRow<Icon: View, Badges: View>: View {
   let title: String
   let detail: String
   let showsBranch: Bool
