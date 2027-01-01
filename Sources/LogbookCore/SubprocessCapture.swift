@@ -109,6 +109,8 @@ struct InputStagingOperations: Sendable {
 public struct SubprocessCapture: Sendable {
   private static let maximumInputBytes = 8 * 1_024 * 1_024
   static let readerCleanupReserve: TimeInterval = 0.15
+  /// How long a group has to clear up when it is stopped, such as Git to remove its locks.
+  static let groupGrace: TimeInterval = 3
   var timeSource: @Sendable () -> ContinuousClock.Instant
   private let defaultEnvironment: [String: String]
   var shutdownWait: (@Sendable (_ seconds: TimeInterval) -> Void)?
@@ -139,23 +141,23 @@ public struct SubprocessCapture: Sendable {
       workingDirectoryDescriptor: workingDirectoryDescriptor, afterLaunch: nil)
   }
 
-  /// Runs a command and hands over what it prints while it runs, its errors in between. Cancelling the task also stops what it started.
-  ///
-  /// Something that it leaves running in the background doesn’t keep this from returning.
+  /// Runs a command and its group, and hands over what it prints while it runs, its errors in between.
   func follow(
     executable: URL, arguments: [String], timeout: TimeInterval, workingDirectoryDescriptor: Int32,
     _ received: @escaping @Sendable (_ output: Data) -> Void
   ) throws -> Int32 {
     try run(
-      executable: executable, arguments: arguments, timeout: timeout, workingDirectoryDescriptor: workingDirectoryDescriptor,
+      executable: executable, arguments: arguments, timeout: timeout, workingDirectoryDescriptor: workingDirectoryDescriptor, isGroup: true,
       received: received, afterLaunch: nil
     ).status
   }
 
   // Tests can wait for a fixture to announce that its signal handler is installed before the timeout starts.
+  /// `isGroup` is for what starts other programs, such as hooks. They are stopped together with it, after a moment to clear up, and one that
+  /// it leaves running in the background when it ends doesn’t keep this from returning. `received` also gets the errors, in between.
   func run(
     executable: URL, arguments: [String], timeout: TimeInterval, maximumOutputBytes: Int = 8 * 1_024 * 1_024,
-    workingDirectoryDescriptor: Int32? = nil, standardInput: Data? = nil, environment: [String: String]? = nil,
+    workingDirectoryDescriptor: Int32? = nil, standardInput: Data? = nil, environment: [String: String]? = nil, isGroup: Bool = false,
     received: (@Sendable (_ output: Data) -> Void)? = nil, afterLaunch: (() throws -> Void)?, onReaderExit: (@Sendable () -> Void)? = nil
   ) throws -> SubprocessOutput {
     try Task.checkCancellation()
@@ -180,7 +182,7 @@ public struct SubprocessCapture: Sendable {
     }
     let process = try DescriptorProcess(
       executable: executable, arguments: arguments, directoryDescriptor: workingDirectoryDescriptor, output: output, error: error,
-      standardInput: input, environment: environment ?? defaultEnvironment, isGroup: received != nil, options: options)
+      standardInput: input, environment: environment ?? defaultEnvironment, isGroup: isGroup, options: options)
 
     let readers = DispatchGroup()
     let cancellation = ReaderCancellation()
@@ -228,12 +230,19 @@ public struct SubprocessCapture: Sendable {
       return max(0, Double(value.seconds) + Double(value.attoseconds) / 1e18)
     }
     func stopAndJoinReaders() -> NSError? {
-      cancellation.cancel()
-      if process.isRunning { process.terminate() }
-      let grace = min(1, remaining())
-      shutdownWait?(grace)
-      if process.wait(timeout: .now() + grace) == .timedOut, process.isRunning { process.kill() }
-      _ = process.wait(timeout: .now() + Self.readerCleanupReserve)
+      if isGroup {
+        // Its output is read until then, because a program that can’t print waits.
+        process.stopGroup(grace: Self.groupGrace)
+        cancellation.cancel()
+        _ = process.wait(timeout: .now() + Self.groupGrace)
+      } else {
+        cancellation.cancel()
+        if process.isRunning { process.terminate() }
+        let grace = min(1, remaining())
+        shutdownWait?(grace)
+        if process.wait(timeout: .now() + grace) == .timedOut, process.isRunning { process.kill() }
+        _ = process.wait(timeout: .now() + Self.readerCleanupReserve)
+      }
       readers.wait()
       return process.wait(timeout: .now()) == .success ? nil : failures.cleanupPending(command: command)
     }
@@ -265,7 +274,7 @@ public struct SubprocessCapture: Sendable {
         readers.wait()
         try Task.checkCancellation()
         if let error = failures.first { throw error }
-        if received != nil { break }
+        if isGroup { break }
         throw SubprocessError.pipeRead(command)
       }
     }

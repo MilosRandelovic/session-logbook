@@ -50,11 +50,11 @@ extension RepositoryWriter {
       let follows = start.isRemote && start.name.split(separator: "/", maxSplits: 1).last.map(String.init) == name
       let tracking = follows ? "--track" : "--no-track"
       switch destination {
-      case .here: try git(["switch", "--quiet", tracking, "--create", name, start.fullName], at: directory, timeout: 600)
+      case .here: try git(["switch", "--quiet", tracking, "--create", name, start.fullName], at: directory)
       case .nowhere: try git(["branch", "--quiet", tracking, name, start.fullName], at: directory)
       case .worktree(let folder, let worktree):
         let location = try location(of: worktree, in: folder, of: directory, workspaces)
-        try git(["worktree", "add", "--quiet", tracking, "-b", name, location, start.fullName], at: directory, timeout: 600)
+        try git(["worktree", "add", "--quiet", tracking, "-b", name, location, start.fullName], at: directory)
         return canonicalWorkspacePath(location)
       }
       return nil
@@ -69,11 +69,11 @@ extension RepositoryWriter {
   {
     try write(path, in: workspaces) { directory in
       switch destination {
-      case .here: try git(["switch", "--quiet", "--no-guess", name], at: directory, timeout: 600)
+      case .here: try git(["switch", "--quiet", "--no-guess", name], at: directory)
       case .nowhere: break
       case .worktree(let folder, let worktree):
         let location = try location(of: worktree, in: folder, of: directory, workspaces)
-        try git(["worktree", "add", "--quiet", location, name], at: directory, timeout: 600)
+        try git(["worktree", "add", "--quiet", location, name], at: directory)
         return canonicalWorkspacePath(location)
       }
       return nil
@@ -125,7 +125,7 @@ extension RepositoryWriter {
       let before = try resolve("refs/stash", at: directory)
       // Git clears away the new files by a pattern of its own.
       let named = message.isEmpty ? [] : ["--message", message]
-      try git(["--no-literal-pathspecs", "stash", "push", "--quiet", "--include-untracked"] + named, at: directory, timeout: 600)
+      try git(["--no-literal-pathspecs", "stash", "push", "--quiet", "--include-untracked"] + named, at: directory)
       guard let stash = try resolve("refs/stash", at: directory), stash != before else {
         throw LogbookError.invalid("There is nothing to put aside.")
       }
@@ -136,9 +136,9 @@ extension RepositoryWriter {
   public func apply(_ stash: Stash, deleting: Bool, at path: String, in workspaces: [WorkspaceRoot]) throws -> StashOutcome {
     try write(path, in: workspaces) { directory in
       // What was staged is staged again where that is possible. Git changes nothing when it isn’t.
-      var result = try run(["stash", "apply", "--quiet", "--index", stash.id], at: directory, timeout: 600)
+      var result = try run(["stash", "apply", "--quiet", "--index", stash.id], at: directory)
       if result.status != 0, try !hasUnmergedFiles(at: directory) {
-        result = try run(["stash", "apply", "--quiet", stash.id], at: directory, timeout: 600)
+        result = try run(["stash", "apply", "--quiet", stash.id], at: directory)
       }
       guard try !hasUnmergedFiles(at: directory) else { return .conflicts }
       guard result.status == 0 else { throw failure(result, at: directory) }

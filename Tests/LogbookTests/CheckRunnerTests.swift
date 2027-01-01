@@ -64,8 +64,28 @@ final class CheckRunnerTests: XCTestCase {
     XCTAssertFalse(output.contents.text.contains("late"))
   }
 
-  func testEndsWhatTakesTooLong() throws {
-    XCTAssertThrowsError(try run("sleep 300", timeout: 0.5)) { guard case SubprocessError.timedOut = $0 else { return XCTFail("\($0)") } }
+  func testStoppingAlsoEndsWhatIgnoresIt() async throws {
+    let (fixture, output) = (try XCTUnwrap(fixture), output)
+    let task = Task.detached {
+      try CheckRunner(runtime: fixtureRuntime, shell: URL(fileURLWithPath: "/bin/sh")).run(
+        "sh -c 'trap \"\" TERM; echo $$; while :; do sleep 1; done' & wait", at: fixture.repository.path, in: [fixture.workspace],
+        output: output)
+    }
+    try await waitUntil { output.contents.text.hasSuffix("\n") }
+    let pid = try XCTUnwrap(pid_t(output.contents.text.trimmingCharacters(in: .newlines)))
+    defer { kill(pid, SIGKILL) }
+    task.cancel()
+    do {
+      _ = try await task.value
+      XCTFail("It was stopped")
+    } catch { XCTAssertTrue(error is CancellationError, "\(error)") }
+    try await waitUntil { kill(pid, 0) != 0 }
+  }
+
+  func testWhatTakesTooLongCanClearUpBeforeItEnds() throws {
+    let command = "trap 'echo cleared up; exit' TERM; while :; do sleep 0.1; done"
+    XCTAssertThrowsError(try run(command, timeout: 0.5)) { guard case SubprocessError.timedOut = $0 else { return XCTFail("\($0)") } }
+    XCTAssertTrue(output.contents.text.hasSuffix("cleared up\n"), output.contents.text)
   }
 
   func testKeepsTheEndOfALongOutput() {

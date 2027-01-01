@@ -49,6 +49,8 @@ final class DescriptorProcessState: @unchecked Sendable {
   private let options: DescriptorProcessOptions
   private var completion: Result<Int32, Error>?
   private var pendingError: NSError?
+  /// Set while the group is being stopped, which needs its number.
+  private var isHeld = false
 
   init(command: String, options: DescriptorProcessOptions) {
     self.command = command
@@ -77,6 +79,7 @@ final class DescriptorProcessState: @unchecked Sendable {
   func reapIfExited(pid: pid_t) -> Bool {
     lock.withLock {
       guard completion == nil else { return true }
+      guard !isHeld else { return false }
       let result = pendingError == nil ? options.waitForChild(pid, WNOHANG) : DescriptorProcessOptions.nativeWait(pid: pid, flags: WNOHANG)
       switch result {
       case .running, .interrupted: return false
@@ -97,6 +100,23 @@ final class DescriptorProcessState: @unchecked Sendable {
     }
   }
 
+  /// Stops everything in the group that the process leads. It has `grace` seconds to clear up, also when the leader itself ends at once.
+  func stopGroup(leader: pid_t, grace: TimeInterval) {
+    // As long as the leader isn’t reaped, no other group can get its number.
+    let isOwned = lock.withLock {
+      isHeld = completion == nil
+      return isHeld
+    }
+    guard isOwned else { return }
+    defer { lock.withLock { isHeld = false } }
+    _ = options.sendSignal(-leader, SIGTERM)
+    let clock = ContinuousClock()
+    let end = clock.now.advanced(by: .seconds(grace))
+    // Signals can’t be sent to a group of which only the ended leader is left.
+    while options.sendSignal(-leader, 0) == 0, clock.now < end { Thread.sleep(forTimeInterval: 0.02) }
+    _ = options.sendSignal(-leader, SIGKILL)
+  }
+
   private func recordSignalFailure(_ errorNumber: Int32) {
     guard errorNumber != 0, errorNumber != ESRCH else { return }
     recordFailure(contextualError(NSError(domain: NSPOSIXErrorDomain, code: Int(errorNumber)), operation: "Signal child for \(command)"))
@@ -110,8 +130,6 @@ final class DescriptorProcessState: @unchecked Sendable {
 
 final class DescriptorProcess {
   private let pid: pid_t
-  /// What signals go to: the child, or with a minus sign everything in the group that it leads.
-  private let signaled: pid_t
   private let state: DescriptorProcessState
 
   init(
@@ -165,7 +183,6 @@ final class DescriptorProcess {
     }
     try Self.check(result, operation: "Launch \(command)")
     pid = launched
-    signaled = isGroup ? -launched : launched
     state = DescriptorProcessState(command: command, options: options)
     output.fileHandleForWriting.closeFile()
     error.fileHandleForWriting.closeFile()
@@ -197,8 +214,10 @@ final class DescriptorProcess {
   func terminationStatus() throws -> Int32 { try state.terminationStatus() }
   func wait(timeout: DispatchTime) -> DispatchTimeoutResult { state.stopped.wait(timeout: timeout) }
   func waitUntilExit() { state.stopped.wait() }
-  func terminate() { state.signal(SIGTERM, pid: signaled) }
-  func kill() { state.signal(SIGKILL, pid: signaled) }
+  func terminate() { state.signal(SIGTERM, pid: pid) }
+  func kill() { state.signal(SIGKILL, pid: pid) }
+  /// Only for one that was started as the leader of a group.
+  func stopGroup(grace: TimeInterval) { state.stopGroup(leader: pid, grace: grace) }
 
   static func allocate(_ strings: [String], options: DescriptorProcessOptions, operation: String) throws -> [UnsafeMutablePointer<CChar>?] {
     var pointers: [UnsafeMutablePointer<CChar>?] = []

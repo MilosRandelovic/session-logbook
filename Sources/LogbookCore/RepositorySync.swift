@@ -17,23 +17,18 @@ public enum PullOutcome: Equatable, Sendable {
   case diverged(from: Branch.Reference)
 }
 
-// A server can take its time, and a hook can run the tests before a push.
-private let networkTimeout: TimeInterval = 1_800
-
 /// What is exchanged with remotes.
 extension RepositoryWriter {
   /// Finds out what is new on every remote, and forgets the branches that are gone there.
   public func fetch(at path: String, in workspaces: [WorkspaceRoot]) throws {
-    _ = try write(path, in: workspaces) { directory in
-      try git(["fetch", "--quiet", "--all", "--prune"], at: directory, timeout: networkTimeout)
-    }
+    _ = try write(path, in: workspaces) { directory in try git(["fetch", "--quiet", "--all", "--prune"], at: directory) }
   }
 
   /// Takes over the newer commits of the branch that the checked out one follows, unless they have to be merged.
   public func pull(at path: String, in workspaces: [WorkspaceRoot]) throws -> PullOutcome {
     try write(path, in: workspaces) { directory in
       let (branch, upstream) = try followed(at: directory)
-      try git(["fetch", "--quiet", "--prune", upstream.remote], at: directory, timeout: networkTimeout)
+      try git(["fetch", "--quiet", "--prune", upstream.remote], at: directory)
       guard let tip = try resolve("@{upstream}", at: directory) else {
         throw LogbookError.invalid("\(upstream.name) no longer exists on \(upstream.remote).")
       }
@@ -61,7 +56,7 @@ extension RepositoryWriter {
         let (branch, upstream) = try followed(at: directory)
         (destination, arguments) = (upstream.name, [upstream.remote, "\(branch):\(upstream.reference)"])
       }
-      let result = try run(["push", "--porcelain"] + arguments, at: directory, timeout: networkTimeout)
+      let result = try run(["push", "--porcelain"] + arguments, at: directory)
       guard result.status != 0 else { return }
       // One line for the branch: its flag, its two names and what became of it.
       let isRejected = result.standardOutput.split(separator: UInt8(ascii: "\n")).contains {
@@ -155,7 +150,7 @@ extension RepositoryWriter {
   }
 
   private func merging(_ arguments: [String], at directory: OwnedDirectory) throws {
-    let result = try run(["merge"] + arguments, at: directory, timeout: networkTimeout)
+    let result = try run(["merge"] + arguments, at: directory)
     guard result.status != 0, try !hasConflicts(at: directory) else { return }
     throw failure(result, at: directory)
   }
@@ -170,7 +165,7 @@ extension RepositoryWriter {
     guard try git(own, at: directory) == git(own + ["--not", "--remotes"], at: directory) else {
       throw LogbookError.invalid("Some commits of this branch are on a remote already, so others can have them. Merge instead.")
     }
-    let result = try run(["rebase", "--quiet", "--no-autosquash", tip], at: directory, timeout: networkTimeout)
+    let result = try run(["rebase", "--quiet", "--no-autosquash", tip], at: directory)
     guard result.status != 0 else { return }
     guard try isRebasing(at: directory) else { throw failure(result, at: directory) }
     try git(["rebase", "--abort"], at: directory)

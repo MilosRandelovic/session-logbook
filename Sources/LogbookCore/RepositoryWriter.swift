@@ -9,13 +9,15 @@ public struct RepositoryWriter: Sendable {
   struct Command: Sendable {
     let directory: OwnedDirectory
     let arguments: [String]
-    var input: Data?
-    var timeout: TimeInterval = 60
+    let input: Data?
+    let timeout: TimeInterval
   }
 
   var capture: @Sendable (_ command: Command) throws -> SubprocessOutput
   public internal(set) var reader: RepositoryReader
   let now: @Sendable () -> Date
+  /// A hook can run the tests, a server can take its time, and files can come from Git LFS. Git that is stopped leaves things half done.
+  private static let longestTime: TimeInterval = 1_800
 
   public init(runtime: LogbookRuntime) {
     reader = RepositoryReader(runtime: runtime)
@@ -29,7 +31,7 @@ public struct RepositoryWriter: Sendable {
       return try SubprocessCapture(runtime: runtime).run(
         executable: URL(fileURLWithPath: "/usr/bin/git"), arguments: Self.fixedArguments + command.arguments, timeout: command.timeout,
         maximumOutputBytes: 64 * 1_024 * 1_024, workingDirectoryDescriptor: command.directory.descriptor, standardInput: command.input,
-        environment: environment, afterLaunch: nil)
+        environment: environment, isGroup: true, afterLaunch: nil)
     }
   }
 
@@ -201,8 +203,7 @@ public struct RepositoryWriter: Sendable {
       let endsSomethingElse = try ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"].contains { try resolve($0, at: directory) != nil }
       do {
         // Hooks can take long, such as one that runs the tests.
-        try git(
-          ["commit", "--quiet", "--file=-"] + (amending ? ["--amend"] : []), input: Data(message.utf8), at: directory, timeout: 1_800)
+        try git(["commit", "--quiet", "--file=-"] + (amending ? ["--amend"] : []), input: Data(message.utf8), at: directory)
       } catch {
         // A program that a hook left running can make it look like a failure after the commit is there.
         guard let current = try? head(of: directory), current != previous else { throw error }
@@ -294,16 +295,16 @@ public struct RepositoryWriter: Sendable {
   private static func list(_ paths: [String]) -> Data { Data(paths.flatMap { Array($0.utf8) + [0] }) }
 
   @discardableResult func git(
-    _ arguments: [String], input: Data? = nil, at directory: OwnedDirectory, timeout: TimeInterval = 60, acceptedStatus: Int32 = 0
+    _ arguments: [String], input: Data? = nil, at directory: OwnedDirectory, timeout: TimeInterval = longestTime, acceptedStatus: Int32 = 0
   ) throws -> Data {
     let result = try run(arguments, input: input, at: directory, timeout: timeout)
     guard result.status == 0 || result.status == acceptedStatus else { throw failure(result, at: directory) }
     return result.standardOutput
   }
 
-  func run(_ arguments: [String], input: Data? = nil, at directory: OwnedDirectory, timeout: TimeInterval = 60) throws -> SubprocessOutput {
-    try capture(Command(directory: directory, arguments: arguments, input: input, timeout: timeout))
-  }
+  func run(_ arguments: [String], input: Data? = nil, at directory: OwnedDirectory, timeout: TimeInterval = longestTime) throws
+    -> SubprocessOutput
+  { try capture(Command(directory: directory, arguments: arguments, input: input, timeout: timeout)) }
 
   func failure(_ result: SubprocessOutput, at directory: OwnedDirectory) -> LogbookError {
     // Git says on standard output that there is nothing to commit.
@@ -311,8 +312,10 @@ public struct RepositoryWriter: Sendable {
       String(decoding: $0, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }
     let reason = reasons.first { !$0.isEmpty } ?? "Git couldn’t change \(directory.url.path)."
+    guard let lock = reason.firstMatch(of: /'([^'\n]+index\.lock)': File exists/)?.1 else { return .invalid(reason) }
     return .invalid(
-      reason.contains("index.lock': File exists") ? "Another program is changing what is staged here. Try again in a moment." : reason)
+      "Another program is changing what is staged here. Try again in a moment. If that doesn’t help, a program that was stopped left "
+        + "\(lock) behind, which then has to be deleted.")
   }
 }
 

@@ -313,6 +313,7 @@ final class RepositoryWriterTests: XCTestCase {
     for change in [fixture.writer.stage, fixture.writer.discard] {
       assertRefuses(
         "Another program is changing what is staged", try change(fixture.changes(), fixture.place.path, fixture.place.workspaces))
+      assertRefuses("/.git/index.lock behind", try change(fixture.changes(), fixture.place.path, fixture.place.workspaces))
     }
     XCTAssertEqual(fixture.text("README.md"), "changed\n", "What was moved away is back")
     XCTAssertEqual(fixture.text("folder/new"), "new\n")
