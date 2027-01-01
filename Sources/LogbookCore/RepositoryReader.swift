@@ -64,9 +64,14 @@ public struct RepositoryReader: Sendable {
 
   /// The commit that is checked out now. Nil before the first one.
   public func head(at path: String, in workspaces: [WorkspaceRoot]) throws -> String? {
-    let arguments = ["rev-parse", "--verify", "--quiet", "HEAD"]
-    let head = try read(path, in: workspaces) { try GitOutput.line(from: git(arguments, at: $0, acceptedStatus: 1)) }
-    return head?.isEmpty == false ? head : nil
+    try read(path, in: workspaces) { try resolve("HEAD", at: $0) }
+  }
+
+  /// Nil for a name that stands for nothing.
+  func resolve(_ name: String, at directory: OwnedDirectory) throws -> String? {
+    GitOutput.line(from: try git(["rev-parse", "--verify", "--quiet", name], at: directory, acceptedStatus: 1)).flatMap {
+      $0.isEmpty ? nil : $0
+    }
   }
 
   public func lastCommit(at path: String, in workspaces: [WorkspaceRoot]) throws -> CommitDetails? {
@@ -151,7 +156,7 @@ public struct RepositoryReader: Sendable {
   func changedPaths(_ arguments: [String], at directory: OwnedDirectory, storage: ObjectStorage? = nil) throws -> Set<Data> {
     let output = try git(
       ["diff", "-z", "--name-only", "--no-renames", "--no-ext-diff"] + arguments + ["--"], at: directory, storage: storage)
-    return Set(output.split(separator: 0).map { Data($0) })
+    return RepositoryContentsParser.exactPaths(output)
   }
 
   func count(_ revisions: [String], at directory: OwnedDirectory) throws -> Int {

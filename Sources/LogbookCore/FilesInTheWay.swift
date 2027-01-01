@@ -22,7 +22,7 @@ extension RepositoryWriter {
   /// Git itself takes care of the files it knows.
   func refuseFilesInTheWay(of paths: Set<Data>, at directory: OwnedDirectory) throws {
     guard !paths.isEmpty else { return }
-    let known = Set(try git(["ls-files", "-z"], at: directory).split(separator: 0).map { Data($0) })
+    let known = RepositoryContentsParser.exactPaths(try git(["ls-files", "-z"], at: directory))
     let spellings = Dictionary(known.map { (Self.folded($0), $0) }, uniquingKeysWith: { first, _ in first })
     for path in paths.subtracting(known).sorted(by: { $0.lexicographicallyPrecedes($1) }) {
       guard let found = try directory.first(onTheWayTo: String(decoding: path, as: UTF8.self)) else { continue }

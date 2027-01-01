@@ -175,7 +175,7 @@ extension RepositoryWriter {
     let deleted = try reader.changedPaths(["--diff-filter=D", "HEAD"], at: directory)
     guard !deleted.isEmpty else { return }
     let folders = Set(deleted.flatMap(Self.folders))
-    let new = Set(try git(Self.newFiles, at: directory).split(separator: 0).map { Data($0) })
+    let new = RepositoryContentsParser.exactPaths(try git(Self.newFiles, at: directory))
     guard let file = new.filter({ folders.contains($0) || !deleted.isDisjoint(with: [$0] + Self.folders(of: $0)) }).firstPath else {
       return
     }

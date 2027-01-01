@@ -100,8 +100,8 @@ public struct RepositoryWriter: Sendable {
   /// LFS, and takes what goes through one for changed.
   func changedFiles(at directory: OwnedDirectory) throws -> Set<Data> {
     try refresh(directory)
-    return Set(
-      try git(["diff", "-z", "--name-only", "--no-renames", "--no-ext-diff", "--"], at: directory).split(separator: 0).map { Data($0) })
+    return RepositoryContentsParser.exactPaths(
+      try git(["diff", "-z", "--name-only", "--no-renames", "--no-ext-diff", "--"], at: directory))
   }
 
   /// Without this, a file that was only touched would count as changed. Git reports those that did change with a status of their own.
@@ -244,9 +244,7 @@ public struct RepositoryWriter: Sendable {
       let amending = last != nil
       let previous = try head(of: directory)
       if let last {
-        guard last == previous else {
-          throw LogbookError.isNotLastCommit
-        }
+        guard last == previous else { throw LogbookError.isNotLastCommit }
         guard try !isOnRemote(last, at: directory) else {
           throw LogbookError.invalid("The last commit is on a remote already, so others can have it. Make a new one instead.")
         }
@@ -268,11 +266,7 @@ public struct RepositoryWriter: Sendable {
 
   func head(of directory: OwnedDirectory) throws -> String? { try resolve("HEAD", at: directory) }
 
-  func resolve(_ name: String, at directory: OwnedDirectory) throws -> String? {
-    GitOutput.line(from: try git(["rev-parse", "--verify", "--quiet", name], at: directory, acceptedStatus: 1)).flatMap {
-      $0.isEmpty ? nil : $0
-    }
-  }
+  func resolve(_ name: String, at directory: OwnedDirectory) throws -> String? { try reader.resolve(name, at: directory) }
 
   private func parents(of commit: String?, at directory: OwnedDirectory) throws -> [String] {
     guard let commit else { return [] }

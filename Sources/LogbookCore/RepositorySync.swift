@@ -185,7 +185,7 @@ extension RepositoryWriter {
     try refuseFilesInTheWay(ofMovingTo: tip, at: directory)
     // A commit can add a file that a later one removes again, and that Git ignores since.
     let paths = ["log", "-z", "--format=", "--name-only", "--no-renames", "--no-ext-diff", "--no-show-signature", head, "^" + tip, "--"]
-    try refuseFilesInTheWay(of: Set(git(paths, at: directory).split(separator: 0).map { Data($0) }), at: directory)
+    try refuseFilesInTheWay(of: RepositoryContentsParser.exactPaths(git(paths, at: directory)), at: directory)
     try refuseFilesInTheWay(of: reader.pathsWritten(merging: head, into: tip, at: directory), at: directory)
     // The user can have Git move the other branches in between along, which undoing this wouldn’t move back.
     let result = try run(["-c", "rebase.updateRefs=false", "rebase", "--quiet", "--no-autosquash", tip], at: directory)

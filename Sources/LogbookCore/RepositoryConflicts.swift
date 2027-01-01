@@ -224,7 +224,7 @@ extension RepositoryWriter {
     let merged = { (tip: String) in try reader.paths(ofMerging: tip, into: "HEAD", at: directory) }
     let picked = { (commit: String) in
       let arguments = ["show", "-z", "--format=", "--name-only", "--no-renames", "--no-ext-diff"] + RepositoryReader.commitOptions
-      return Set(try reader.git(arguments + [commit, "--"], at: directory).split(separator: 0).map { Data($0) })
+      return RepositoryContentsParser.exactPaths(try reader.git(arguments + [commit, "--"], at: directory))
     }
     switch unfinished {
     case .merge: changed.subtract(try merged("MERGE_HEAD"))

@@ -214,6 +214,9 @@ enum RepositoryContentsParser {
 
   static func paths(_ output: Data) -> [String] { records(output) }
 
+  /// For paths that are compared. Two that look the same can be different to Git.
+  static func exactPaths(_ output: Data) -> Set<Data> { Set(output.split(separator: 0).map { Data($0) }) }
+
   static func isHash(_ text: String) -> Bool {
     [40, 64].contains(text.utf8.count)
       && text.utf8.allSatisfy {
