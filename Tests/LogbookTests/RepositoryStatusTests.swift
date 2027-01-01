@@ -38,12 +38,29 @@ private struct StatusFixture {
   func scan(_ discovery: GitDiscovery = GitDiscovery(runtime: fixtureRuntime)) -> DiscoveryScan<DiscoveredWork> {
     let workspace = WorkspaceRoot(
       id: "workspace", path: root.path, name: "personal", addedAt: fixtureRuntime.now(), repositories: listed.map { folder($0).path })
-    return discovery.scan(in: [workspace])
+    return discovery.waitForScan(in: [workspace])
   }
 
   func status(_ discovery: GitDiscovery = GitDiscovery(runtime: fixtureRuntime)) throws -> RepositoryStatus {
     try XCTUnwrap(scan(discovery).repositories.first)
   }
+}
+
+/// How many repositories were being read at the same time.
+private final class RepositoryOverlap: @unchecked Sendable {
+  private let lock = NSLock()
+  private var reading: [String: Int] = [:]
+  private var mostAtOnce = 0
+  var most: Int { lock.withLock { mostAtOnce } }
+
+  func enter(_ repository: String) {
+    lock.withLock {
+      reading[repository, default: 0] += 1
+      mostAtOnce = max(mostAtOnce, reading.values.count { $0 > 0 })
+    }
+  }
+
+  func leave(_ repository: String) { lock.withLock { reading[repository, default: 0] -= 1 } }
 }
 
 final class RepositoryStatusTests: XCTestCase {
@@ -322,27 +339,98 @@ final class RepositoryStatusTests: XCTestCase {
     let repository = try fixture.addRepository("app")
     let next = try fixture.addRepository("next")
     let moved = fixture.folder("moved")
-    // While it is being read, and after that, while the next one is.
-    for reading in [repository, next] {
-      let isReplaced = LockedValues<Bool>()
+    // While it is being read, while the next one is, and in the two rounds that prove every checkout again.
+    let branch = ["symbolic-ref", "--quiet", "HEAD"]
+    for (reading, arguments, time) in [(repository, ["remote"], 1), (next, ["remote"], 1), (next, branch, 2), (next, branch, 3)] {
+      let moment = "\(reading.lastPathComponent) \(arguments) \(time)"
+      let times = LockedValues<Bool>()
       var discovery = GitDiscovery(runtime: fixtureRuntime)
       let capture = discovery.capture
       discovery.capture = { query in
         let output = try capture(query)
-        if macOSRootAlias(query.directory.url.path) == reading.path && query.arguments == ["remote"] && isReplaced.values.isEmpty {
-          isReplaced.append(true)
-          try FileManager.default.moveItem(at: repository, to: moved)
-          try FileManager.default.createDirectory(at: repository, withIntermediateDirectories: false)
+        if macOSRootAlias(query.directory.url.path) == reading.path && query.arguments == arguments {
+          times.append(true)
+          if times.values.count == time {
+            try FileManager.default.moveItem(at: repository, to: moved)
+            try FileManager.default.createDirectory(at: repository, withIntermediateDirectories: false)
+          }
         }
         return output
       }
       let repositories = fixture.scan(discovery).repositories
-      XCTAssertEqual(repositories.map(\.condition), [.unreadable, .read], reading.lastPathComponent)
-      XCTAssertEqual(repositories.first?.checkouts, [], reading.lastPathComponent)
-      XCTAssertNil(repositories.first?.defaultBranch, reading.lastPathComponent)
+      XCTAssertEqual(repositories.map(\.condition), [.unreadable, .read], moment)
+      XCTAssertEqual(repositories.first?.checkouts, [], moment)
+      XCTAssertNil(repositories.first?.defaultBranch, moment)
       try FileManager.default.removeItem(at: repository)
       try FileManager.default.moveItem(at: moved, to: repository)
     }
+  }
+
+  func testReadsAFewRepositoriesAtATimeInTheConfiguredOrder() throws {
+    var fixture = try StatusFixture()
+    defer { fixture.remove() }
+    for name in ["one", "two", "three", "four"] {
+      let repository = try fixture.addRepository(name)
+      try runGit(["checkout", "-b", "work-" + name], at: repository)
+      try fixture.commit(name, in: repository)
+      // Something to report for each of them.
+      try runGit(["update-ref", "-d", "refs/remotes/origin/main"], at: repository)
+    }
+    let alone = fixture.scan()
+    XCTAssertEqual(alone.repositories.map(\.path), fixture.listed.map { fixture.folder($0).path })
+    XCTAssertEqual(alone.issues.count, 2 * 4, "Two questions about the missing branch fail in each of the four")
+
+    let overlap = RepositoryOverlap()
+    let others = DispatchSemaphore(value: 0)
+    var discovery = GitDiscovery(runtime: fixtureRuntime, concurrentRepositories: 2)
+    let capture = discovery.capture
+    discovery.capture = { query in
+      let repository = query.directory.url.lastPathComponent
+      overlap.enter(repository)
+      defer { overlap.leave(repository) }
+      // The first repository is held back until the last one is being read, so it is the last to finish.
+      if query.arguments == ["remote"] {
+        if repository == "one" { XCTAssertEqual(others.wait(timeout: .now() + 30), .success, "Only one repository was read at a time") }
+        if repository == "four" { others.signal() }
+      }
+      return try capture(query)
+    }
+    let together = fixture.scan(discovery)
+    XCTAssertEqual(overlap.most, 2)
+    XCTAssertEqual(together.repositories, alone.repositories)
+    XCTAssertEqual(together.items, alone.items)
+    XCTAssertEqual(together.issues, alone.issues)
+  }
+
+  func testACancelledScanReadsNoFurtherRepository() async throws {
+    var fixture = try StatusFixture()
+    defer { fixture.remove() }
+    for name in ["one", "two", "three"] { _ = try fixture.addRepository(name) }
+    let (root, listed) = (fixture.root, fixture.listed.map { fixture.folder($0).path })
+    let opened = LockedValues<String>()
+    let (isOpen, isCancelled) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
+    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    discovery.directoryOpened = {
+      opened.append($0.lastPathComponent)
+      isOpen.signal()
+      isCancelled.wait()
+    }
+    let scan = Task { [discovery] in
+      await discovery.scan(in: [
+        WorkspaceRoot(id: "workspace", path: root.path, name: "personal", addedAt: fixtureRuntime.now(), repositories: listed)
+      ])
+    }
+    try await waitUntil { isOpen.wait(timeout: .now()) == .success }
+    scan.cancel()
+    // One for each, so that a scan that does open more of them still ends.
+    for _ in listed { isCancelled.signal() }
+    _ = await scan.value
+    XCTAssertEqual(opened.values, ["one"])
+  }
+
+  func testLeavesHalfOfTheProcessorsToEverythingElse() {
+    let counts = [1, 2, 3, 8, 16, 64].map(GitDiscovery.concurrentRepositories)
+    XCTAssertEqual(counts, [1, 1, 1, 4, 8, 8])
   }
 
   func testShowsTheDefaultBranchCheckedOutWhereItCannotBeRead() throws {

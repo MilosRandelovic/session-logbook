@@ -25,6 +25,7 @@ final class MailboxRaceGate: @unchecked Sendable {
   let entered = DispatchSemaphore(value: 0)
   let release = DispatchSemaphore(value: 0)
   let contender = DispatchSemaphore(value: 0)
+  func contenderEntered(within seconds: TimeInterval) -> Bool { contender.wait(timeout: .now() + seconds) == .success }
   func pause() {
     guard
       lock.withLock({

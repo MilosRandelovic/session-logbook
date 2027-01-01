@@ -757,7 +757,7 @@ final class ConfigurationStoreTests: XCTestCase {
     let names = ["listed", "group/nested", "absent", "plain"]
     try store.apply(LogbookConfiguration(workspaces: [.init(name: "root", root: root, repositories: names.map { .init(name: $0) })]))
     let discovery = GitDiscovery(runtime: fixtureRuntime)
-    let scan = discovery.scan(in: try store.listWorkspaces())
+    let scan = discovery.waitForScan(in: try store.listWorkspaces())
     XCTAssertEqual(scan.items.map(\.repositoryName), ["listed", "nested"])
     XCTAssertEqual(scan.diagnostics, ["\(root)/plain is listed in the configuration but isn’t a Git repository."])
     XCTAssertEqual(try discovery.repositories(below: URL(fileURLWithPath: root)), ["group/nested", "listed", "unlisted"])
@@ -784,7 +784,7 @@ final class ConfigurationStoreTests: XCTestCase {
     let store = store()
     let names = ["absent", "file/below", "linked", "closed/repository"]
     try store.apply(LogbookConfiguration(workspaces: [.init(name: "root", root: root, repositories: names.map { .init(name: $0) })]))
-    let scan = GitDiscovery(runtime: fixtureRuntime).scan(in: try store.listWorkspaces())
+    let scan = GitDiscovery(runtime: fixtureRuntime).waitForScan(in: try store.listWorkspaces())
     XCTAssertEqual(scan.items, [])
     XCTAssertEqual(scan.diagnostics.count, 2, "\(scan.diagnostics)")
     for (diagnostic, name) in zip(scan.diagnostics, ["linked", "closed/repository"]) {

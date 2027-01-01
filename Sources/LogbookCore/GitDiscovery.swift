@@ -3,6 +3,8 @@ import Foundation
 
 public struct GitDiscovery: Sendable {
   public let maximumDepth: Int
+  /// How many repositories a scan reads at the same time.
+  let concurrentRepositories: Int
   var now: @Sendable () -> Date
   var workspaceWillOpen: (@Sendable (_ workspace: URL) -> Void)?
   var workingTreeWillOpen: (@Sendable (_ workingTree: URL) -> Void)?
@@ -21,8 +23,9 @@ public struct GitDiscovery: Sendable {
   var finderMetadata = FinderMetadataOperations()
   var capture: @Sendable (_ query: GitDiscoveryQuery) throws -> SubprocessOutput
 
-  public init(runtime: LogbookRuntime, maximumDepth: Int = 4) {
+  public init(runtime: LogbookRuntime, maximumDepth: Int = 4, concurrentRepositories: Int = 1) {
     self.maximumDepth = maximumDepth
+    self.concurrentRepositories = concurrentRepositories
     self.now = runtime.now
     self.capture = { query in
       try SubprocessCapture(runtime: runtime).run(
@@ -32,9 +35,11 @@ public struct GitDiscovery: Sendable {
     }
   }
 
-  public func discover(in workspaces: [WorkspaceRoot]) -> [DiscoveredWork] { scan(in: workspaces).items }
+  /// As many repositories as a Mac with this many processors can read at once and still have half of them for everything else. Each one holds a
+  /// thread while Git runs, and more than a few at a time no longer make a scan shorter.
+  public static func concurrentRepositories(processorCount: Int) -> Int { min(max(processorCount / 2, 1), 8) }
 
-  public func scan(in workspaces: [WorkspaceRoot]) -> DiscoveryScan<DiscoveredWork> {
+  public func scan(in workspaces: [WorkspaceRoot]) async -> DiscoveryScan<DiscoveredWork> {
     let evaluatedAt = now()
     var discovered: [DiscoveryIdentity: DiscoveredWork] = [:]
     var stagedRepositories: [StagedRepository] = []
@@ -87,18 +92,19 @@ public struct GitDiscovery: Sendable {
     for (workspace, root, ancestors) in workspaceAncestries {
       diagnostics.scope = .workspace(workspace.path)
       guard !Task.isCancelled else { break }
-      let visit: (_ repository: OwnedDirectory, _ path: String) -> InspectedRepository? = { repository, path in
-        let inspected = inspect(
-          repository: repository, listedPath: path, workspace: workspace, allWorkspacePaths: workspacePaths,
-          workspaceAliases: workspaceAliases, workspaceDirectories: workspaceDirectories, evaluatedAt: evaluatedAt, diagnostics: diagnostics
-        )
-        guard repository.matchesCurrentPath else {
-          diagnostics.record("Repository changed during scan: \(repository.url.path)")
-          return nil
+      let repositories = await concurrently(workspace.repositories, diagnostics: diagnostics) { path, diagnostics in
+        visitListed(path, of: workspace, in: root, ancestors: ancestors, diagnostics: diagnostics) { repository in
+          let inspected = inspect(
+            repository: repository, listedPath: path, workspace: workspace, allWorkspacePaths: workspacePaths,
+            workspaceAliases: workspaceAliases, workspaceDirectories: workspaceDirectories, evaluatedAt: evaluatedAt,
+            diagnostics: diagnostics)
+          guard repository.matchesCurrentPath else {
+            diagnostics.record("Repository changed during scan: \(repository.url.path)", scope: .repository(path))
+            return nil
+          }
+          return inspected
         }
-        return inspected
-      }
-      let repositories = visitListed(workspace, in: root, ancestors: ancestors, diagnostics: diagnostics, body: visit)
+      }.compactMap { $0 }
       guard root.matchesCurrentPath, !Task.isCancelled else {
         diagnostics.record("Workspace changed during scan: \(workspace.path)")
         continue
@@ -106,37 +112,38 @@ public struct GitDiscovery: Sendable {
       stagedRepositories.append(contentsOf: repositories)
     }
 
-    var verified: [StagedOutcome] = []
     var unproven: Set<Int> = []
-    for (index, repository) in stagedRepositories.enumerated() {
+    let verified = await concurrently(Array(stagedRepositories.enumerated()), diagnostics: diagnostics) {
+      entry, diagnostics -> [StagedOutcome]? in
+      let (index, repository) = entry
       diagnostics.scope = repository.ancestors.last.map { .repository($0.url.path) } ?? .general
       guard !Task.isCancelled, repository.ancestors.allSatisfy({ $0.matchesCurrentPath }) else {
-        unproven.insert(index)
         diagnostics.record("Directory changed before scan publication: \(repository.ancestors.last?.url.path ?? "workspace")")
-        continue
+        return nil
       }
-      for work in repository.work {
+      return repository.work.map { work in
         // A hidden clean default still owns a checkout proof that subsequent queries can invalidate.
         let isProven = work.checkout.map { verifyWorktree($0, diagnostics: diagnostics) } ?? true
         let outcome = StagedOutcome(repository: index, work: work, ancestors: repository.ancestors)
-        verified.append(isProven ? outcome : outcome.withoutCheckout)
+        return isProven ? outcome : outcome.withoutCheckout
       }
     }
-    var outcomes: [StagedOutcome] = []
-    for candidate in verified {
+    for (index, outcomes) in verified.enumerated() where outcomes == nil { unproven.insert(index) }
+    let candidates = verified.flatMap { $0 ?? [] }
+    let confirmed = await concurrently(candidates, diagnostics: diagnostics) { candidate, diagnostics -> StagedOutcome? in
       diagnostics.scope = candidate.ancestors.last.map { .repository($0.url.path) } ?? .general
       guard !Task.isCancelled, candidate.ancestors.allSatisfy({ $0.matchesCurrentPath }) else {
-        unproven.insert(candidate.repository)
         diagnostics.record("Directory changed before scan publication: \(candidate.ancestors.last?.url.path ?? "workspace")")
-        continue
+        return nil
       }
       if let proof = candidate.work.checkout, (!verifyWorktree(proof, diagnostics: diagnostics) || !proof.hasStableDirectories) {
         diagnostics.record("Working tree changed before scan publication: \(proof.directory.url.path)")
-        outcomes.append(candidate.withoutCheckout)
-      } else {
-        outcomes.append(candidate)
+        return candidate.withoutCheckout
       }
+      return candidate
     }
+    for (candidate, outcome) in zip(candidates, confirmed) where outcome == nil { unproven.insert(candidate.repository) }
+    let outcomes = confirmed.compactMap { $0 }
 
     // No Git queries occur after this point: later verification cannot invalidate already published siblings.
     var checkouts: [Int: [String: CheckoutStatus]] = [:]
@@ -181,6 +188,34 @@ public struct GitDiscovery: Sendable {
     return DiscoveryScan(items: items, repositories: repositories, issues: diagnostics.issues)
   }
 
+  /// What `body` makes of each element, a few at a time, because a scan spends nearly all of its time waiting for Git. The results and the
+  /// diagnostics keep the order of the elements, whichever finished first. Each element reports to diagnostics of its own, which start without a
+  /// place, so `body` says where its messages belong.
+  private func concurrently<Element: Sendable, Result: Sendable>(
+    _ elements: [Element], diagnostics: ScanDiagnostics,
+    _ body: @escaping @Sendable (_ element: Element, _ diagnostics: ScanDiagnostics) -> Result
+  ) async -> [Result] {
+    let finished = await withTaskGroup(of: (index: Int, result: Result, issues: [ScanDiagnostic]).self) { group in
+      var waiting = elements.enumerated().makeIterator()
+      var finished: [(index: Int, result: Result, issues: [ScanDiagnostic])] = []
+      func startNext(in group: inout TaskGroup<(index: Int, result: Result, issues: [ScanDiagnostic])>) {
+        guard let (index, element) = waiting.next() else { return }
+        group.addTask {
+          let own = ScanDiagnostics()
+          return (index, body(element, own), own.issues)
+        }
+      }
+      for _ in 0..<concurrentRepositories { startNext(in: &group) }
+      while let next = await group.next() {
+        finished.append(next)
+        startNext(in: &group)
+      }
+      return finished.sorted { $0.index < $1.index }
+    }
+    diagnostics.issues += finished.flatMap(\.issues)
+    return finished.map(\.result)
+  }
+
   static func isOrderedBefore(_ left: DiscoveredWork, _ right: DiscoveredWork) -> Bool {
     let repositoryOrder = left.repositoryName.localizedStandardCompare(right.repositoryName)
     if repositoryOrder != .orderedSame { return repositoryOrder == .orderedAscending }
@@ -223,37 +258,36 @@ public struct GitDiscovery: Sendable {
     return directory.matchesCurrentPath ? found : []
   }
 
+  /// Nil when the scan was cancelled before it came to the repository.
   private func visitListed(
-    _ workspace: WorkspaceRoot, in root: OwnedDirectory, ancestors: [OwnedDirectory], diagnostics: ScanDiagnostics,
-    body: (_ repository: OwnedDirectory, _ path: String) -> InspectedRepository?
-  ) -> [StagedRepository] {
-    workspace.repositories.compactMap { path -> StagedRepository? in
-      let unreadable = StagedRepository(workspaceID: workspace.id, path: path, condition: .unreadable)
-      guard !Task.isCancelled else { return nil }
-      // A listed repository that isn’t on this Mac has no local work, so its absence leaves nothing out of the scan.
-      // Anything else that keeps it from being opened does, and is reported below.
-      var information = stat()
-      if lstat(path, &information) != 0, errno == ENOENT || errno == ENOTDIR {
-        return StagedRepository(workspaceID: workspace.id, path: path, condition: .absent)
-      }
-      do {
-        let ancestry = try root.descendantAncestry(to: path)
-        guard let repository = ancestry.last else { return unreadable }
-        directoryOpened?(repository.url)
-        guard let marker = try (markerInformation?(repository) ?? repository.information(named: ".git")) else {
-          diagnostics.record("\(path) is listed in the configuration but isn’t a Git repository.", scope: .repository(path))
-          return unreadable
-        }
-        guard marker.st_mode & S_IFMT != S_IFLNK else {
-          diagnostics.record("Skipped symlinked Git marker in \(repository.url.path)", scope: .repository(path))
-          return unreadable
-        }
-        guard let inspected = body(repository, path) else { return unreadable }
-        return StagedRepository(workspaceID: workspace.id, path: path, ancestors: ancestors + ancestry, inspected: inspected)
-      } catch {
-        diagnostics.record("Could not open repository \(path): \(error.localizedDescription)", scope: .repository(path))
+    _ path: String, of workspace: WorkspaceRoot, in root: OwnedDirectory, ancestors: [OwnedDirectory], diagnostics: ScanDiagnostics,
+    body: (_ repository: OwnedDirectory) -> InspectedRepository?
+  ) -> StagedRepository? {
+    let unreadable = StagedRepository(workspaceID: workspace.id, path: path, condition: .unreadable)
+    guard !Task.isCancelled else { return nil }
+    // A listed repository that isn’t on this Mac has no local work, so its absence leaves nothing out of the scan.
+    // Anything else that keeps it from being opened does, and is reported below.
+    var information = stat()
+    if lstat(path, &information) != 0, errno == ENOENT || errno == ENOTDIR {
+      return StagedRepository(workspaceID: workspace.id, path: path, condition: .absent)
+    }
+    do {
+      let ancestry = try root.descendantAncestry(to: path)
+      guard let repository = ancestry.last else { return unreadable }
+      directoryOpened?(repository.url)
+      guard let marker = try (markerInformation?(repository) ?? repository.information(named: ".git")) else {
+        diagnostics.record("\(path) is listed in the configuration but isn’t a Git repository.", scope: .repository(path))
         return unreadable
       }
+      guard marker.st_mode & S_IFMT != S_IFLNK else {
+        diagnostics.record("Skipped symlinked Git marker in \(repository.url.path)", scope: .repository(path))
+        return unreadable
+      }
+      guard let inspected = body(repository) else { return unreadable }
+      return StagedRepository(workspaceID: workspace.id, path: path, ancestors: ancestors + ancestry, inspected: inspected)
+    } catch {
+      diagnostics.record("Could not open repository \(path): \(error.localizedDescription)", scope: .repository(path))
+      return unreadable
     }
   }
 
@@ -711,7 +745,7 @@ private struct DiscoveryIdentity: Hashable {
   }
 }
 
-private struct InspectedRepository {
+private struct InspectedRepository: Sendable {
   /// False when Git’s list of worktrees couldn’t be read, so which checkouts there are is unknown.
   let isComplete: Bool
   let defaultBranch: String?
@@ -719,7 +753,7 @@ private struct InspectedRepository {
   let work: [StagedWork]
 }
 
-private struct StagedRepository {
+private struct StagedRepository: Sendable {
   let workspaceID: String
   let path: String
   let ancestors: [OwnedDirectory]
@@ -755,7 +789,7 @@ private struct StagedRepository {
   }
 }
 
-private struct StagedOutcome {
+private struct StagedOutcome: Sendable {
   /// The index of the staged repository it belongs to.
   let repository: Int
   let work: StagedWork
@@ -781,7 +815,7 @@ private struct StagedOutcome {
   }
 }
 
-private struct StagedWork {
+private struct StagedWork: Sendable {
   let item: DiscoveredWork?
   let checkout: WorktreeProof?
   let metadata: DiscoveredWork?
@@ -804,7 +838,7 @@ private struct StagedWork {
   }
 }
 
-private struct WorktreeProof {
+private struct WorktreeProof: Sendable {
   let directory: OwnedDirectory
   let ancestors: [OwnedDirectory]
   let administration: OwnedDirectory

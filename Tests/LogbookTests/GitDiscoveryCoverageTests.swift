@@ -576,6 +576,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     let moved = directory.appendingPathComponent("moved")
     let outside = directory.appendingPathComponent("outside")
     try initializeRepository(at: child)
+    let listed = canonicalPath(child)
     try createCommittedFeature(in: child, name: "feature/inside")
     try initializeRepository(at: outside)
     var discovery = GitDiscovery(runtime: fixtureRuntime)
@@ -586,7 +587,8 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     }
     let scan = discovery.scanFolders(in: [WorkspaceRoot(id: "root", path: root.path, name: "root", addedAt: fixtureRuntime.now())])
     XCTAssertTrue(scan.items.isEmpty)
-    XCTAssertTrue(scan.diagnostics.contains { $0.contains("Repository changed during scan") }, "\(scan.diagnostics)")
+    let change = scan.issues.first { $0.message.contains("Repository changed during scan") }
+    XCTAssertEqual(change?.scope, .repository(listed), "\(scan.diagnostics)")
   }
 
   func testRedirectedStoredWorkspaceRootNeverDiscoversOutsideRepository() throws {
@@ -642,7 +644,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     var discovery = GitDiscovery(runtime: fixtureRuntime)
     discovery.workspaceWillOpen = { XCTFail("Opened \($0.path)") }
     discovery.directoryOpened = { XCTFail("Opened \($0.path)") }
-    let scan = discovery.scan(in: [root])
+    let scan = discovery.waitForScan(in: [root])
     XCTAssertTrue(scan.items.isEmpty)
     XCTAssertTrue(scan.diagnostics.contains { $0.contains("filesystem root") })
   }

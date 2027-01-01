@@ -206,6 +206,7 @@ final class ScanOmissionTests: XCTestCase {
     let root = WorkspaceRoot(id: "root", path: base.path, name: "root", addedAt: fixtureRuntime.now())
     let baseline = GitDiscovery(runtime: fixtureRuntime).scanFolders(in: [root])
     XCTAssertTrue(baseline.items.contains { $0.isDirty && $0.workingTreeActivityAt != nil })
+    let scanning = CancellableTask()
     let queries = ScanQueryCounter()
     var discovery = GitDiscovery(runtime: fixtureRuntime)
     let capture = discovery.capture
@@ -214,12 +215,12 @@ final class ScanOmissionTests: XCTestCase {
       if query.arguments.first == "status" {
         XCTAssertEqual(output.standardOutput.split(separator: 0).count, 256)
         _ = queries.next()
-        withUnsafeCurrentTask { $0?.cancel() }
+        scanning.cancel()
       }
       return output
     }
     let cancelledDiscovery = discovery
-    let scan = await Task.detached { cancelledDiscovery.scanFolders(in: [root]) }.value
+    let scan = await scanning.run { await FolderDiscovery(cancelledDiscovery).scan(in: [root]) }
     XCTAssertTrue(scan.items.isEmpty, "Cancelled status must not publish inferred activity")
     XCTAssertEqual(queries.next(), 2, "Cancelled status must not retry Git status")
     let (store, storage) = try makeTemporaryStore(now: { Date(timeIntervalSince1970: 100) })
@@ -231,7 +232,7 @@ final class ScanOmissionTests: XCTestCase {
       harnessActivityDiscovery: HarnessActivityDiscovery(
         runtime: fixtureRuntime, codexSessionsURL: storage.appendingPathComponent("codex"),
         claudeProjectsURL: storage.appendingPathComponent("claude")))
-    await model.refresh()
+    await scanning.run { await model.refresh() }
     XCTAssertNil(model.lastDiscoveryAt, "Cancelled returned status must not publish an app scan")
     XCTAssertTrue(model.discoveredWork.isEmpty)
     XCTAssertNil(model.visibleItems.first?.observedActivityAt)
@@ -430,7 +431,7 @@ final class ScanOmissionTests: XCTestCase {
     }
     let workspace = WorkspaceRoot(
       id: "root", path: base.path, name: "root", addedAt: fixtureRuntime.now(), repositories: [failed.path, valid.path])
-    let scan = discovery.scan(in: [workspace])
+    let scan = discovery.waitForScan(in: [workspace])
     XCTAssertEqual(scan.diagnostics, ["Skipped symlinked Git marker in \(failed.path)"])
     XCTAssertEqual(scan.items.map(\.branch), ["feature/valid"])
   }
@@ -472,7 +473,7 @@ final class ScanOmissionTests: XCTestCase {
     }
     let workspace = WorkspaceRoot(
       id: "root", path: base.path, name: "root", addedAt: fixtureRuntime.now(), repositories: [failed.path, valid.path])
-    let scan = discovery.scan(in: [workspace])
+    let scan = discovery.waitForScan(in: [workspace])
     XCTAssertEqual(scan.diagnostics, ["Could not open repository \(failed.path): injected marker failure"])
     XCTAssertEqual(scan.items.map(\.branch), ["feature/valid"])
   }

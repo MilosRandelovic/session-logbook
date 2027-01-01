@@ -44,11 +44,17 @@ package enum LiveDependencies {
       codexTitleDirectory: home.appendingPathComponent(".codex"))
   }
 
+  private static func gitDiscovery(runtime: LogbookRuntime) -> GitDiscovery {
+    GitDiscovery(
+      runtime: runtime,
+      concurrentRepositories: GitDiscovery.concurrentRepositories(processorCount: ProcessInfo.processInfo.activeProcessorCount))
+  }
+
   @MainActor package static func makeModel() -> LogbookModel {
     let runtime = runtime
     let store = makeStore(runtime: runtime)
     return LogbookModel(
-      runtime: runtime, store: store, discovery: GitDiscovery(runtime: runtime),
+      runtime: runtime, store: store, discovery: gitDiscovery(runtime: runtime),
       harnessActivityDiscovery: harnessDiscovery(runtime: runtime), configuration: configuration,
       findRepositories: { try GitDiscovery(runtime: runtime).repositories(below: $0) }, reviewService: claimReviewService)
   }
@@ -126,7 +132,7 @@ package enum LiveDependencies {
       as? String ?? "0.0.0"
     var server = MCPServer(
       store: store, configuration: configuration, environment: runtime.environment, now: runtime.now,
-      discovery: GitDiscovery(runtime: runtime), harnessActivityDiscovery: harnessDiscovery(runtime: runtime),
+      discovery: gitDiscovery(runtime: runtime), harnessActivityDiscovery: harnessDiscovery(runtime: runtime),
       writeResponse: { FileHandle.standardOutput.write($0) }, serverVersion: version,
       channelEnabled: CommandLine.arguments.contains("--channel"), grokMonitorExecutable: executable,
       queueCodexMessage: { try queueCodex(sessionID: $0, notice: $1, runtime: runtime) })

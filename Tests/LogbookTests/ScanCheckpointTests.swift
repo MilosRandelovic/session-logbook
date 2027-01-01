@@ -23,7 +23,7 @@ final class ScanCheckpointTests: XCTestCase {
     var discovery = fixture.discovery
     discovery.branchWillInspect = { entries.enterAndCancel($0) }
     let scanning = discovery
-    _ = await Task.detached { scanning.scan(in: [fixture.workspace]) }.value
+    _ = await Task.detached { await scanning.scan(in: [fixture.workspace]) }.value
     XCTAssertEqual(entries.values, ["first"], "First branch entered; next branch must never enter")
   }
 
@@ -37,7 +37,7 @@ final class ScanCheckpointTests: XCTestCase {
     var discovery = fixture.discovery
     discovery.detachedWorktreeWillInspect = { entries.enterAndCancel($0) }
     let scanning = discovery
-    _ = await Task.detached { scanning.scan(in: [fixture.workspace]) }.value
+    _ = await Task.detached { await scanning.scan(in: [fixture.workspace]) }.value
     XCTAssertEqual(entries.values, ["/unselected/first"], "First detached checkout entered; next must never enter")
   }
 
@@ -50,7 +50,7 @@ final class ScanCheckpointTests: XCTestCase {
     discovery.dirtyRecordWillInspect = { entries.enterAndCancel($0) }
     discovery.dirtyPathWillInspect = { paths.enterAndCancel($0) }
     let scanning = discovery
-    _ = await Task.detached { scanning.scan(in: [fixture.workspace]) }.value
+    _ = await Task.detached { await scanning.scan(in: [fixture.workspace]) }.value
     XCTAssertEqual(entries.values, ["malformed-first"], "First malformed record entered; next must never enter")
     XCTAssertTrue(paths.values.isEmpty, "Malformed flat records must not reach native metadata inspection")
   }
@@ -62,7 +62,7 @@ final class ScanCheckpointTests: XCTestCase {
     var discovery = fixture.discovery
     discovery.dirtyPathWillInspect = { entries.enterAndCancel($0) }
     let scanning = discovery
-    let scan = await Task.detached { scanning.scan(in: [fixture.workspace]) }.value
+    let scan = await Task.detached { await scanning.scan(in: [fixture.workspace]) }.value
     XCTAssertEqual(entries.values, ["first"])
     XCTAssertFalse(
       scan.diagnostics.contains { $0.contains("dirty paths") || $0.contains("Working tree changed during scan") }, "\(scan.diagnostics)")

@@ -89,10 +89,10 @@ extension MCPServer {
 /// The product's scan over workspaces that list every repository in their folder, or the folder itself when it is one, for
 /// tests that are about what a scan makes of a repository.
 extension GitDiscovery {
-  func scanFolders(in workspaces: [WorkspaceRoot]) -> DiscoveryScan<DiscoveredWork> { scan(in: workspaces.map(listing)) }
+  func scanFolders(in workspaces: [WorkspaceRoot]) -> DiscoveryScan<DiscoveredWork> { waitForScan(in: workspaces.map(listing)) }
   func discoverFolders(in workspaces: [WorkspaceRoot]) -> [DiscoveredWork] { scanFolders(in: workspaces).items }
 
-  private func listing(_ workspace: WorkspaceRoot) -> WorkspaceRoot {
+  fileprivate func listing(_ workspace: WorkspaceRoot) -> WorkspaceRoot {
     // Listing the filesystem root would walk the whole Mac.
     guard workspace.path != "/" else { return workspace }
     let folder = URL(fileURLWithPath: workspace.path)
@@ -115,5 +115,7 @@ struct FolderDiscovery: WorkDiscovering {
 
   init(_ discovery: GitDiscovery = GitDiscovery(runtime: fixtureRuntime)) { self.discovery = discovery }
 
-  func scan(in workspaces: [WorkspaceRoot]) -> DiscoveryScan<DiscoveredWork> { discovery.scanFolders(in: workspaces) }
+  func scan(in workspaces: [WorkspaceRoot]) async -> DiscoveryScan<DiscoveredWork> {
+    await discovery.scan(in: workspaces.map(discovery.listing))
+  }
 }

@@ -763,7 +763,7 @@ package struct MCPServer {
         items: matchingRepository(items, path: snapshot.repositoryPath),
         diagnostics: [configurationProblem, "No workspaces configured; local discovery was not run."].compactMap { $0 })
     }
-    let gitScan = discovery.scan(in: workspaces)
+    let gitScan = discovery.waitForScan(in: workspaces)
     let harnessScan = harnessActivityDiscovery.scan(in: workspaces, since: evaluatedAt.addingTimeInterval(-WorkItem.staleInterval))
     var diagnostics = [configurationProblem].compactMap { $0 } + gitScan.diagnostics + harnessScan.diagnostics
     let current = try store.snapshot(repositoryPath: repositoryPath)

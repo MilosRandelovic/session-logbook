@@ -347,7 +347,7 @@ final class MailboxMCPTests: XCTestCase {
     let store = LogbookStore(runtime: fixtureRuntime, databaseURL: f.store.databaseURL, testHooks: hooks)
     let model = MessagesModel(runtime: fixtureRuntime, store: store, startCodexDaemon: { gate.pause() })
     await model.perform(.refresh)
-    try await ownedBackgroundTask { while gate.contender.wait(timeout: .now()) == .success {} }
+    try await ownedBackgroundTask { while gate.contenderEntered(within: 0) {} }
     let enable = Task { await model.perform(.wake(.codex, true)) }
     try await waitUntil { gate.entered.wait(timeout: .now()) == .success }
     var disableInvoked = false
@@ -359,7 +359,7 @@ final class MailboxMCPTests: XCTestCase {
     XCTAssertTrue(model.isLoading)
     XCTAssertFalse(model.wakeHarnesses.contains(.codex))
     // The earlier enable is held before persistence. No later worker may enter the store yet.
-    let prematureEntry = try await ownedBackgroundTask { gate.contender.wait(timeout: .now() + 1) == .success }
+    let prematureEntry = try await ownedBackgroundTask { gate.contenderEntered(within: 1) }
     XCTAssertFalse(prematureEntry)
     XCTAssertFalse(try f.store.mailboxSnapshot().wakeHarnesses.contains(.codex))
     gate.release.signal()

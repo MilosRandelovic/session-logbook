@@ -1,6 +1,23 @@
 import Foundation
+import os
 
-public protocol WorkDiscovering: Sendable { func scan(in workspaces: [WorkspaceRoot]) -> DiscoveryScan<DiscoveredWork> }
+public protocol WorkDiscovering: Sendable { func scan(in workspaces: [WorkspaceRoot]) async -> DiscoveryScan<DiscoveredWork> }
+
+extension WorkDiscovering {
+  /// The scan for a caller without a task of its own. It holds the calling thread until the scan is done, so a task must await `scan` instead:
+  /// waiting here would take one of the few threads that the scan itself needs.
+  public func waitForScan(in workspaces: [WorkspaceRoot]) -> DiscoveryScan<DiscoveredWork> {
+    let finished = DispatchSemaphore(value: 0)
+    let result = OSAllocatedUnfairLock<DiscoveryScan<DiscoveredWork>?>(initialState: nil)
+    Task.detached {
+      let scan = await scan(in: workspaces)
+      result.withLock { $0 = scan }
+      finished.signal()
+    }
+    finished.wait()
+    return result.withLock { $0 } ?? DiscoveryScan(items: [], diagnostics: [])
+  }
+}
 
 extension GitDiscovery: WorkDiscovering {}
 

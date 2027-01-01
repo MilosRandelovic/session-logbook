@@ -424,7 +424,7 @@ struct CleanupPresentation: Identifiable {
       let scan: (DiscoveryScan<DiscoveredWork>, DiscoveryScan<DetectedHarnessActivity>, [String: CheckoutAssociation])
       do {
         scan = try await ownedBackgroundTask { [discovery, harnessActivityDiscovery, runtime] in
-          let git = discovery.scan(in: roots)
+          let git = await discovery.scan(in: roots)
           try Task.checkCancellation()
           let harness = harnessActivityDiscovery.scan(in: roots, since: scannedAt.addingTimeInterval(-WorkItem.staleInterval))
           let associations = LocalGitMaintenance(runtime: runtime).associations(items: scannedItems, workspaces: roots)
@@ -906,11 +906,11 @@ struct CleanupPresentation: Identifiable {
 
 }
 
-func ownedBackgroundTask<Result: Sendable>(_ operation: @escaping @Sendable () throws -> Result) async throws -> Result {
+func ownedBackgroundTask<Result: Sendable>(_ operation: @escaping @Sendable () async throws -> Result) async throws -> Result {
   try Task.checkCancellation()
   let child = Task.detached(priority: .utility) {
     try Task.checkCancellation()
-    let result = try operation()
+    let result = try await operation()
     try Task.checkCancellation()
     return result
   }

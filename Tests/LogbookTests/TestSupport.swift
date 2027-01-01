@@ -140,6 +140,23 @@ final class LockedValues<Value: Sendable>: @unchecked Sendable {
   return String(data: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
 }
 
+/// A task that what runs inside it can cancel from outside, the way the app cancels a scan that has tasks of its own.
+final class CancellableTask: @unchecked Sendable {
+  private let lock = NSLock()
+  private var cancelCurrent: (@Sendable () -> Void)?
+
+  func run<Value: Sendable>(_ operation: @escaping @Sendable () async -> Value) async -> Value {
+    let task = lock.withLock {
+      let task = Task.detached(operation: operation)
+      cancelCurrent = { task.cancel() }
+      return task
+    }
+    return await task.value
+  }
+
+  func cancel() { lock.withLock { cancelCurrent }?() }
+}
+
 @MainActor func waitUntil(file: StaticString = #filePath, line: UInt = #line, _ condition: @MainActor () -> Bool) async throws {
   let clock = ContinuousClock()
   let deadline = clock.now.advanced(by: .seconds(30))
