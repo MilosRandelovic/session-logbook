@@ -224,6 +224,29 @@ final class CheckoutToolsTests: XCTestCase {
     try commit("mine\n", to: "README.md", "Mine", at: work)
   }
 
+  /// The remote answers only once it is let go, and until then knows how many have asked it something.
+  private struct HeldServer {
+    let folder: URL
+    var askedCount: Int { (try? FileManager.default.contentsOfDirectory(atPath: folder.path).count { $0 != "go" }) ?? 0 }
+    func letGo() { FileManager.default.createFile(atPath: folder.appendingPathComponent("go").path, contents: nil) }
+  }
+
+  private func holdServer() throws -> HeldServer {
+    let server = HeldServer(folder: root.deletingLastPathComponent().appendingPathComponent("asked"))
+    try FileManager.default.createDirectory(at: server.folder, withIntermediateDirectories: false)
+    let script = root.appendingPathComponent("server")
+    let text = """
+      #!/bin/sh
+      : > '\(server.folder.path)'/$$
+      while [ ! -e '\(server.folder.path)/go' ]; do sleep 0.02; done
+      exec git-upload-pack "$@"
+
+      """
+    FileManager.default.createFile(atPath: script.path, contents: Data(text.utf8), attributes: [.posixPermissions: 0o755])
+    try git("config", "remote.origin.uploadpack", script.path)
+    return server
+  }
+
   /// Shows a checkout of `app` in a tab of its own.
   private func show(_ checkout: String, _ section: RepositoryBrowser.Section = .history) async throws {
     await model.rescan()
@@ -536,6 +559,9 @@ final class CheckoutToolsTests: XCTestCase {
     try await window.choose("work", fromMenu: "branch-menu")
     try await waitUntil { self.window.isSelected("worktree-\(self.work)") }
     try await waitUntil { self.window.item("Codex is working here", ofMenu: "branch-menu") != nil }
+    for claim in try store.list() { _ = try store.update(id: claim.id, status: .waiting) }
+    await model.refresh()
+    try await waitUntil { self.window.item("Codex is working here", ofMenu: "branch-menu") == nil }
     XCTAssertEqual(try git("branch", "--show-current"), "theirs", "The one that has it is shown instead")
   }
 
@@ -615,12 +641,15 @@ final class CheckoutToolsTests: XCTestCase {
       try commit("new on \(branch)\n", to: "new.txt", "New", at: other.path)
     }
     try git("push", "-q", "origin", "main", "work", at: other.path)
+    let server = try holdServer()
+    defer { server.letGo() }
     var isOther = false
     let begun = editor.perform(.fetch, in: work, of: model.workspaces) { _ in isOther = true }
     let round = editor.perform(.pull, inAll: [[app, work]], of: workspace, workspaces: model.workspaces)
     XCTAssertEqual(editor.rounds[workspace.id]?.count, 2)
-    try await waitUntil { self.editor[self.app].isWorking || !self.editor[self.app].steps.isEmpty }
-    XCTAssertNotEqual(editor[work].work, .action(.pull), "Both would get the branches of the remote")
+    try await waitUntil { server.askedCount == 1 }
+    XCTAssertEqual([app, work].map { editor[$0].work }, [nil, .action(.fetch)], "Both would get the branches of the remote")
+    server.letGo()
     await round?.value
     await begun?.value
     XCTAssertTrue(isOther, "What the user began is not stopped")
@@ -633,20 +662,16 @@ final class CheckoutToolsTests: XCTestCase {
 
   func testOnlyAFewAskTheirServerAtOnce() async throws {
     open()
-    let (started, go) = (root.appendingPathComponent("started"), root.appendingPathComponent("go"))
-    try FileManager.default.createDirectory(at: started, withIntermediateDirectories: false)
-    let server = root.appendingPathComponent("server")
-    let script = "#!/bin/sh\n: > '\(started.path)'/$$\nwhile [ ! -e '\(go.path)' ]; do sleep 0.02; done\nexec git-upload-pack \"$@\"\n"
-    FileManager.default.createFile(atPath: server.path, contents: Data(script.utf8), attributes: [.posixPermissions: 0o755])
-    try git("config", "remote.origin.uploadpack", server.path)
+    let server = try holdServer()
+    defer { server.letGo() }
     let paths = ["a", "b", "c", "d", "e", "f"].map { root.path + "/" + $0 }
     for path in paths { try git("worktree", "add", "-q", "--detach", path) }
     let workspace = try XCTUnwrap(model.workspaces.first)
-    let round = editor.perform(.fetch, inAll: paths.map { [$0] }, of: workspace, workspaces: model.workspaces)
-    defer { FileManager.default.createFile(atPath: go.path, contents: nil) }
-    try await waitUntil { (try? FileManager.default.contentsOfDirectory(atPath: started.path).count) ?? 0 >= 4 }
-    XCTAssertEqual(paths.filter { editor[$0].isWorking }.count, 4)
-    FileManager.default.createFile(atPath: go.path, contents: nil)
+    let round = editor.perform(.fetch, inAll: [Array(paths[...1])] + paths[2...].map { [$0] }, of: workspace, workspaces: model.workspaces)
+    try await waitUntil { server.askedCount == 4 }
+    XCTAssertEqual(
+      paths.filter { editor[$0].isWorking }, [0, 2, 3, 4].map { paths[$0] }, "The second one waits for the first of its repository")
+    server.letGo()
     await round?.value
     XCTAssertEqual(editor.rounds, [:])
   }

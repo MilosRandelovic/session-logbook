@@ -208,8 +208,8 @@ import Observation
   private func continueRound(in workspace: String, of workspaces: [WorkspaceRoot]) async {
     while let repository = rounds[workspace]?.waiting.popLast(), let action = rounds[workspace]?.action.action {
       for path in repository {
-        // The user can have begun something there.
-        while let task = tasks[path] { await task.value }
+        // The user can have begun something there, or in another one, and two can’t fetch into the same repository at once.
+        while let task = repository.lazy.compactMap({ self.tasks[$0] }).first { await task.value }
         await perform(action, in: path, of: workspaces) { outcome in
           // Nobody is looking at most of them.
           self[path].announcement = nil
