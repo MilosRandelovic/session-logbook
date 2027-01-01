@@ -586,13 +586,42 @@ import XCTest
     try await window.waitFor("The commit is on a remote already, so others can have it.")
   }
 
-  func testTheHistoryOnlyShowsTheUncommittedChanges() async throws {
-    try await openFileStatus()
-    browser.section = .history
+  func testUncommittedChangesAreStagedAndDiscardedInTheHistoryOfAnotherCheckout() async throws {
+    window = HostedView(ContentView(model: model, preferences: preferences, tabs: tabs))
+    try await window.press(row("app"))
     try await window.press("history-uncommitted:\(work)")
-    try await window.waitFor("Not Staged")
-    try await window.waitFor("Copy")
-    for name in ["toggle-file-notes.txt", "stage-hunk-0", "stage-all", "commit-message"] { XCTAssertNil(window.element(name), name) }
+    try await window.press("toggle-file-notes.txt")
+    try await window.waitFor("toggle-staged-notes.txt")
+    XCTAssertEqual(try status(), ["A  notes.txt"])
+    XCTAssertNil(window.element("commit-message"), "That is in File Status")
+    try await window.press("stage-hunk-0")
+    try await waitUntil { (try? self.status()) == ["?? notes.txt"] }
+    try await waitUntil { self.window.isEnabled("discard-hunk-0") }
+    try await window.press("discard-hunk-0")
+    try await window.waitFor("Discarded 2 lines in notes.txt")
+    try await window.press("undo")
+    try await waitUntil { (try? self.status()) == ["?? notes.txt"] }
+    XCTAssertEqual(model.repositories.first { $0.path == app }?.main?.id, browser.subject?.place, "The main checkout stays picked")
+  }
+
+  func testTheEditMenuUndoesWhatWasDoneLastInWhatIsShown() async throws {
+    let (inner, library) = (UUID(), path("library"))
+    editor.show(app, of: model.workspaces, in: viewer, undoManager: undoManager)
+    editor.show(work, of: model.workspaces, in: inner, undoManager: undoManager)
+    try Data("new\n".utf8).write(to: URL(fileURLWithPath: app + "/new.txt"))
+    await editor.perform(.stage([.init(path: "notes.txt", kind: .untracked)]), in: work, of: model.workspaces)?.value
+    await editor.perform(.discard([.init(path: "new.txt", kind: .untracked)]), in: app, of: model.workspaces)?.value
+    XCTAssertEqual(undoManager.undoActionName, "Discard", "It is the newer one, whichever appeared last")
+    try Data("new\n".utf8).write(to: URL(fileURLWithPath: library + "/new.txt"))
+    await editor.perform(.stage([.init(path: "new.txt", kind: .untracked)]), in: library, of: model.workspaces)?.value
+    XCTAssertEqual(undoManager.undoActionName, "Discard", "Nobody sees the other repository")
+    editor.close(viewer)
+    try await waitUntil { self.undoManager.undoActionName == "Stage" }
+    editor.show(app, of: model.workspaces, in: viewer, undoManager: undoManager)
+    XCTAssertEqual(undoManager.undoActionName, "Discard")
+    try await waitUntil { self.undoManager.groupingLevel == 0 }
+    for id in [viewer, inner] { editor.close(id) }
+    XCTAssertFalse(undoManager.canUndo)
   }
 
   func testWhatIsLookedForInFileStatusIsFoundInTheHistory() async throws {

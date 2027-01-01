@@ -106,10 +106,10 @@ import Observation
   private let writer: RepositoryWriter
   @ObservationIgnored private var nextStep = 0
   @ObservationIgnored private var clones: [String: Task<Void, Never>] = [:]
-  @ObservationIgnored private var shown: (path: String, workspaces: [WorkspaceRoot])?
-  /// The view that shows it. Another one can appear before the last one is gone.
-  @ObservationIgnored private var viewer: UUID?
+  /// Each view that shows a checkout. One can be inside another, or appear before the last one is gone.
+  @ObservationIgnored private var viewers: [(id: UUID, path: String, workspaces: [WorkspaceRoot])] = []
   @ObservationIgnored private weak var undoManager: UndoManager?
+  @ObservationIgnored private var registeredStep: Step.ID?
   /// Called after a change that the rest of the window shows as well.
   @ObservationIgnored var changed: @MainActor () -> Void = {}
 
@@ -152,7 +152,7 @@ import Observation
         self.nextStep += 1
         self[path].steps.append(step)
       }
-      self.registerLastStep(of: path)
+      self.registerLastStep()
       if case .commit(let message, _, _) = action { self[path].clear(message) }
       if action.movesBranch { self[path].stopAmending() }
       if case .cancel = action { self[path].withdrawSuggestion() }
@@ -221,7 +221,7 @@ import Observation
       }
       self.changed()
     } finally: {
-      self.registerLastStep(of: path)
+      self.registerLastStep()
     }
   }
 
@@ -250,33 +250,40 @@ import Observation
     if self[path].announcement == announcement { self[path].announcement = nil }
   }
 
-  /// Has the Edit menu undo what was done in the checkout that is shown, and in no other.
+  /// Has the Edit menu undo what was done last in the checkouts that are shown, and in no other.
   func show(_ path: String, of workspaces: [WorkspaceRoot], in viewer: UUID, undoManager: UndoManager?) {
     self.undoManager?.removeAllActions(withTarget: self)
     self.undoManager = undoManager
-    self.viewer = viewer
-    shown = (path, workspaces)
-    registerLastStep(of: path)
+    viewers.removeAll { $0.id == viewer }
+    viewers.append((viewer, path, workspaces))
+    registerLastStep()
   }
 
   /// The view is gone.
   func close(_ viewer: UUID) {
-    guard self.viewer == viewer else { return }
+    viewers.removeAll { $0.id == viewer }
+    guard lastShown?.step.id != registeredStep else { return }
     undoManager?.removeAllActions(withTarget: self)
-    (shown, self.viewer) = (nil, nil)
+    registeredStep = nil
+    // Another one can be gone in the same moment. What is registered and removed in one event leaves an Undo behind that does nothing.
+    Task { registerLastStep() }
+  }
+
+  private var lastShown: (path: String, workspaces: [WorkspaceRoot], step: Step)? {
+    viewers.compactMap { viewer in self[viewer.path].steps.last.map { (viewer.path, viewer.workspaces, $0) } }.max { $0.2.id < $1.2.id }
   }
 
   /// The Edit menu only ever has the last step, and gets the one before it once that is undone. It would take several that it gets at once for
   /// a single one, and forget a step that couldn’t be undone.
-  private func registerLastStep(of path: String) {
-    guard let undoManager, shown?.path == path else { return }
+  private func registerLastStep() {
+    guard let undoManager else { return }
     undoManager.removeAllActions(withTarget: self)
-    guard let step = self[path].steps.last else { return }
+    registeredStep = lastShown?.step.id
+    guard let (path, workspaces, step) = lastShown else { return }
     undoManager.registerUndo(withTarget: self) { editor in
-      MainActor.assumeIsolated {
-        guard let shown = editor.shown else { return }
+      _ = MainActor.assumeIsolated {
         // It can’t register anything before this is over, except as something to redo.
-        Task { if editor.undo(in: shown.path, of: shown.workspaces) == nil { editor.registerLastStep(of: shown.path) } }
+        Task { if editor.undo(in: path, of: workspaces) == nil { editor.registerLastStep() } }
       }
     }
     undoManager.setActionName(step.action.name)

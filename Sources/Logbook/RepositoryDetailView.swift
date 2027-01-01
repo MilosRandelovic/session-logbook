@@ -249,8 +249,7 @@ struct PlaceView: View {
       }
     case .history:
       HistoryView(
-        browser: browser, repository: repository, place: place, workspaces: model.workspaces, revision: model.scanRevision, date: date,
-        preferences: preferences)
+        model: model, browser: browser, editor: editor, repository: repository, place: place, actingOn: actingOn, preferences: preferences)
     case .branches:
       if let actingOn {
         BranchesView(model: model, browser: browser, editor: editor, repository: repository, checkout: actingOn, show: show)

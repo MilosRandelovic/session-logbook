@@ -3,13 +3,18 @@ import SwiftUI
 
 /// The commits of a repository with their graph, above what the picked one changed.
 struct HistoryView: View {
+  let model: LogbookModel
   let browser: RepositoryBrowser
+  let editor: CheckoutEditor
   let repository: RepositoryEntry
   let place: RepositoryPlace
-  let workspaces: [WorkspaceRoot]
-  let revision: Int
-  let date: Date
+  /// The checkout whose feedback is shown around this.
+  let actingOn: CheckoutEntry?
   let preferences: UserDefaults
+
+  private var workspaces: [WorkspaceRoot] { model.workspaces }
+  private var revision: Int { model.scanRevision }
+  private var date: Date { model.activityEvaluationDate }
 
   private struct HistoryKey: Equatable {
     let repository: String
@@ -64,7 +69,7 @@ struct HistoryView: View {
     table.rows.first { $0.id == browser.pickedRow } ?? table.initialRow(for: place)
   }
 
-  private func changes(of row: HistoryTable.Row?) -> some View {
+  @ViewBuilder private func changes(of row: HistoryTable.Row?) -> some View {
     let source: ChangesBrowser.Source? =
       switch row {
       case .uncommitted(let checkout, _): .workingTree(checkout.id)
@@ -72,9 +77,16 @@ struct HistoryView: View {
       case nil: nil
       }
     let changed: CheckoutEntry? = if case .uncommitted(let checkout, _) = row { checkout } else { nil }
-    return ChangesView(
-      browser: browser.picked, source: source, checkout: changed, isMainCheckout: changed?.id == repository.path, workspaces: workspaces,
-      revision: revision, date: date, preferences: preferences, inspect: { browser.inspections = [$0] })
+    let view = ChangesView(
+      browser: browser.picked, source: source, checkout: changed, isMainCheckout: changed?.id == repository.path, editor: editor,
+      workspaces: workspaces, revision: revision, date: date, preferences: preferences,
+      inspect: { browser.inspections = [$0] })
+    if let changed, changed.id != actingOn?.id {
+      // What is staged or discarded in another checkout is undone there.
+      view.feedback(of: changed, in: repository, model: model, browser: browser, editor: editor)
+    } else {
+      view
+    }
   }
 }
 
