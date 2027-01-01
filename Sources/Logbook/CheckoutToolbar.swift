@@ -68,7 +68,6 @@ struct CheckoutToolbar: View {
 
   private var tools: CheckoutTools { CheckoutTools(of: checkout, in: repository) }
   private var state: CheckoutEditor.Checkout { editor[checkout.id] }
-  private var settings: LogbookConfiguration.Settings { model.settings(of: repository) }
 
   var body: some View {
     ViewThatFits(in: .horizontal) {
