@@ -12,7 +12,7 @@ public struct RepositoryReader: Sendable {
       // In a folder whose own .git is broken, Git would otherwise answer for a repository further up.
       environment["GIT_CEILING_DIRECTORIES"] = query.directory.url.deletingLastPathComponent().path
       return try SubprocessCapture(runtime: runtime).run(
-        executable: URL(fileURLWithPath: "/usr/bin/git"), arguments: ["--literal-pathspecs", "-C", "."] + query.arguments, timeout: 20,
+        executable: URL(fileURLWithPath: "/usr/bin/git"), arguments: Self.fixedArguments + query.arguments, timeout: 20,
         maximumOutputBytes: 4 * 1_024 * 1_024, workingDirectoryDescriptor: query.directory.descriptor, environment: environment,
         afterLaunch: nil)
     }
@@ -54,7 +54,8 @@ public struct RepositoryReader: Sendable {
   /// The files that differ from the last commit, staged or not.
   public func changes(at path: String, in workspaces: [WorkspaceRoot]) throws -> [ChangedFile] {
     try read(path, in: workspaces) { directory in
-      try RepositoryContentsParser.changes(git(["status", "--porcelain=v1", "-z", "--untracked-files=normal"], at: directory))
+      try RepositoryContentsParser.changes(
+        git(["status", "--porcelain=v1", "-z", "--untracked-files=normal", "--find-renames"], at: directory))
     }
   }
 
@@ -180,7 +181,11 @@ public struct RepositoryReader: Sendable {
   }
 
   // A repository’s own settings could otherwise change the shape of the output or have Git start another program to produce it.
-  private static let commitOptions = ["--no-show-signature", "--diff-merges=first-parent"]
+  // The last of the fixed settings keeps `git diff` from writing the index, which an agent may be using.
+  private static let fixedArguments =
+    ["--literal-pathspecs", "-C", "."]
+    + ["core.fsmonitor=false", "diff.suppressBlankEmpty=false", "diff.autoRefreshIndex=false"].flatMap { ["-c", $0] }
+  private static let commitOptions = ["--no-show-signature", "--root", "--diff-merges=first-parent"]
   private static let comparisonOptions = ["--find-renames", "--no-ext-diff", "--no-textconv", "--no-color", "--submodule=short"]
   // Separate because asking for a number of lines also asks for the whole patch.
   private static let patchOptions = ["--unified=3", "--inter-hunk-context=0"]

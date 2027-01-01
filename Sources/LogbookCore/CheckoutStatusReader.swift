@@ -65,7 +65,7 @@ struct CheckoutStatusReader {
   static func isMerged(_ branch: String, isOnDefault: Bool, hasOwnUpstream: Bool, readHistory: (_ arguments: [String]) -> String?) -> Bool {
     guard isOnDefault else { return false }
     if hasOwnUpstream { return true }
-    let history = readHistory(["reflog", "show", "--format=%gs", "refs/heads/" + branch, "--"]) ?? ""
+    let history = readHistory(["reflog", "show", "--no-show-signature", "--format=%gs", "refs/heads/" + branch, "--"]) ?? ""
     return history.split(separator: "\n").contains { entry in
       ["commit", "cherry-pick", "revert", "am"].contains { entry.utf8.starts(with: $0.utf8) }
     }

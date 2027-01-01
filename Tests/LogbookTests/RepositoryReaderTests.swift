@@ -292,6 +292,18 @@ final class RepositoryReaderTests: XCTestCase {
     }
   }
 
+  func testReadingAFileThatWasOnlyTouchedLeavesTheIndexAsItWas() throws {
+    let fixture = try ReaderFixture()
+    defer { fixture.remove() }
+    try FileManager.default.setAttributes(
+      [.modificationDate: Date(timeIntervalSince1970: 1_000)], ofItemAtPath: fixture.repository.appendingPathComponent("README.md").path)
+    let index = fixture.repository.appendingPathComponent(".git/index")
+    let before = try Data(contentsOf: index)
+    XCTAssertEqual(try fixture.changes(), [])
+    XCTAssertEqual(try fixture.difference(of: ChangedFile(path: "README.md", kind: .modified)), .text([]))
+    XCTAssertEqual(try Data(contentsOf: index), before)
+  }
+
   func testAConflictedFileShowsItsMarkers() throws {
     let fixture = try ReaderFixture()
     defer { fixture.remove() }
@@ -505,21 +517,19 @@ final class RepositoryReaderTests: XCTestCase {
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: program.path)
     try fixture.write("*.txt diff=custom\n", to: ".gitattributes")
     try fixture.write("one\n", to: "a.txt")
-    try fixture.commit("Before")
+    let first = try fixture.hash("HEAD")
+    try fixture.write("1\n2\n\n4\n5\n6\n7\n8\n9\n", to: "b.txt")
+    try FileManager.default.createDirectory(at: fixture.repository.appendingPathComponent("module"), withIntermediateDirectories: false)
+    try runGit(["update-index", "--add", "--cacheinfo", "160000,\(first),module"], at: fixture.repository)
+    let before = try fixture.commit("Before")
     for (name, value) in [
       ("diff.external", program.path), ("diff.custom.command", program.path), ("diff.custom.textconv", program.path),
       ("gpg.program", program.path), ("log.showSignature", "true"), ("color.ui", "always"), ("diff.noprefix", "true"),
-      ("diff.context", "0"), ("diff.renames", "false"), ("core.quotePath", "true"), ("log.decorate", "short"),
+      ("diff.context", "0"), ("diff.renames", "false"), ("core.quotePath", "true"), ("log.decorate", "short"), ("log.showRoot", "false"),
+      ("diff.suppressBlankEmpty", "true"), ("diff.interHunkContext", "9"), ("diff.submodule", "log"),
     ] { try runGit(["config", name, value], at: fixture.repository) }
     try runGit(["mv", "a.txt", "ü.txt"], at: fixture.repository)
     let commit = try fixture.commit("Rename")
-    try fixture.write("one\ntwo\n", to: "ü.txt")
-    XCTAssertEqual(try fixture.history().commits.first?.references, [.init(kind: .branch, name: "main")])
-    XCTAssertEqual(
-      try fixture.details(commit).files,
-      [ChangedFile(path: "ü.txt", previousPath: "a.txt", kind: .renamed, lines: .init(added: 0, removed: 0))])
-    XCTAssertEqual(try fixture.difference("ü.txt", from: "a.txt", in: commit), .text([]))
-    XCTAssertEqual(numbered(try fixture.difference(of: fixture.changes()[0])), ["1 1  one", ". 2 +two"])
     // Git would check this signature with the program set above.
     let lines = [
       "tree \(try fixture.hash("HEAD^{tree}"))", "parent \(commit)", "author A <a@example.com> 1000 +0000",
@@ -530,6 +540,34 @@ final class RepositoryReaderTests: XCTestCase {
     try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: object)
     let written = try fixtureGit(["hash-object", "-t", "commit", "-w", object.path], at: fixture.repository)
     let signed = try XCTUnwrap(GitOutput.line(from: written))
+    for name in ["signed", "signed-too"] { try runGit(["branch", name, signed], at: fixture.repository) }
+    try fixture.write("one\ntwo\n", to: "ü.txt")
+    try fixture.write("one\n2\n\n4\n5\n6\n7\n8\nnine\n", to: "b.txt")
+    try runGit(["mv", "README.md", "READ.md"], at: fixture.repository)
+    // Last, because the commands above would start it as well.
+    try runGit(["config", "core.fsmonitor", program.path], at: fixture.repository)
+
+    XCTAssertEqual(try fixture.history().commits.first?.references, [.init(kind: .branch, name: "main")])
+    XCTAssertEqual(try fixture.details(first).files.map(\.path), ["README.md"])
+    XCTAssertEqual(
+      try fixture.details(commit).files,
+      [ChangedFile(path: "ü.txt", previousPath: "a.txt", kind: .renamed, lines: .init(added: 0, removed: 0))])
+    XCTAssertEqual(try fixture.difference("ü.txt", from: "a.txt", in: commit), .text([]))
+    XCTAssertEqual(numbered(try fixture.difference("module", in: before)), [". 1 +Subproject commit \(first)"])
+    let changes = try fixture.changes()
+    XCTAssertEqual(
+      changes,
+      [
+        ChangedFile(path: "READ.md", previousPath: "README.md", kind: .renamed), ChangedFile(path: "b.txt", kind: .modified),
+        ChangedFile(path: "ü.txt", kind: .modified),
+      ])
+    XCTAssertEqual(
+      numbered(try fixture.difference(of: changes[1])),
+      ["1 . -1", ". 1 +one", "2 2  2", "3 3  ", "4 4  4", "6 6  6", "7 7  7", "8 8  8", "9 . -9", ". 9 +nine"])
+    XCTAssertEqual(numbered(try fixture.difference(of: changes[2])), ["1 1  one", ". 2 +two"])
+    let branches = try fixture.reader.branches(at: fixture.repository.path, in: [fixture.workspace], defaultBranch: "signed")
+    XCTAssertEqual(branches.map(\.name), ["main", "signed", "signed-too"])
+    XCTAssertEqual(branches.map(\.isMerged), [true, false, false])
     XCTAssertEqual(try fixture.history([signed]).commits.first?.subject, "Signed")
     XCTAssertEqual(try fixture.details(signed).message, "Signed")
     XCTAssertEqual(try fixture.difference("ü.txt", in: signed), .text([]))
