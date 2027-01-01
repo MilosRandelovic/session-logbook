@@ -47,14 +47,29 @@ public struct LogbookConfiguration: Equatable, Sendable {
     }
 
     public func remote(for repository: Repository) -> String? {
-      switch repository.remote {
-      case .noRemote?: nil
-      case .address(let address)?: address
-      case nil: remote?.replacingOccurrences(of: Self.namePlaceholder, with: repository.name)
-      }
+      if case .address(let address)? = decision(on: repository)?.remote { address } else { nil }
+    }
+
+    fileprivate func decision(on repository: Repository) -> RemoteDecision? {
+      repository.remote.map { RemoteDecision(remote: $0, isForWorkspace: false) }
+        ?? remote.map {
+          RemoteDecision(remote: .address($0.replacingOccurrences(of: Self.namePlaceholder, with: repository.name)), isForWorkspace: true)
+        }
     }
 
     public static let namePlaceholder = "{name}"
+  }
+
+  /// Which remote a repository should have.
+  public struct RemoteDecision: Equatable, Sendable {
+    public let remote: Remote
+    /// It follows from what the workspace says for all its repositories.
+    public let isForWorkspace: Bool
+
+    public init(remote: Remote, isForWorkspace: Bool) {
+      self.remote = remote
+      self.isForWorkspace = isForWorkspace
+    }
   }
 
   public var workspaces: [Workspace]
@@ -79,6 +94,12 @@ public struct LogbookConfiguration: Equatable, Sendable {
     public func isProtected(_ branch: String?) -> Bool {
       branch.map { branch in protectedBranches.contains { ActivityReconciler.sameIdentity($0, as: branch) } } ?? false
     }
+  }
+
+  /// By the paths of the repositories. Those for which nothing is written down are left out.
+  public func remotes(in root: WorkspaceRoot) -> [String: RemoteDecision] {
+    guard let workspace = workspaces.first(where: { $0.name == root.name }) else { return [:] }
+    return workspace.repositories.reduce(into: [:]) { $0[root.path + "/" + $1.name] = workspace.decision(on: $1) }
   }
 
   /// For a repository that isn’t listed there are only the defaults.

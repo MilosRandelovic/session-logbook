@@ -23,6 +23,7 @@ public enum ConfigurationEdit: Equatable, Sendable {
   case addRepositories([String], to: String)
   case removeRepository(String, from: String)
   case moveRepository(String, from: String, to: String)
+  case renameRepository(String, in: String, to: String)
   case setRepository(String, in: String, RepositorySetting)
 }
 
@@ -65,6 +66,9 @@ extension LogbookConfiguration {
     case .moveRepository(let name, let source, let destination):
       let (from, to) = (try index(source), try index(destination))
       result.workspaces[to].repositories.append(result.workspaces[from].repositories.remove(at: try repositoryIndex(name, in: from)))
+    case .renameRepository(let name, let workspace, let newName):
+      let index = try index(workspace)
+      result.workspaces[index].repositories[try repositoryIndex(name, in: index)].name = newName
     case .setRepository(let name, let workspace, let setting):
       let index = try index(workspace)
       let repository = try repositoryIndex(name, in: index)
@@ -169,6 +173,16 @@ private struct ConfigurationTextEditor {
       let indent = try dashIndent("repositories") { try $0.workspaceNode(from) }
       let moved = take(node).map { String($0.dropFirst(min(indent, $0.prefix { $0 == " " }.count))) }
       try append(moved, to: "repositories") { try $0.workspaceNode(to) }
+    case .renameRepository(let name, let workspace, let newName):
+      let index = index(workspace)
+      let repository = repositoryIndex(name, in: index)
+      try useBlockList("repositories") { try $0.workspaceNode(index) }
+      let node = try repositoryNode(repository, workspace: index)
+      if case .scalar = node.content, let columns = node.columns {
+        replace(columns, on: node.line, with: YAMLWriter.scalar(newName))
+      } else {
+        try set("name", .text(newName)) { try $0.repositoryNode(repository, workspace: index) }
+      }
     case .setRepository(let name, let workspace, let setting):
       let index = index(workspace)
       let repository = repositoryIndex(name, in: index)

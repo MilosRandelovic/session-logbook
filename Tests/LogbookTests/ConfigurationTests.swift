@@ -83,6 +83,23 @@ final class ConfigurationTests: XCTestCase {
     }
   }
 
+  func testSaysWhichRemoteEachRepositoryShouldHave() {
+    var workspace = LogbookConfiguration.Workspace(
+      name: "a", root: "~/a", remote: "h:{name}",
+      repositories: [.init(name: "x/y"), .init(name: "own", remote: .address("h:mine")), .init(name: "z", remote: .noRemote)])
+    let root = WorkspaceRoot(id: "1", path: "/home/a", name: "a", addedAt: Date(timeIntervalSince1970: 0))
+    XCTAssertEqual(
+      LogbookConfiguration(workspaces: [workspace]).remotes(in: root),
+      [
+        "/home/a/x/y": .init(remote: .address("h:x/y"), isForWorkspace: true),
+        "/home/a/own": .init(remote: .address("h:mine"), isForWorkspace: false),
+        "/home/a/z": .init(remote: .noRemote, isForWorkspace: false),
+      ])
+    workspace.remote = nil
+    XCTAssertEqual(LogbookConfiguration(workspaces: [workspace]).remotes(in: root).keys.sorted(), ["/home/a/own", "/home/a/z"])
+    XCTAssertEqual(LogbookConfiguration().remotes(in: root), [:])
+  }
+
   func testRefusesWhatItCannotReadByLine() {
     let workspace = "version: 1\nworkspaces:\n  - name: a\n    root: ~/a\n"
     let cases: [(String, Int?, String)] = [
@@ -126,6 +143,8 @@ final class ConfigurationTests: XCTestCase {
         .setWorkspace("personal", .protectedBranches(["main", "release"])), ["      protected: [main]"],
         ["      protected: [main, release]"]
       ), (.setWorkspace("work", .remote("git@host:me/{name}")), [], ["    defaults:", "      remote: git@host:me/{name}"]),
+      (.renameRepository("scratch", in: "personal", to: "old/scratch"), ["      - scratch"], ["      - old/scratch"]),
+      (.renameRepository("bioskop-ios", in: "personal", to: "ios"), ["      - name: bioskop-ios"], ["      - name: ios"]),
       (.addRepositories(["true", "new"], to: "personal"), [], ["      - \"true\"", "      - new"]),
       (.removeRepository("ai-tooling", from: "personal"), ["      - ai-tooling"], []),
       (
@@ -360,6 +379,8 @@ final class ConfigurationTests: XCTestCase {
       (.removeRepository("x", from: "a"), workspace("a") { $0.repositories.removeAll { $0.name == "x" } }),
       (.removeRepository("y", from: "a"), workspace("a") { $0.repositories.removeAll { $0.name == "y" } }),
       (.moveRepository("x", from: "a", to: "b"), moveRepository("x")), (.moveRepository("y", from: "a", to: "b"), moveRepository("y")),
+      (.renameRepository("x", in: "a", to: "n: 1"), repository("x") { $0.name = "n: 1" }),
+      (.renameRepository("y", in: "a", to: "m"), repository("y") { $0.name = "m" }),
       (.setRepository("x", in: "a", .remote(nil)), repository("x") { $0.remote = nil }),
       (.setRepository("x", in: "a", .remote(.address("h:x"))), repository("x") { $0.remote = .address("h:x") }),
       (.setRepository("x", in: "a", .protectedBranches(["main"])), repository("x") { $0.protectedBranches = ["main"] }),
@@ -378,7 +399,9 @@ final class ConfigurationTests: XCTestCase {
       return switch edit {
       case .addWorkspace: true
       case .removeWorkspace(let name), .moveWorkspace(let name, _), .setWorkspace(let name, _), .addRepositories(_, let name): has(name)
-      case .removeRepository(let name, let workspace), .setRepository(let name, let workspace, _): has(workspace, name)
+      case .removeRepository(let name, let workspace), .setRepository(let name, let workspace, _),
+        .renameRepository(let name, let workspace, _):
+        has(workspace, name)
       case .moveRepository(let name, let source, let destination): has(source, name) && has(destination)
       }
     }
@@ -429,6 +452,7 @@ final class ConfigurationTests: XCTestCase {
       (.setWorkspace("work", .remote("no-placeholder")), "needs {name}"), (.addRepositories(["api"], to: "work"), "“api” is listed twice"),
       (.removeWorkspace("gone"), "“gone” is no longer in the configuration"),
       (.removeRepository("gone", from: "work"), "“gone” is no longer in the workspace “work”"),
+      (.renameRepository("api", in: "work", to: "web app"), "“web app” is listed twice"),
     ]
     for (edit, message) in cases {
       XCTAssertThrowsError(try LogbookConfiguration.editing(sample, with: edit), "\(edit)") {
