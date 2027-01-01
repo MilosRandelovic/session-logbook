@@ -246,11 +246,12 @@ import XCTest
     await model.refresh()
     open()
     try await window.waitFor("sidebar-scan-status")
-    XCTAssertTrue(window.text(of: "sidebar-scan-status").contains("Configuration needs attention"), window.outline)
+    let problem = ["Configuration needs attention, Line 2: “workspaces” must be a list."]
+    XCTAssertEqual(window.text(of: "sidebar-scan-status"), problem)
     XCTAssertNotNil(window.element(row("app")), "What was loaded before stays")
     tabs.open(try XCTUnwrap(model.repositories.first))
     try await window.waitFor("checkout-main")
-    XCTAssertTrue(window.text(of: "sidebar-scan-status").contains("Configuration needs attention"), window.outline)
+    XCTAssertEqual(window.text(of: "sidebar-scan-status"), problem)
     try configuration.write(to: file)
     try await waitUntil { !self.model.isRefreshing }
     await model.refresh()
@@ -284,6 +285,24 @@ import XCTest
     let details = try XCTUnwrap(window.popover(with: "scan-diagnostics-reload"))
     defer { details.close() }
     XCTAssertTrue(window.text(in: details).contains("personal · library"), "\(window.text(in: details))")
+  }
+
+  func testKeepsAProblemInViewWhileTheNextScanRuns() async throws {
+    let discovery = HeldDiscovery()
+    await model.cancelActions()
+    model = makeModel(discovery: discovery)
+    try Data().write(to: root.appendingPathComponent("library/.git/HEAD"))
+    await model.refresh()
+    open()
+    try await window.waitFor("sidebar-scan-status")
+    await discovery.hold()
+    model.reloadScan()
+    try await waitUntil { await discovery.isWaiting }
+    await window.settle()
+    XCTAssertEqual(model.sidebarScanStatus, .scanning)
+    XCTAssertTrue(window.text(of: "sidebar-scan-status").contains("Scan incomplete"), window.outline)
+    XCTAssertNotNil(window.element("Show what couldn’t be read"))
+    await discovery.release()
   }
 
   func testAClaimInActivityOpensTheCheckoutItWorksIn() async throws {

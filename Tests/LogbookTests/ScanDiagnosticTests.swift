@@ -174,6 +174,27 @@ final class GitScanDiagnosticTests: XCTestCase {
     XCTAssertEqual(legacy.issues.first?.kind, .inventory, "Untyped provider errors remain conservative, not inferred from text")
   }
 
+  func testAWorkspaceHasOnlyWhatCouldNotBeReadInIt() async throws {
+    let fixture = try NativeOwnershipFixture(prefix: "ScanDiagnosticModel")
+    defer { fixture.clean() }
+    let store = LogbookStore(runtime: fixtureRuntime, databaseURL: fixture.directory.appendingPathComponent("logbook.sqlite3"))
+    let workspace = try store.addWorkspace(path: fixture.directory.path)
+    let inside = [
+      ScanDiagnostic(message: "Unavailable", scope: .workspace(workspace.path)),
+      ScanDiagnostic(message: "Broken", scope: .repository(workspace.path + "/app")),
+    ]
+    let others = [
+      ScanDiagnostic(message: "Date", kind: .activity, scope: .repository(workspace.path + "/app")),
+      ScanDiagnostic(message: "Next to it", scope: .repository(workspace.path + "-other/app")), ScanDiagnostic(message: "Retry"),
+      ScanDiagnostic(message: "Session", scope: .harnessStore(workspace.path)),
+    ]
+    let model = LogbookModel(
+      runtime: fixtureRuntime, store: store, discovery: DiagnosticWorkDiscovery(issues: inside + others),
+      harnessActivityDiscovery: DiagnosticHarnessDiscovery(issues: []))
+    await model.refresh()
+    XCTAssertEqual(model.unreadParts(of: workspace), inside)
+  }
+
   func testDetailsGroupByTypedLocationAndDeduplicateWithoutReadingPaths() {
     let workspace = WorkspaceRoot(id: "root", path: "/unavailable/root", name: "Project", addedAt: .distantPast, aliases: ["/chosen-alias"])
     let inventory = ScanDiagnostic(message: "Workspace unavailable", scope: .workspace(workspace.path))

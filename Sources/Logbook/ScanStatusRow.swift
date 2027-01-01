@@ -4,16 +4,16 @@ import SwiftUI
 /// How the last scan went, at the foot of a sidebar. What went wrong in it is one click away.
 struct ScanStatusRow<Trailing: View>: View {
   let model: LogbookModel
+  let status: SidebarScanStatus
   @ViewBuilder let trailing: Trailing
   @State private var showsDetails = false
 
   var body: some View {
-    let status = model.sidebarScanStatus
     if status.hasDetails {
       Button {
         showsDetails = true
       } label: {
-        label(status)
+        label
       }.buttonStyle(.plain).pointingHandCursor().help(status.help).accessibilityIdentifier("sidebar-scan-status").accessibilityHint(
         "Show scan details. \(status.help)"
       ).popover(isPresented: $showsDetails, arrowEdge: .top) {
@@ -23,17 +23,20 @@ struct ScanStatusRow<Trailing: View>: View {
         }
       }
     } else {
-      label(status).help(status.help).accessibilityIdentifier("sidebar-scan-status")
+      label.help(status.help).accessibilityIdentifier("sidebar-scan-status")
     }
   }
 
-  private func label(_ status: SidebarScanStatus) -> some View {
-    HStack(spacing: 8) {
-      Circle().fill(status.color).frame(width: 7, height: 7)
-      Text(status.title).font(.caption).foregroundStyle(.secondary)
-      if status.hasDetails { Image(systemName: "info.circle").font(.caption).foregroundStyle(.secondary) }
-      Spacer()
-      trailing
+  private var label: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      HStack(spacing: 8) {
+        Circle().fill(status.color).frame(width: 7, height: 7)
+        Text(status.title).font(.caption).foregroundStyle(.secondary)
+        if status.hasDetails { Image(systemName: "info.circle").font(.caption).foregroundStyle(.secondary) }
+        Spacer()
+        trailing
+      }
+      if let error = status.error { Text(error).font(.caption).lineLimit(4).fixedSize(horizontal: false, vertical: true) }
     }.padding(.horizontal, 14).padding(.vertical, 10).contentShape(Rectangle()).accessibilityElement(children: .combine)
   }
 }
@@ -43,9 +46,10 @@ struct ScanProblemRow: View {
   let model: LogbookModel
 
   var body: some View {
-    if model.sidebarScanStatus.isProblem {
+    let status = model.lastScanStatus
+    if status.isProblem {
       Divider()
-      ScanStatusRow(model: model) {}
+      ScanStatusRow(model: model, status: status) {}
     }
   }
 }
@@ -63,6 +67,14 @@ extension SidebarScanStatus {
     switch self {
     case .incomplete, .activityLimited: true
     case .unconfigured, .ready, .scanning, .storageError, .configurationError: false
+    }
+  }
+
+  /// What is wrong, when there are no details to open.
+  fileprivate var error: String? {
+    switch self {
+    case .storageError(let message), .configurationError(let message): message
+    case .unconfigured, .ready, .scanning, .incomplete, .activityLimited: nil
     }
   }
 

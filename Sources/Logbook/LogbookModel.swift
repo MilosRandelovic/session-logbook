@@ -215,11 +215,19 @@ struct CleanupPresentation: Identifiable {
   package var selectedWorkspace: WorkspaceRoot? { workspaces.first { $0.id == selectedWorkspaceID } }
   private var hasCurrentScan: Bool { lastDiscoveryAt != nil && lastScanBasis == ScanBasis(workspaces) }
   var sidebarScanStatus: SidebarScanStatus {
+    switch lastScanStatus {
+    case .storageError, .configurationError, .unconfigured: lastScanStatus
+    case .ready, .scanning, .incomplete, .activityLimited: isDiscovering ? .scanning : lastScanStatus
+    }
+  }
+  /// How things stand apart from a scan that is under way. A lasting problem would otherwise disappear whenever the next scan looks again.
+  var lastScanStatus: SidebarScanStatus {
     if let errorMessage = errorMessage ?? scanPersistenceError { return .storageError(errorMessage) }
     if let configurationError { return .configurationError(configurationError) }
     if workspaces.isEmpty { return .unconfigured }
-    if isDiscovering { return .scanning }
-    guard hasCurrentScan else { return .incomplete(["No completed scan for the current workspaces; reload to retry."]) }
+    guard hasCurrentScan else {
+      return isDiscovering ? .scanning : .incomplete(["No completed scan for the current workspaces; reload to retry."])
+    }
     if discoveryIssues.contains(where: { $0.kind == .inventory }) { return .incomplete(discoveryDiagnostics) }
     if !discoveryIssues.isEmpty { return .activityLimited(discoveryDiagnostics) }
     return .ready
@@ -227,6 +235,15 @@ struct CleanupPresentation: Identifiable {
   var currentScanIssues: [ScanDiagnostic] {
     if hasCurrentScan { return discoveryIssues }
     return [ScanDiagnostic(message: "No completed scan for the current workspaces; reload to retry.")]
+  }
+  /// What the scan couldn’t read of a workspace. Limited activity only concerns what sessions did.
+  func unreadParts(of workspace: WorkspaceRoot) -> [ScanDiagnostic] {
+    currentScanIssues.filter { issue in
+      switch issue.scope {
+      case .workspace(let path), .repository(let path): issue.kind == .inventory && workspace.contains(diagnosticPath: path)
+      case .general, .harnessStore: false
+      }
+    }
   }
   var activityEvaluationDate: Date { now() }
   private var scopedInventory: WorkspaceInventory.Contents {

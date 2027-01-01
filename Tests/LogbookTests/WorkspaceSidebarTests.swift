@@ -111,7 +111,8 @@ private struct CountSidebarDiscovery: WorkDiscovering {
         runtime: fixtureRuntime, codexSessionsURL: directory.appendingPathComponent("empty-codex"),
         claudeProjectsURL: directory.appendingPathComponent("empty-claude")))
     await model.refresh()
-    let host = NSHostingView(rootView: ScanStatusRow(model: model) {}.padding(8).environment(\.accessibilityEnabled, true))
+    let host = NSHostingView(
+      rootView: ScanStatusRow(model: model, status: model.sidebarScanStatus) {}.padding(8).environment(\.accessibilityEnabled, true))
     let panel = OffscreenPanel(
       contentRect: NSRect(origin: OffscreenPanel.origin, size: NSSize(width: 320, height: 64)), styleMask: [.borderless],
       backing: .buffered, defer: false)

@@ -121,7 +121,9 @@ struct ActivityView: View {
       SearchField(prompt: "Find work", text: $model.searchText, identifier: "activity-search").padding(10)
       sidebarList
       Divider()
-      ScanStatusRow(model: model) { Text("\(model.currentCount) current").font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
+      ScanStatusRow(model: model, status: model.sidebarScanStatus) {
+        Text("\(model.currentCount) current").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+      }
     }
   }
 

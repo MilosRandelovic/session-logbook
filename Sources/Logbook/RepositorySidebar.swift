@@ -22,7 +22,6 @@ struct RepositorySidebar: View {
   let open: (_ repository: RepositoryEntry, _ checkout: String) -> Void
   @State private var search = ""
   @State private var showsOptions = false
-  @State private var showsScanDetails = false
   @FocusState private var isListFocused: Bool
 
   private var filters: [RepositoryViewOptions.Filter] { state.options.filters(among: model.workspaces) }
@@ -122,8 +121,8 @@ struct RepositorySidebar: View {
           ForEach(list.sections) { section in
             let isCollapsed = state.collapsedWorkspaces.contains(section.workspace.path)
             WorkspaceHeader(
-              section: section, isExpanded: !isCollapsed, hasIssues: hasIssues(section.workspace), isScanning: model.isDiscovering,
-              showsScanDetails: $showsScanDetails, toggle: { state.toggle(workspace: section.workspace) }, rescan: model.reloadScan)
+              section: section, isExpanded: !isCollapsed, unread: model.unreadParts(of: section.workspace), isScanning: model.isDiscovering,
+              toggle: { state.toggle(workspace: section.workspace) }, rescan: model.reloadScan)
             if !isCollapsed {
               ForEach(section.rows) { row in repositoryRows(row, shown: shown) }
               if !section.unlisted.isEmpty { unlistedRows(section.unlisted) }
@@ -140,11 +139,6 @@ struct RepositorySidebar: View {
         guard let shown = browser.shownSubject(in: model.repositories) else { return .ignored }
         act(on: shown, open)
         return .handled
-      }.popover(isPresented: $showsScanDetails) {
-        ScanDiagnosticsView(issues: model.currentScanIssues, workspaces: model.workspaces) {
-          showsScanDetails = false
-          model.reloadScan()
-        }
       }
     }
   }
@@ -201,15 +195,6 @@ struct RepositorySidebar: View {
     }.padding(.leading, 26).padding(.trailing, 6)
   }
 
-  private func hasIssues(_ workspace: WorkspaceRoot) -> Bool {
-    model.currentScanIssues.contains { issue in
-      switch issue.scope {
-      case .workspace(let path), .repository(let path): workspace.isNamed(by: path)
-      case .general, .harnessStore: false
-      }
-    }
-  }
-
   private func select(_ checkout: String, of repository: RepositoryEntry) {
     isListFocused = true
     browser.show(checkout, of: repository)
@@ -244,11 +229,11 @@ struct PathActions: View {
 private struct WorkspaceHeader: View {
   let section: RepositoryList.Section
   let isExpanded: Bool
-  let hasIssues: Bool
+  let unread: [ScanDiagnostic]
   let isScanning: Bool
-  @Binding var showsScanDetails: Bool
   let toggle: () -> Void
   let rescan: () -> Void
+  @State private var showsUnread = false
 
   var body: some View {
     HStack(spacing: 6) {
@@ -262,12 +247,19 @@ private struct WorkspaceHeader: View {
         "\(section.rows.count) repositories, \(isExpanded ? "expanded" : "collapsed")"
       ).accessibilityIdentifier("workspace-section-\(section.workspace.id)")
       Spacer(minLength: 4)
-      if hasIssues {
+      if !unread.isEmpty {
         Button {
-          showsScanDetails = true
+          showsUnread = true
         } label: {
           Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
-        }.buttonStyle(.plain).help("Some of this workspace couldn’t be read").accessibilityLabel("Show what couldn’t be read")
+        }.buttonStyle(.plain).help("Some of this workspace couldn’t be read").accessibilityLabel("Show what couldn’t be read").popover(
+          isPresented: $showsUnread
+        ) {
+          ScanDiagnosticsView(issues: unread, workspaces: [section.workspace]) {
+            showsUnread = false
+            rescan()
+          }
+        }
       }
       Button(action: rescan) { Image(systemName: "arrow.clockwise").foregroundStyle(.secondary) }.buttonStyle(.plain).disabled(isScanning)
         .help("Read the repositories again").accessibilityLabel("Read the repositories again")
@@ -311,12 +303,12 @@ private struct RepositoryRow: View {
   let select: () -> Void
   let open: () -> Void
 
-  private var isMissing: Bool { repository.status.map { $0.condition != .read } ?? false }
+  private var hasProblem: Bool { repository.status.map { $0.condition != .read } ?? false }
 
   var body: some View {
     SelectableRow(isSelected: isSelected, indentation: 25, identifier: "repository-\(repository.id)", select: select, open: open) {
       SidebarRow(title: repository.name, detail: repository.summary, showsBranch: repository.main != nil, isSelected: isSelected) {
-        Image(systemName: isMissing ? "exclamationmark.triangle" : "folder").foregroundStyle(isMissing ? .orange : .secondary)
+        Image(systemName: hasProblem ? "exclamationmark.triangle" : "folder").foregroundStyle(hasProblem ? .orange : .secondary)
       } badges: {
         if let main = repository.main {
           if let harness = main.harness(at: date) { HarnessMark(harness: harness, size: 16).help(harness.displayHarnessName) }
