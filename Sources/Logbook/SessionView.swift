@@ -38,7 +38,7 @@ struct SessionView: View {
         }
         DetailCardRow(label: "Changes") { Text(checkout.changeSummary(in: repository)) }
       } else if let path = item.worktreePath {
-        DetailCardRow(label: "Worktree") { Text("\(path.abbreviatedPath), which no longer has this branch") }
+        DetailCardRow(label: "Worktree") { Text(repository.missingWorktree(path)) }
       }
       DetailCardRow(label: "Pull Request") { pullRequest(of: item) }
       DetailCardRow(label: "Theme") { Text(item.theme) }
@@ -83,11 +83,22 @@ struct SessionActivity: Identifiable, Equatable {
   }
 }
 
+extension RepositoryEntry {
+  /// A claim’s worktree that isn’t among the checkouts. Only a repository that could be read says what became of it.
+  func missingWorktree(_ path: String) -> String {
+    status?.condition == .read ? "\(path.abbreviatedPath), which no longer has this branch" : path.abbreviatedPath
+  }
+}
+
 extension CheckoutEntry {
   /// What is still to be committed and pushed, in words.
   func changeSummary(in repository: RepositoryEntry) -> String {
-    let count = status.changes?.count ?? 0
-    var parts = count == 0 ? [] : [count == 1 ? "1 file" : "\(count) files"]
+    var parts: [String] =
+      switch status.changes?.count {
+      case nil: ["Uncommitted files aren’t known"]
+      case 0: []
+      case let count?: [count == 1 ? "1 file" : "\(count) files"]
+      }
     let commits: (_ count: Int) -> String = { $0 == 1 ? "1 commit" : "\($0) commits" }
     if let upstream = status.upstream, !upstream.isGone {
       if upstream.ahead > 0 { parts.append("\(commits(upstream.ahead)) to push") }

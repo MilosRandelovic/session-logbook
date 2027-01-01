@@ -99,17 +99,26 @@ final class SessionActivityTests: XCTestCase {
     XCTAssertEqual(SessionActivity.list(for: claim("a"), in: nil).map(\.text), ["Last update from the session", "Registered in Logbook"])
   }
 
+  func testSaysAWorktreeIsGoneOnlyWhenTheRepositoryCouldBeRead() {
+    let missing = { RepositoryEntry(workspaceID: "personal", path: "/work/app", status: $0).missingWorktree("/work/app-a") }
+    XCTAssertEqual(missing(RepositoryStatus(workspaceID: "personal", path: "/work/app")), "/work/app-a, which no longer has this branch")
+    XCTAssertEqual(missing(RepositoryStatus(workspaceID: "personal", path: "/work/app", condition: .unreadable)), "/work/app-a")
+    XCTAssertEqual(missing(nil), "/work/app-a")
+  }
+
   func testSaysWhatIsStillToCommitAndPush() {
     let app = repository("app")
-    let summary = { (count: Int, upstream: CheckoutStatus.Upstream?, ahead: Int?) in
+    let summary = { (count: Int?, upstream: CheckoutStatus.Upstream?, ahead: Int?) in
       CheckoutEntry(
         status: CheckoutStatus(
-          path: "/work/app", branch: "a", head: "h", upstream: upstream, aheadOfDefault: ahead, changes: .init(count: count))
+          path: "/work/app", branch: "a", head: "h", upstream: upstream, aheadOfDefault: ahead, changes: count.map { .init(count: $0) })
       ).changeSummary(in: app)
     }
     XCTAssertEqual(summary(4, .init(name: "origin/a", ahead: 2), nil), "4 files, 2 commits to push")
     XCTAssertEqual(summary(1, nil, 1), "1 file, 1 commit not on main")
     XCTAssertEqual(summary(0, .init(name: "origin/a", ahead: 2, isGone: true), 3), "3 commits not on main")
+    XCTAssertEqual(summary(nil, nil, 1), "Uncommitted files aren’t known, 1 commit not on main")
+    XCTAssertEqual(summary(nil, nil, nil), "Uncommitted files aren’t known")
     XCTAssertEqual(summary(0, .init(name: "origin/a", behind: 2), nil), "None")
   }
 }

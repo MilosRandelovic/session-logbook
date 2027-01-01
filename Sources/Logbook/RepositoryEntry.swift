@@ -169,7 +169,7 @@ enum RepositoryBadge: Equatable, Hashable {
     case .behind(let count, let name): "\(Self.commits(count)) on \(name) not here yet"
     case .merged: "The default branch has all of its commits"
     case .upstreamGone(let name): "\(name) no longer exists on the remote"
-    case .unpublished: "This branch isn’t on a remote"
+    case .unpublished: "This branch has no upstream of its own"
     case .noRemote: "This repository has no remote"
     }
   }
