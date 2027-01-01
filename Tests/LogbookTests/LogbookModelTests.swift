@@ -277,7 +277,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
         guard armed.wait(timeout: .now()) == .success else { return }
         armed.signal()
         writes.increment()
-        // A reorder connects to check the file and again to load it. The failing action connects while the first check is held.
+        // The connections in order: the first reorder's check, the failing action, the first reorder's load, the second reorder's check.
         switch writes.value {
         case 1: earlier.pauseIfArmed()
         case 4: latest.pauseIfArmed()
@@ -362,6 +362,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
       XCTAssertTrue(gate.wasCancelled)
       XCTAssertTrue(joined)
       XCTAssertNil(model.errorMessage)
+      XCTAssertNil(model.refusedChange)
       XCTAssertEqual(reads.value, baseline, "Cancelled failed reorder must not issue a recovery read")
       XCTAssertEqual(try seed.listWorkspaces().map(\.id), durableOrder, "The actual readonly write must fail")
     } catch {
@@ -433,6 +434,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
       XCTAssertEqual(try seed.listWorkspaces().map(\.id), latestOrder)
       XCTAssertEqual(model.workspaces.map(\.id), latestOrder, "An obsolete recovery must not replace the latest optimistic order")
       if phase == .beforeRecovery {
+        XCTAssertNil(model.refusedChange, "An obsolete failed reorder must not be reported")
         XCTAssertEqual(snapshotReads.value, baselineReads, "An obsolete failed reorder must not issue any recovery read")
       }
     } catch {
@@ -492,6 +494,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     await model.cancelActions()
     XCTAssertEqual(try seed.listWorkspaces().map(\.id), [roots[2].id, roots[0].id, roots[1].id])
     XCTAssertNil(model.errorMessage)
+    XCTAssertNil(model.refusedChange)
   }
 
   func testActionCancellationJoinsEveryStoreWorkerAndWithholdsLatePublication() async throws {
@@ -548,6 +551,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
       XCTAssertTrue(gate.wasCancelled, "\(action): cancellation must reach the actual store worker")
       XCTAssertEqual(model.items, publishedItems, "\(action): cancelled actions must not publish late rows")
       XCTAssertNil(model.errorMessage, "\(action): cancellation must not publish a late generic failure")
+      XCTAssertNil(model.refusedChange, "\(action): cancellation must not publish a late refusal")
       let snapshot = try seed.snapshot()
       switch action {
       case "add": XCTAssertEqual(Set(snapshot.workspaces.map { macOSRootAlias($0.path) }), Set(roots.map { canonicalPath($0) }))
@@ -866,17 +870,21 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     for root in roots { try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true) }
     try seed.addWorkspace(path: roots[0].path)
     let file = seed.fixtureConfiguration.fileURL
+    let failOnce = DispatchSemaphore(value: 0)
+    failOnce.signal()
     let store = LogbookStore(
       runtime: fixtureRuntime, databaseURL: seed.databaseURL,
       testHooks: LogbookStoreTestHooks(connectionPrepared: { database in
-        // Loading the file fails from the moment the new workspace is in it.
-        guard (try? String(contentsOf: file, encoding: .utf8))?.contains("second") == true else { return }
+        // Only the first connection after the new workspace is in the file fails, and that is the one that loads it.
+        guard (try? String(contentsOf: file, encoding: .utf8))?.contains("second") == true, failOnce.wait(timeout: .now()) == .success
+        else { return }
         XCTAssertEqual(sqlite3_exec(database, "PRAGMA query_only = ON", nil, nil, nil), SQLITE_OK)
       }))
     let model = LogbookModel(
       runtime: fixtureRuntime, store: store, discovery: StubDiscovery(items: []), harnessActivityDiscovery: StubHarnessActivityDiscovery())
     await model.refresh()
     let saved = try Data(contentsOf: file)
+    let stored = try seed.listWorkspaces()
 
     model.addWorkspaces([directory.appendingPathComponent("absent")])
     try await waitUntil { model.refusedChange != nil }
@@ -893,6 +901,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     try await waitUntil { model.refusedChange != nil }
     XCTAssertTrue(model.refusedChange?.contains("config.yml") == true, model.refusedChange ?? "")
     XCTAssertEqual(try Data(contentsOf: file), saved)
+    XCTAssertEqual(try seed.listWorkspaces(), stored)
     XCTAssertNil(model.errorMessage)
     model.refusedChange = nil
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dotfiles.path)
@@ -1945,7 +1954,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
       await model.cancelActions()
       throw error
     }
-    XCTAssertNotNil(model.refusedChange)
+    XCTAssertTrue(model.refusedChange?.contains("readonly") == true, model.refusedChange ?? "")
     XCTAssertEqual(model.items.map(\.id), try fixture.store.list().map(\.id))
     XCTAssertEqual(model.items.first(where: { $0.id == fixture.fresh.id })?.status, .completed)
     XCTAssertEqual(model.discoveredWork, fixture.discoveries, "Retain raw scan without publishing incompatible derived state")

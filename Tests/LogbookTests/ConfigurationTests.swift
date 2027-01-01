@@ -657,6 +657,7 @@ final class ConfigurationStoreTests: XCTestCase {
         $0.localizedDescription, "“c” uses the same folder as another workspace.", "The link still stands for the first folder")
     }
     XCTAssertEqual(try configuration.readText(), saved)
+    // The correction has to be accepted although the link leads to another folder by now.
     try Data("version: 1\nworkspaces: nope\n".utf8).write(to: file)
     _ = try configuration.save(saved, replacing: "version: 1\nworkspaces: nope\n", for: store)
     XCTAssertEqual(try configuration.readText(), saved, "A file with a mistake can be corrected")
@@ -673,6 +674,7 @@ final class ConfigurationStoreTests: XCTestCase {
     let loaded = try store.listWorkspaces()
     try write([.init(name: "a", root: first), .init(name: "b", root: link), .init(name: "c", root: try folder("third"))])
     let saved = try configuration.readText()
+    // Twice, because a refused check must leave nothing behind that changes the next answer.
     for _ in 0..<2 {
       XCTAssertThrowsError(try configuration.update(for: store) { _ in [.removeWorkspace("c")] }) {
         XCTAssertEqual($0.localizedDescription, "“b” uses the same folder as another workspace.")
@@ -681,9 +683,11 @@ final class ConfigurationStoreTests: XCTestCase {
     XCTAssertEqual(try configuration.readText(), saved)
     XCTAssertEqual(try store.listWorkspaces(), loaded)
     _ = try configuration.edit(.removeWorkspace("b"), of: try configuration.read(), for: store)
+    _ = try configuration.edit(.setWorkspace("c", .name("renamed")), of: try configuration.read(), for: store)
     XCTAssertEqual(try store.listWorkspaces(), loaded, "Checking a file before it is saved must not load it")
     try configuration.synchronize(store)
-    XCTAssertEqual(try store.listWorkspaces(), loaded)
+    XCTAssertEqual(try store.listWorkspaces().map(\.name), ["a", "renamed"])
+    XCTAssertEqual(try store.listWorkspaces().map(\.id), loaded.map(\.id))
   }
 
   func testEditKeepsALinkToTheFile() throws {

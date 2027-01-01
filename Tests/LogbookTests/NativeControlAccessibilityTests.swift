@@ -1129,8 +1129,15 @@ private struct HostedMenuUpdates: View {
     let defaults = try XCTUnwrap(UserDefaults(suiteName: fixture.directory.appendingPathComponent("preferences").path))
     let host = try NativeControlHost(model: model, defaults: defaults)
     defer { host.close() }
-    model.refusedChange = "The file changed."
-    press(try await dialogButton("OK"))
+    let reason = "The file changed."
+    model.refusedChange = reason
+    let dismiss = try await dialogButton("OK")
+    try await waitUntil {
+      NSApplication.shared.windows.filter(\.isVisible).flatMap(self.elements).contains {
+        self.stringValue($0, #selector(NSAccessibilityProtocol.accessibilityValue)) == reason
+      }
+    }
+    press(dismiss)
     try await waitUntil { model.refusedChange == nil }
   }
 

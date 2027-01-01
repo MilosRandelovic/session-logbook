@@ -40,6 +40,7 @@ import XCTest
     XCTAssertEqual(workspace.repositories.map { model.isMissing($0, in: workspace) }, [false, true])
     await model.addWorkspace(directory.appendingPathComponent("code"))
     XCTAssertEqual(model.workspaces.count, 1, "A folder that is already a workspace is selected, not added again")
+    XCTAssertNil(model.errorMessage)
     let unlisted = await makeModel(found: ["listed", "other"]).unlistedRepositories(in: workspace)
     XCTAssertEqual(unlisted, ["other"])
 
