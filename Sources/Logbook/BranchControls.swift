@@ -33,15 +33,25 @@ struct BranchMenu: View {
     let revision: Int
   }
 
+  private var worker: String? {
+    let date = model.activityEvaluationDate
+    return checkout.isActive(at: date) ? checkout.harness(at: date)?.displayHarnessName : nil
+  }
+
   var body: some View {
     let branches = browser.branches.value(for: RepositoryBrowser.repositorySubject(of: repository)) ?? []
     let isElsewhere = { (branch: Branch) in repository.checkout(of: branch).map { $0.id != checkout.id } ?? false }
     let (local, remote) = (branches.filter { !$0.isRemote }, branches.filter(\.isRemote))
     Menu {
-      // Nothing is checked out by its name, or the branch has no commit yet.
-      if !local.contains(where: { $0.name == checkout.status.branch }) { Toggle(checkout.branchName, isOn: .constant(true)) }
-      ForEach(local.filter { !isElsewhere($0) }) { branch in
-        Toggle(branch.name, isOn: Binding(get: { branch.name == checkout.status.branch }, set: { if $0 { checkOut(branch.name) } }))
+      Section {
+        // Nothing is checked out by its name, or the branch has no commit yet.
+        if !local.contains(where: { $0.name == checkout.status.branch }) { Toggle(checkout.branchName, isOn: .constant(true)) }
+        ForEach(local.filter { !isElsewhere($0) }) { branch in
+          Toggle(branch.name, isOn: Binding(get: { branch.name == checkout.status.branch }, set: { if $0 { checkOut(branch.name) } }))
+        }
+      } header: {
+        // Another branch changes the files under it.
+        if let worker { Text("\(worker) is working here") }
       }
       let elsewhere = local.filter(isElsewhere)
       if !elsewhere.isEmpty {

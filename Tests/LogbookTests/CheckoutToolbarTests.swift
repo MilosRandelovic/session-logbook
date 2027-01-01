@@ -492,8 +492,10 @@ final class CheckoutToolsTests: XCTestCase {
     try await window.choose("origin/theirs", fromMenu: "branch-menu")
     try await window.waitFor("Created theirs")
     XCTAssertEqual(try git("rev-parse", "--abbrev-ref", "theirs@{upstream}"), "origin/theirs")
+    XCTAssertNil(window.item("Codex is working here", ofMenu: "branch-menu"))
     try await window.choose("work", fromMenu: "branch-menu")
     try await waitUntil { self.window.isSelected("worktree-\(self.work)") }
+    try await waitUntil { self.window.item("Codex is working here", ofMenu: "branch-menu") != nil }
     XCTAssertEqual(try git("branch", "--show-current"), "theirs", "The one that has it is shown instead")
   }
 
