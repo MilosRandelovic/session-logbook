@@ -142,6 +142,7 @@ struct CleanupPresentation: Identifiable {
   private var reviewedBasis = ScanBasis([])
   private let reviewService: ClaimReviewService?
   let reviews: ReviewModel
+  let checks: CheckModel
   private let store: LogbookStore
   private let discovery: any WorkDiscovering
   private let harnessActivityDiscovery: any HarnessActivityDiscovering
@@ -200,13 +201,14 @@ struct CleanupPresentation: Identifiable {
 
   package init(
     runtime: LogbookRuntime, store: LogbookStore, discovery: any WorkDiscovering, harnessActivityDiscovery: any HarnessActivityDiscovering,
-    configuration: ConfigurationStore, findRepositories: @escaping @Sendable (_ folder: URL) throws -> [String],
+    configuration: ConfigurationStore, findRepositories: @escaping @Sendable (_ folder: URL) throws -> [String], checkRunner: CheckRunner,
     queueCodex: @escaping @Sendable (_ sessionID: String, _ notice: String) throws -> Bool, reviewService: ClaimReviewService? = nil
   ) {
     let notify = { @Sendable (message: SessionMessage) in
       if message.recipient.harness == WakeHarness.codex.rawValue { try store.deliverCodexMessage(message, queue: queueCodex) }
     }
     reviews = ReviewModel(store: store, notify: notify)
+    checks = CheckModel(store: store, runner: checkRunner, now: runtime.now, notify: notify)
     self.configuration = configuration
     self.findRepositories = findRepositories
     self.reviewService = reviewService

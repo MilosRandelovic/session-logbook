@@ -382,7 +382,7 @@ final class HistoryTableTests: XCTestCase {
       (app, main, true, [.changes, .history, .comparison]), (app, worktree, true, [.changes, .history, .comparison]),
       (app, .branch(branch("two")), true, [.history, .comparison]), (unnamed, main, true, [.changes, .history]),
     ] as [(RepositoryEntry, RepositoryPlace, Bool, [RepositoryBrowser.Section])] {
-      XCTAssertEqual(entry.sections(of: place, inOwnTab: inOwnTab), sections, "\(place.title) \(inOwnTab)")
+      XCTAssertEqual(entry.sections(of: place, inOwnTab: inOwnTab, hasChecks: false), sections, "\(place.title) \(inOwnTab)")
     }
   }
 

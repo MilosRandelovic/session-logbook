@@ -74,7 +74,8 @@ struct PlaceView: View {
   var note = ""
 
   private var defaultBranch: String? { repository.status?.defaultBranch }
-  private var offered: [RepositoryBrowser.Section] { repository.sections(of: place, inOwnTab: isInOwnTab) }
+  private var offered: [RepositoryBrowser.Section] { repository.sections(of: place, inOwnTab: isInOwnTab, hasChecks: !checks.isEmpty) }
+  private var checks: [String] { model.settings(of: repository).checks }
   private var claims: [WorkItem] { place.checkout?.claims ?? [] }
   private var shown: RepositoryBrowser.Section { browser.shownSection(of: offered) }
 
@@ -121,7 +122,7 @@ struct PlaceView: View {
           editor: editor, checkout: checkout, contents: contents,
           protectedBranch: model.settings(of: repository).protectedBranch(of: checkout), workspaces: model.workspaces)
       }
-    }
+    }.confirmsChecks(of: model.checks, in: place.checkout, workspaces: model.workspaces, preferences: preferences)
   }
 
   @ViewBuilder private func reviewBar(_ review: Review) -> some View {
@@ -129,11 +130,18 @@ struct PlaceView: View {
       FailureNote(text: failure) { review.model.dismissFailure() }.padding(12)
       Divider()
     }
-    ReviewBar(review: review, claims: claims, date: model.activityEvaluationDate)
+    ReviewBar(
+      review: review, claims: claims, date: model.activityEvaluationDate, runChecks: offered.contains(.checks) ? { runChecks() } : nil)
   }
 
   /// Also for the default branch: a session that works on it can have asked, and wants an answer.
   private var review: Review? { model.reviews.subject(of: place, in: repository).map { Review(model: model.reviews, subject: $0) } }
+
+  private func runChecks() {
+    guard let checkout = place.checkout else { return }
+    browser.section = .checks
+    model.checks.request(checks, in: checkout, of: repository, workspaces: model.workspaces, preferences: preferences)
+  }
 
   /// What File Status shows, while it is shown.
   private var contents: ChangesBrowser.Contents? {
@@ -194,6 +202,13 @@ struct PlaceView: View {
     case .branches:
       BranchesView(browser: browser, repository: repository, workspaces: model.workspaces, revision: model.scanRevision, date: date)
     case .comparison: comparison(at: date)
+    case .checks:
+      if let checkout = place.checkout {
+        ChecksView(
+          model: model.checks, checkout: checkout, isMainCheckout: checkout.id == repository.path, commands: checks,
+          recipient: model.reviews.recipient(among: claims.filter { model.reviews.reachable.contains($0.id) }, at: date), date: date,
+          preferences: preferences, run: runChecks)
+      }
     }
   }
 

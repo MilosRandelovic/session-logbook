@@ -8,6 +8,7 @@ import Observation
     case history = "History"
     case branches = "Branches"
     case comparison = "Comparison"
+    case checks = "Checks"
     var id: String { rawValue }
 
     /// The comparison is named after what it compares with.

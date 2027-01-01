@@ -58,8 +58,10 @@ package enum WindowTab: Hashable {
   func open(_ repository: RepositoryEntry, at checkout: String) {
     open(repository, showing: .checkout(checkout))
     guard let place = repository.checkouts.first(where: { $0.id == checkout }).map(RepositoryPlace.checkout) else { return }
-    let shown = browser.shownSection(of: repository.sections(of: place, inOwnTab: false))
-    if repository.sections(of: place, inOwnTab: true).contains(shown) { self.repository(repository.id)?.browser.section = shown }
+    // Where there are no checks after all, both tabs show something else in their place.
+    let sections = { repository.sections(of: place, inOwnTab: $0, hasChecks: true) }
+    let shown = browser.shownSection(of: sections(false))
+    if sections(true).contains(shown) { self.repository(repository.id)?.browser.section = shown }
   }
 
   /// The tab in front gives way to the next one, or to the one before when it was the last.

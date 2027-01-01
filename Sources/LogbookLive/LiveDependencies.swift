@@ -60,6 +60,7 @@ package enum LiveDependencies {
       runtime: runtime, store: store, discovery: gitDiscovery(runtime: runtime),
       harnessActivityDiscovery: harnessDiscovery(runtime: runtime), configuration: configuration,
       findRepositories: { try GitDiscovery(runtime: runtime).repositories(below: $0) },
+      checkRunner: CheckRunner(runtime: runtime, shell: CheckRunner.userShell),
       queueCodex: { try queueCodex(sessionID: $0, notice: $1, runtime: runtime) }, reviewService: claimReviewService)
   }
 

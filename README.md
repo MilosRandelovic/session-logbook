@@ -15,6 +15,7 @@ A **workspace** is a folder and the repositories listed under it. A **theme** is
 - A `logbook` command that opens the repository or worktree you are in
 - Staging by file, hunk or line, and committing, pulling, pushing, merging and stashing, with undo for what you discard or commit
 - Reviews of what an agent did on a branch, with comments on its lines that go to the session and come back answered
+- The checks of a repository, such as its tests, run in any of its checkouts
 - A history search over messages, authors, paths and contents, and the commit each line of a file comes from
 - Conflicts shown before a merge starts, and solved side by side
 - New branches in worktrees of their own
@@ -110,7 +111,7 @@ workspaces:
         checks: [make test]
 ```
 
-A repository is named by its folder below `root`, and its own `remote` and `protected` replace the workspace's defaults; `checks` is set per repository only. In the workspace's `remote`, `{name}` stands for the repository's name. Logbook looks at the listed repositories and their worktrees only; it does not search folders for others. `worktrees` is the folder for [new worktrees](#branches-and-worktrees), inside each repository or starting with `/` or `~/`; without it that is `.worktrees`. Clean Up keeps the branches in `protected`, and committing on one or pushing it asks first. Logbook does not act on `remote` or `checks` yet.
+A repository is named by its folder below `root`, and its own `remote` and `protected` replace the workspace's defaults; `checks` is set per repository only. In the workspace's `remote`, `{name}` stands for the repository's name. Logbook looks at the listed repositories and their worktrees only; it does not search folders for others. `worktrees` is the folder for [new worktrees](#branches-and-worktrees), inside each repository or starting with `/` or `~/`; without it that is `.worktrees`. Clean Up keeps the branches in `protected`, and committing on one or pushing it asks first. Logbook runs the [checks](#run-the-checks) only when you ask it to, and does not act on `remote` yet.
 
 **Logbook → Settings → Workspaces** edits the same file as a form, and **Edit as Code** shows its text. A change in the form touches only the lines it is about, so your order and comments stay. A comment belongs to the workspace or repository directly below it, or to the one above when it is indented under that one, and it moves and is removed with it. Renaming a repository entry needs **Edit as Code**. Adding a workspace, there or with the button beside **Workspaces**, lists the repositories found up to four levels below the folder you choose. A folder that is itself a repository isn't offered, so choose the folder above it. Edits made in another editor are picked up while Logbook runs.
 
@@ -180,6 +181,10 @@ Conflicts are listed first in **File Status**. Each shows both versions of every
 **Against main** is where you review a branch. Click a line to comment on it, and tick the files you have looked at; a file you ticked is new again once the branch changes it further. A session can ask for a review with a note about what to look at, which appears above the files and beside its worktree.
 
 Nothing you write reaches the session before you press **Send Comments**. They arrive as one message in its [inbox](#cross-harness-messages-preview), and a session without an open inbox finds them when it reads its review. Its answers appear under your comments, with the commit that solved each. **Finish Without Comments** tells it that you have none. When no session works on the branch, **Copy Comments** takes them to the clipboard.
+
+### Run the checks
+
+A checkout has **Checks** when the configuration file lists some for its repository. **Run Checks** runs them there one after another with your login shell, and shows what each printed, beginning with the first that failed. Because they are commands, Logbook shows them and asks before it runs them for the first time, and again whenever they change. Agents can't start them, but they can read how the last run went, and **Send Output** puts what a failed check printed in a session's inbox.
 
 ### Stashes
 

@@ -64,7 +64,8 @@ extension LogbookModel {
     self.init(
       runtime: runtime, store: store, discovery: discovery, harnessActivityDiscovery: harnessActivityDiscovery,
       configuration: store.fixtureConfiguration, findRepositories: { try GitDiscovery(runtime: runtime).repositories(below: $0) },
-      queueCodex: { _, _ in false }, reviewService: reviewService)
+      checkRunner: CheckRunner(runtime: runtime, shell: URL(fileURLWithPath: "/bin/sh")), queueCodex: { _, _ in false },
+      reviewService: reviewService)
   }
 
   /// Every change from the sidebar loads the file afterwards, and adding nothing changes nothing else.

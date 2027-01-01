@@ -4,7 +4,7 @@ import XCTest
 @testable import Logbook
 @testable import LogbookCore
 
-/// Reviewing what an agent did on a branch.
+/// Reviewing what an agent did on a branch, and running the checks there.
 final class ReviewWindowTests: RepositoryWindowTestCase {
   private let base = "one\ntwo\nthree\nfour\n"
   private var subject: ReviewSubject { ReviewSubject(repositoryPath: canonicalWorkspacePath(app), branch: "work") }
@@ -38,6 +38,13 @@ final class ReviewWindowTests: RepositoryWindowTestCase {
     browser.show(place ?? work, of: entry("app"))
   }
 
+  private func setChecks(_ commands: [String]) async throws {
+    try store.fixtureConfiguration.update(for: store) { _ in [.setRepository("app", in: "personal", .checks(commands))] }
+    // Only one runs at a time.
+    try await waitUntil { !self.model.isRefreshing }
+    await model.refresh()
+  }
+
   private func write(_ text: String, on line: String) async throws {
     try await window.press(line)
     try await window.waitFor("comment-text")
@@ -64,6 +71,7 @@ final class ReviewWindowTests: RepositoryWindowTestCase {
     XCTAssertEqual(comment.subject, subject)
     XCTAssertEqual(text("review-summary"), "1 comment not sent yet.")
     XCTAssertNil(window.element("review-note"), "Its inbox is open")
+    XCTAssertNil(window.element("review-run-checks"), "There are none")
 
     try await window.press("edit-\(comment.id)")
     try await window.waitFor("comment-text")
@@ -255,6 +263,107 @@ final class ReviewWindowTests: RepositoryWindowTestCase {
     XCTAssertFalse(reviews.isSending)
   }
 
+  // MARK: Checks
+
+  private func printed(_ index: Int) -> String? { model.checks.runs[work]?.results[index].output }
+
+  func testAsksBeforeItRunsChecksForTheFirstTimeAndWhenTheyChange() async throws {
+    try await setChecks(["echo one", "echo 'a: error: two'; exit 3"])
+    show(.comparison)
+    try store.requestReview(ofWork: claim.id)
+    try await window.press("review-run-checks")
+    try await waitUntil { self.model.checks.confirmation != nil }
+    XCTAssertEqual(browser.section, .checks)
+    XCTAssertNil(model.checks.runs[work])
+    let confirmation = try XCTUnwrap(model.checks.confirmation)
+    XCTAssertEqual(confirmation.commands.count, 2)
+    model.checks.confirmation = nil
+    let running = model.checks.approve(confirmation, workspaces: model.workspaces, preferences: preferences)
+    XCTAssertNil(model.checks.approve(confirmation, workspaces: model.workspaces, preferences: preferences), "They are running")
+    await running?.value
+    try await window.waitFor("first-error")
+    let run = try XCTUnwrap(model.checks.runs[work])
+    XCTAssertEqual(run.results.map(\.outcome), [.ended(0), .ended(3)])
+    XCTAssertEqual(run.results.map(\.output), ["one\n", "a: error: two\n"])
+    XCTAssertEqual(try store.checkRun(in: work), run)
+    XCTAssertEqual(text("checks-summary"), "1 of 2 checks failed, just now on 1 uncommitted change")
+    XCTAssertTrue(window.isSelected("check-1"), "The one that failed")
+    XCTAssertNil(window.element("send-output"), "Nobody gets messages")
+    try await window.press("check-0")
+    try await waitUntil { self.text("check-result")?.hasPrefix("Passed after") == true }
+
+    try await window.press("run-checks")
+    try await waitUntil { self.model.checks.runs[self.work]?.startedAt != nil && self.model.checks.running.isEmpty }
+    XCTAssertNil(model.checks.confirmation, "These were agreed to")
+    try await setChecks(["echo three"])
+    try await window.waitFor("config.yml lists other checks since they last ran here.")
+    try await window.press("run-checks")
+    try await waitUntil { self.model.checks.confirmation?.commands == ["echo three"] }
+  }
+
+  func testStopsTheChecks() async throws {
+    try await setChecks(["echo started; sleep 300", "echo never"])
+    preferences.set([entry("app").id: ["echo started; sleep 300", "echo never"]], forKey: CheckModel.approvalKey)
+    show(.checks)
+    try await window.press("run-checks")
+    try await waitUntil { self.printed(0) == "started\n" }
+    XCTAssertEqual(text("checks-summary"), "Running check 1 of 2")
+    XCTAssertEqual(try store.checkRun(in: work)?.results.map(\.outcome), [nil, nil], "An agent can see that they run")
+    try await window.press("stop-checks")
+    try await waitUntil { self.model.checks.running.isEmpty }
+    XCTAssertEqual(try store.checkRun(in: work)?.results.map(\.outcome), [.stopped, .stopped])
+    XCTAssertEqual(printed(1), "")
+    XCTAssertNil(model.checks.runs[work]?.results[1].startedAt, "It never ran")
+    try await waitUntil { self.text("checks-summary")?.hasPrefix("The checks were stopped, ") == true }
+  }
+
+  func testShowsTheLastResultAfterARestart() async throws {
+    try await setChecks(["make"])
+    var run = CheckRun(checkout: work, head: "0123456789", changeCount: 0, startedAt: fixtureRuntime.now(), commands: ["make"])
+    try store.save(run)
+    await model.checks.load(work)
+    XCTAssertEqual(model.checks.runs[work]?.results.map(\.outcome), [.stopped], "Nothing runs any more")
+    run.results[0].outcome = .ended(0)
+    try store.save(run)
+    show(.checks)
+    try await waitUntil { self.text("checks-summary") == "The check passed, just now on an older commit, 0123456" }
+  }
+
+  func testSendsTheOutputOfACheckToTheSession() async throws {
+    try openInbox()
+    try await setChecks(["echo broken; exit 1"])
+    preferences.set([entry("app").id: ["echo broken; exit 1"]], forKey: CheckModel.approvalKey)
+    show(.checks)
+    try await window.press("run-checks")
+    try await window.press("send-output")
+    try await waitUntil { (try? self.store.mailboxSnapshot().messages.isEmpty) == false }
+    let text = try XCTUnwrap(store.mailboxSnapshot().messages.first?.text)
+    XCTAssertTrue(text.hasPrefix("I ran `echo broken; exit 1` in \(work), on "), text)
+    XCTAssertTrue(text.contains("with 1 uncommitted change. Ended with code 1 after"), text)
+    XCTAssertTrue(text.hasSuffix("This is its output:\n\nbroken"), text)
+  }
+
+  func testSaysWhenASessionHasNoInboxAnyMore() async throws {
+    var result = CheckRun.Result(command: "make")
+    result.outcome = .ended(1)
+    let run = CheckRun(checkout: work, head: "0123456789", startedAt: fixtureRuntime.now(), commands: ["make"])
+    try openInbox()
+    _ = try store.update(id: claim.id, status: .completed)
+    await model.checks.send(result, of: run, to: claim).value
+    XCTAssertEqual(model.checks.failure, "Codex has closed its inbox.")
+  }
+
+  func testOffersChecksOnlyWhereTheyCanRun() async throws {
+    show(.checks)
+    try await window.waitFor("repository-section")
+    XCTAssertNil(window.element("run-checks"), "There are none")
+    try await setChecks(["make"])
+    try await window.waitFor("run-checks")
+    XCTAssertEqual(text("checks-summary"), "The checks haven’t run here yet.")
+    let repository = try XCTUnwrap(model.repositories.first { $0.path == app })
+    let branch = RepositoryPlace.branch(Branch(name: "x", isRemote: false, head: "1", lastCommitSubject: ""))
+    XCTAssertFalse(repository.sections(of: branch, inOwnTab: true, hasChecks: true).contains(.checks))
+  }
 }
 
 final class ReviewTextTests: XCTestCase {
@@ -276,5 +385,48 @@ final class ReviewTextTests: XCTestCase {
     XCTAssertEqual(line(false, 8, "}"), .init(hunk: 0, index: 3))
     XCTAssertNil(line(false, 2, "c"))
     XCTAssertNil(line(true, 1, "a"), "An unchanged line counts as one that is there")
+  }
+
+  func testFindsTheLinesThatSayWhatIsWrong() {
+    var result = CheckRun.Result(command: "make")
+    let lines: [Substring] = [
+      "a.swift:3: error: no", "0 errors", "ERROR: x", "error[E0308]: mismatched", "fatal: not a repository",
+      "thread 'main' panicked at src", "  ✗ adds", "FAIL src/a.test.ts", "--- FAIL: TestA", "not ok 3", "failure is fine", "no failures",
+    ]
+    result.outcome = .ended(1)
+    XCTAssertEqual(result.errorLines(in: lines), [0, 2, 3, 4, 5, 6, 7, 8, 9])
+    result.outcome = .ended(0)
+    XCTAssertEqual(result.errorLines(in: lines), [])
+  }
+
+  func testSaysHowChecksWent() {
+    var run = CheckRun(checkout: "/a", head: "1", startedAt: .distantPast, commands: ["a", "b"])
+    run.results[0].startedAt = .distantPast
+    XCTAssertEqual(run.summary, "Running check 1 of 2")
+    XCTAssertEqual(run.results.map(\.summary), ["Running", "Waiting"])
+    (run.results[0].outcome, run.results[0].seconds) = (.ended(0), 3.6)
+    run.results[1].outcome = .ended(0)
+    XCTAssertEqual(run.summary, "All 2 checks passed")
+    XCTAssertEqual(run.results.map(\.summary), ["Passed after 4 s", "Passed"])
+    (run.results[1].outcome, run.results[1].seconds) = (.ended(2), 72)
+    XCTAssertEqual(run.summary, "1 of 2 checks failed")
+    XCTAssertEqual(run.results[1].summary, "Ended with code 2 after 1 min 12 s")
+    run.results[1].outcome = .failed("It took too long.")
+    XCTAssertEqual(run.results[1].summary, "It took too long.")
+    run.results[1].outcome = .stopped
+    XCTAssertEqual(run.summary, "The checks were stopped")
+    var single = CheckRun(checkout: "/a", head: "1", startedAt: .distantPast, commands: ["a"])
+    single.results[0].outcome = .ended(1)
+    XCTAssertEqual(single.summary, "The check failed")
+  }
+
+  func testSendsTheEndOfALongOutput() {
+    var result = CheckRun.Result(command: "make")
+    (result.outcome, result.output) = (.ended(1), String(repeating: "x", count: 20_000) + "\nthe end\n")
+    let run = CheckRun(checkout: "/a", head: "0123456789", changeCount: 0, startedAt: .distantPast, commands: ["make"])
+    let text = CheckModel.message(about: result, of: run)
+    XCTAssertTrue(text.hasPrefix("I ran `make` in /a, on 0123456. Ended with code 1. This is the end of its output:\n\nxxx"), text)
+    XCTAssertTrue(text.hasSuffix("the end"))
+    XCTAssertLessThan(text.utf8.count, LogbookStore.maximumMessageBytes)
   }
 }

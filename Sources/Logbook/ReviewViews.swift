@@ -17,6 +17,8 @@ struct ReviewBar: View {
   /// Open claims on the branch.
   let claims: [WorkItem]
   let date: Date
+  /// Nil where there is nothing to run.
+  let runChecks: (() -> Void)?
 
   private var request: ReviewRequest? { review.model.openRequest(of: claims) }
   private var recipient: WorkItem? { review.model.recipient(among: claims, at: date) }
@@ -34,6 +36,9 @@ struct ReviewBar: View {
         }
         Spacer(minLength: 8)
         if review.model.isSending { ProgressView().controlSize(.small) }
+        if let runChecks {
+          Button("Run Checks", systemImage: "checkmark", action: runChecks).fixedSize().accessibilityIdentifier("review-run-checks")
+        }
         end(drafts, request, recipient).disabled(review.model.isSending).fixedSize()
       }.padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 48)
       Divider()

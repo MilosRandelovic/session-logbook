@@ -1930,7 +1930,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
       findRepositories: { _ in
         gate.pauseIfArmed()
         return ["repo"]
-      }, queueCodex: { _, _ in false })
+      }, checkRunner: CheckRunner(runtime: fixtureRuntime, shell: URL(fileURLWithPath: "/bin/sh")), queueCodex: { _, _ in false })
     model.addWorkspaces([folders[0]])
     do {
       try await waitUntil { gate.didEnter }

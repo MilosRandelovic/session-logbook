@@ -43,8 +43,8 @@ extension RepositoryEntry {
   }
 
   /// The views there are of a place. The Repositories tab has the branches with the main checkout, while a tab of its own has them in the
-  /// sidebar.
-  func sections(of place: RepositoryPlace, inOwnTab: Bool) -> [RepositoryBrowser.Section] {
+  /// sidebar. `hasChecks` says whether the configuration lists any.
+  func sections(of place: RepositoryPlace, inOwnTab: Bool, hasChecks: Bool) -> [RepositoryBrowser.Section] {
     let hasBranches = !inOwnTab && place.id == path
     return RepositoryBrowser.Section.allCases.filter { section in
       switch section {
@@ -53,6 +53,7 @@ extension RepositoryEntry {
       case .history: true
       case .branches: hasBranches
       case .comparison: !hasBranches && status?.defaultBranch != nil
+      case .checks: hasChecks && place.checkout?.status.location == .inWorkspace
       }
     }
   }
