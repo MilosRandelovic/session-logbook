@@ -43,12 +43,21 @@ public struct ActivityReconciler: Sendable {
   /// The same rule for a checkout the repository list shows, which can be one without work of its own.
   public func claimMatches(_ item: WorkItem, checkout: CheckoutStatus, of repository: RepositoryStatus, workspaces: [WorkspaceRoot]) -> Bool
   {
-    guard let branch = checkout.branch else { return false }
+    // Most claims are on another branch, which is known without looking at the folders of the workspaces.
+    guard let branch = checkout.branch, Self.sameIdentity(item.branch, as: branch) else { return false }
     return claimMatches(
       item,
       discovery: DiscoveredWork(
         workspaceID: repository.workspaceID, repositoryPath: repository.path, repositoryName: repository.name, branch: branch,
         worktreePath: checkout.path, lastCommitSubject: ""), workspaces: workspaces)
+  }
+
+  /// The folder that each path in these claims stands for. A path under no stable grant stays as it is written, because a claim alone must
+  /// not make the app look at it.
+  public func folders(of items: [WorkItem], workspaces: [WorkspaceRoot]) -> [String: String] {
+    let grants = stableGrants(workspaces)
+    let paths = Set(items.flatMap { [$0.repositoryPath, $0.worktreePath].compactMap { $0 } })
+    return Dictionary(uniqueKeysWithValues: paths.compactMap { path in matchingPath(path, grants: grants).map { (path, $0) } })
   }
 
   private func claimMatches(_ item: WorkItem, discovery: DiscoveredWork, grants: [WorkspacePathGrant]) -> Bool {

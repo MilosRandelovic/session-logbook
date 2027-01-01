@@ -9,11 +9,11 @@ private let commitHash = String(repeating: "a", count: 40)
 
 private func claim(
   _ id: String = "claim", harness: String = "codex", repository: String = "/work/app", branch: String = "main", worktree: String? = nil,
-  status: WorkStatus = .active, updated: TimeInterval = 0
+  session: String? = nil, status: WorkStatus = .active, updated: TimeInterval = 0
 ) -> WorkItem {
   let date = now.addingTimeInterval(updated)
   return WorkItem(
-    id: id, sessionID: id, harness: harness, theme: "Theme", repositoryPath: repository,
+    id: id, sessionID: session ?? id, harness: harness, theme: "Theme", repositoryPath: repository,
     repositoryName: URL(fileURLWithPath: repository).lastPathComponent, branch: branch, summary: "Work", worktreePath: worktree,
     pullRequestURL: nil, pullRequestState: nil, checkStatus: .unknown, status: status, createdAt: date, updatedAt: date, heartbeatAt: date,
     closedAt: nil)
@@ -450,6 +450,41 @@ final class RepositoryInventoryTests: XCTestCase {
     workspace.repositories.append(root + "/new")
     let listed = read(workspace, [status, gone, RepositoryStatus(workspaceID: "personal", path: root + "/new", condition: .unreadable)])
     XCTAssertEqual(listed.unlisted.map(\.workspaceID), ["inner"])
+  }
+
+  func testARepositoryHasTheSessionsThatNameItOrOneOfItsCheckouts() throws {
+    let directory = canonicalPath(try makeTemporaryDirectory(prefix: "RepositorySessions"))
+    defer { try? FileManager.default.removeItem(atPath: directory) }
+    let (root, app, work) = (directory + "/root", directory + "/root/app", directory + "/root/app-work")
+    for folder in [app, work, root + "/other"] {
+      try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+    }
+    // A link inside the workspace is followed. One outside isn’t looked at, although it leads inside.
+    for (link, folder) in [(root + "/link", app), (directory + "/outside", app), (directory + "/other", root + "/other")] {
+      try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: folder)
+    }
+    let workspace = WorkspaceRoot(id: "personal", path: root, name: "personal", addedAt: now, repositories: [app])
+    let status = RepositoryStatus(
+      workspaceID: "personal", path: app, defaultBranch: "main",
+      checkouts: [
+        CheckoutStatus(path: app, branch: "main", head: commitHash), CheckoutStatus(path: work, branch: "feature", head: commitHash),
+      ])
+    let day: TimeInterval = 86_400
+    let items = [
+      claim("a", repository: app, branch: "feature", worktree: work, session: "one", updated: -50),
+      claim("b", repository: app, branch: "gone", worktree: work, session: "one", updated: -60),
+      claim("c", repository: root + "/link", session: "linked", updated: -40), claim("d", repository: work, branch: "x", updated: -70),
+      claim("e", repository: root + "/other"), claim("f", repository: directory + "/outside"), claim("i", repository: directory + "/other"),
+      claim("g", repository: app, status: .completed, updated: -day), claim("h", repository: app, status: .completed, updated: -40 * day),
+    ]
+    let inventory = WorkspaceInventory(
+      items: items, workspaces: [workspace], discoveries: [], repositories: [status], harnessActivity: [], at: now)
+    let sessions = try XCTUnwrap(inventory.repositories.first).sessions
+    XCTAssertEqual(sessions.map { $0.claims.map(\.id) }, [["c"], ["a", "b"], ["d"], ["g"]])
+    XCTAssertEqual(
+      sessions.map { $0.claims.map(\.checkout) }, [[app], [work, nil], [nil], [app]], "A claim on another branch has no checkout")
+    XCTAssertEqual(inventory.unlisted.map(\.path), [root + "/other"])
+    XCTAssertEqual(inventory.unlisted.first?.claims.map(\.id), ["e"])
   }
 
   @MainActor func testTheListKeepsAStatusOnlyForTheWorkspacesItWasReadFor() async throws {

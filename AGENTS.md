@@ -103,7 +103,7 @@ Logbook is a native macOS SwiftUI app plus a bundled stdio MCP server. It record
 - Views of a repository read through a `Loader`. It keeps each answer with the subject it was asked about and drops one that arrives after the subject changed, so a file, commit or branch never appears under another repository's name. Reading the same subject again leaves the old answer on screen until the new one is there.
 - The history of a repository is the same for all of its checkouts, so it is read once from any checkout that can be read, starting from every checkout's commit, the branches they follow and the default branch. `CommitGraph` gives the default branch the first lane.
 - The branch a new branch was made from is often set as its upstream. `RepositoryStatus.hasOwnUpstream` is the one rule for telling that from a published branch; the scan and the list of branches both use it.
-- A listed repository keeps the spelling of its path from the configuration, while paths from claims and worktrees are resolved. Compare them through `canonicalWorkspacePath`.
+- A listed repository keeps the spelling of its path from the configuration, while the scan resolves those of worktrees. Compare it through `canonicalWorkspacePath`. Compare the paths in claims through `ActivityReconciler.folders(of:workspaces:)`, which resolves only those inside a workspace.
 - `SplitLayout` replaces `HSplitView` and `VSplitView`, which offer no way to set or store where the divider is. Its divider has an adjustable accessibility action, as a drag can't be made without a pointer.
 
 ### Native controls

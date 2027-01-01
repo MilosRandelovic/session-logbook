@@ -55,6 +55,9 @@ struct WorkspaceInventory: Equatable, Sendable {
     let sessions = Dictionary(grouping: harnessActivity.filter { $0.activityAt <= date }) {
       $0.verifiedCheckout.map { canonicalWorkspacePath($0.path) }
     }
+    let listedClaims = effective.filter { RepositorySession.isListed($0, at: date) }
+    let folders = reconciler.folders(of: listedClaims, workspaces: workspaces)
+    let claimsByFolder = Self.claimsByFolder(listedClaims, folders: folders)
     self.repositories = workspaces.flatMap { workspace in
       workspace.repositories.map { path in
         let listed = RepositoryEntry(workspaceID: workspace.id, path: path)
@@ -68,21 +71,45 @@ struct WorkspaceInventory: Equatable, Sendable {
               claims: claims.filter { reconciler.claimMatches($0, checkout: checkout, of: status, workspaces: workspaces) }.sorted {
                 $0.lastActivityAt > $1.lastActivityAt
               }, detected: sessions[checkout.path]?.max { $0.activityAt < $1.activityAt })
+          },
+          sessions: Self.sessions(of: status, claimsByFolder: claimsByFolder) { claim, checkout in
+            reconciler.claimMatches(claim, checkout: checkout, of: status, workspaces: workspaces)
           })
       }
     }
-    unlisted = Self.unlisted(effective.filter(\.status.isOpen), in: workspaces, repositories: self.repositories)
+    unlisted = Self.unlisted(effective.filter(\.status.isOpen), folders: folders, in: workspaces, repositories: self.repositories)
+  }
+
+  /// Claims by each folder they name.
+  private static func claimsByFolder(_ claims: [WorkItem], folders: [String: String]) -> [String: [WorkItem]] {
+    var result: [String: [WorkItem]] = [:]
+    for claim in claims {
+      for folder in Set([claim.repositoryPath, claim.worktreePath].compactMap { $0.flatMap { folders[$0] } }) {
+        result[folder, default: []].append(claim)
+      }
+    }
+    return result
+  }
+
+  private static func sessions(
+    of status: RepositoryStatus, claimsByFolder: [String: [WorkItem]], matches: (_ claim: WorkItem, _ checkout: CheckoutStatus) -> Bool
+  ) -> [RepositorySession] {
+    // A listed path keeps the configuration’s spelling, while the scan resolves those of worktrees.
+    let folders = Set([canonicalWorkspacePath(status.path)] + status.checkouts.map(\.path))
+    let claims = Dictionary(folders.flatMap { claimsByFolder[$0] ?? [] }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+      .values
+    return Dictionary(grouping: claims) { SessionGroup.identity(harness: $0.harness, sessionID: $0.sessionID) }.values.compactMap {
+      claims in RepositorySession(claims.map { claim in .init(item: claim, checkout: status.checkouts.first { matches(claim, $0) }?.path) })
+    }.sorted { RepositorySession.precedes($0, $1) }
   }
 
   /// Repositories that open claims name, inside a workspace but not listed there.
-  private static func unlisted(_ claims: [WorkItem], in workspaces: [WorkspaceRoot], repositories: [RepositoryEntry])
-    -> [UnlistedRepository]
-  {
+  private static func unlisted(
+    _ claims: [WorkItem], folders: [String: String], in workspaces: [WorkspaceRoot], repositories: [RepositoryEntry]
+  ) -> [UnlistedRepository] {
     // A listed path keeps the configuration’s spelling, while the scan resolves those of worktrees.
     let known = Set(repositories.flatMap { [canonicalWorkspacePath($0.path)] + $0.checkouts.map(\.status.path) })
-    let others = Dictionary(grouping: claims.filter { !known.contains(canonicalWorkspacePath($0.repositoryPath)) }) {
-      canonicalWorkspacePath($0.repositoryPath)
-    }
+    let others = Dictionary(grouping: claims) { folders[$0.repositoryPath] ?? $0.repositoryPath }.filter { !known.contains($0.key) }
     return others.sorted { $0.key < $1.key }.compactMap { path, claims in
       // Of workspaces inside one another, the closest one is where it would be listed.
       let owner = workspaces.filter { pathIsAssociatedWithWorkspace(path, workspace: $0) }.max { $0.path.utf8.count < $1.path.utf8.count }

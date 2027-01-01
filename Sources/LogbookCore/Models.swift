@@ -156,7 +156,7 @@ public struct SessionGroup: Identifiable, Hashable, Sendable {
   public func isDrifted(at date: Date) -> Bool { items.contains { $0.isDrifted(at: date) } }
   public var themes: [String] { Array(Set(items.map(\.theme))).sorted() }
 
-  static func identity(harness: String, sessionID: String) -> String {
+  public static func identity(harness: String, sessionID: String) -> String {
     "\(Data(harness.utf8).base64EncodedString()):\(Data(sessionID.utf8).base64EncodedString())"
   }
 }

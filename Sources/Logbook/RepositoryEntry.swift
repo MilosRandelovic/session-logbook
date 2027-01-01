@@ -70,6 +70,8 @@ struct RepositoryEntry: Identifiable, Equatable, Sendable {
   /// Nil until a scan of the current workspaces has read it.
   let status: RepositoryStatus?
   let checkouts: [CheckoutEntry]
+  /// The sessions that work here, then those that finished lately.
+  let sessions: [RepositorySession]
 
   var id: String { workspaceID + ":" + path }
   var name: String { URL(fileURLWithPath: path).lastPathComponent }
@@ -85,11 +87,14 @@ struct RepositoryEntry: Identifiable, Equatable, Sendable {
   var main: CheckoutEntry? { checkouts.first { $0.status.path == path } }
   var worktrees: [CheckoutEntry] { checkouts.filter { $0.status.path != path } }
 
-  init(workspaceID: String, path: String, status: RepositoryStatus? = nil, checkouts: [CheckoutEntry] = []) {
+  init(
+    workspaceID: String, path: String, status: RepositoryStatus? = nil, checkouts: [CheckoutEntry] = [], sessions: [RepositorySession] = []
+  ) {
     self.workspaceID = workspaceID
     self.path = path
     self.status = status
     self.checkouts = checkouts
+    self.sessions = sessions
   }
 }
 
