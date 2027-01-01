@@ -139,15 +139,28 @@ public struct SubprocessCapture: Sendable {
       workingDirectoryDescriptor: workingDirectoryDescriptor, afterLaunch: nil)
   }
 
+  /// Runs a command and hands over what it prints while it runs, its errors in between. Cancelling the task also stops what it started.
+  ///
+  /// Something that it leaves running in the background doesn’t keep this from returning.
+  func follow(
+    executable: URL, arguments: [String], timeout: TimeInterval, workingDirectoryDescriptor: Int32,
+    _ received: @escaping @Sendable (_ output: Data) -> Void
+  ) throws -> Int32 {
+    try run(
+      executable: executable, arguments: arguments, timeout: timeout, workingDirectoryDescriptor: workingDirectoryDescriptor,
+      received: received, afterLaunch: nil
+    ).status
+  }
+
   // Tests can wait for a fixture to announce that its signal handler is installed before the timeout starts.
   func run(
     executable: URL, arguments: [String], timeout: TimeInterval, maximumOutputBytes: Int = 8 * 1_024 * 1_024,
     workingDirectoryDescriptor: Int32? = nil, standardInput: Data? = nil, environment: [String: String]? = nil,
-    afterLaunch: (() throws -> Void)?, onReaderExit: (@Sendable () -> Void)? = nil
+    received: (@Sendable (_ output: Data) -> Void)? = nil, afterLaunch: (() throws -> Void)?, onReaderExit: (@Sendable () -> Void)? = nil
   ) throws -> SubprocessOutput {
     try Task.checkCancellation()
     let output = Pipe()
-    let error = Pipe()
+    let error = received == nil ? Pipe() : output
     defer {
       output.fileHandleForReading.closeFile()
       output.fileHandleForWriting.closeFile()
@@ -167,7 +180,7 @@ public struct SubprocessCapture: Sendable {
     }
     let process = try DescriptorProcess(
       executable: executable, arguments: arguments, directoryDescriptor: workingDirectoryDescriptor, output: output, error: error,
-      standardInput: input, environment: environment ?? defaultEnvironment, options: options)
+      standardInput: input, environment: environment ?? defaultEnvironment, isGroup: received != nil, options: options)
 
     let readers = DispatchGroup()
     let cancellation = ReaderCancellation()
@@ -175,7 +188,7 @@ public struct SubprocessCapture: Sendable {
     let standardError = PipeBuffer(maximumBytes: maximumOutputBytes, failures: failures, command: command)
     for (handle, buffer, stream) in [
       (output.fileHandleForReading, standardOutput, "stdout"), (error.fileHandleForReading, standardError, "stderr"),
-    ] {
+    ].prefix(received == nil ? 2 : 1) {
       readers.enter()
       DispatchQueue.global(qos: .utility).async {
         defer {
@@ -197,7 +210,7 @@ public struct SubprocessCapture: Sendable {
           let count = bytes.withUnsafeMutableBytes { readPipe(descriptor, $0.baseAddress, $0.count) }
           let readError = count < 0 ? errno : 0
           if count > 0 {
-            buffer.append(Data(bytes.prefix(count)))
+            if let received { received(Data(bytes.prefix(count))) } else { buffer.append(Data(bytes.prefix(count))) }
           } else if count == 0 {
             break
           } else if readError != EINTR && readError != EAGAIN {
@@ -251,7 +264,9 @@ public struct SubprocessCapture: Sendable {
         beforeExpiredReaderJoin?()
         readers.wait()
         try Task.checkCancellation()
-        throw failures.first ?? SubprocessError.pipeRead(command)
+        if let error = failures.first { throw error }
+        if received != nil { break }
+        throw SubprocessError.pipeRead(command)
       }
     }
     afterReadersJoin?()

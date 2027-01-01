@@ -110,11 +110,13 @@ final class DescriptorProcessState: @unchecked Sendable {
 
 final class DescriptorProcess {
   private let pid: pid_t
+  /// What signals go to: the child, or with a minus sign everything in the group that it leads.
+  private let signaled: pid_t
   private let state: DescriptorProcessState
 
   init(
     executable: URL, arguments: [String], directoryDescriptor: Int32? = nil, output: Pipe, error: Pipe, standardInput: FileHandle? = nil,
-    environment: [String: String]? = nil, options: DescriptorProcessOptions = DescriptorProcessOptions()
+    environment: [String: String]? = nil, isGroup: Bool = false, options: DescriptorProcessOptions = DescriptorProcessOptions()
   ) throws {
     let command = executable.lastPathComponent
     var actions: posix_spawn_file_actions_t?
@@ -132,7 +134,8 @@ final class DescriptorProcess {
           posix_spawn_file_actions_addfchdir_np(&actions, directoryDescriptor), operation: "Set owned working directory for \(command)")
       }
     }
-    try Self.check(posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT)), operation: "Set launch flags for \(command)")
+    let flags = POSIX_SPAWN_CLOEXEC_DEFAULT | (isGroup ? POSIX_SPAWN_SETPGROUP : 0)
+    try Self.check(posix_spawnattr_setflags(&attributes, Int16(flags)), operation: "Set launch flags for \(command)")
     if let standardInput {
       try Self.check(
         posix_spawn_file_actions_adddup2(&actions, standardInput.fileDescriptor, STDIN_FILENO), operation: "Set staged input for \(command)"
@@ -162,6 +165,7 @@ final class DescriptorProcess {
     }
     try Self.check(result, operation: "Launch \(command)")
     pid = launched
+    signaled = isGroup ? -launched : launched
     state = DescriptorProcessState(command: command, options: options)
     output.fileHandleForWriting.closeFile()
     error.fileHandleForWriting.closeFile()
@@ -193,8 +197,8 @@ final class DescriptorProcess {
   func terminationStatus() throws -> Int32 { try state.terminationStatus() }
   func wait(timeout: DispatchTime) -> DispatchTimeoutResult { state.stopped.wait(timeout: timeout) }
   func waitUntilExit() { state.stopped.wait() }
-  func terminate() { state.signal(SIGTERM, pid: pid) }
-  func kill() { state.signal(SIGKILL, pid: pid) }
+  func terminate() { state.signal(SIGTERM, pid: signaled) }
+  func kill() { state.signal(SIGKILL, pid: signaled) }
 
   static func allocate(_ strings: [String], options: DescriptorProcessOptions, operation: String) throws -> [UnsafeMutablePointer<CChar>?] {
     var pointers: [UnsafeMutablePointer<CChar>?] = []

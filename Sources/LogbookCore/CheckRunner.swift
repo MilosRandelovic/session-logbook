@@ -1,0 +1,116 @@
+import Darwin
+import Foundation
+
+/// How the checks of a checkout went, which are the commands that the configuration lists for its repository.
+public struct CheckRun: Codable, Equatable, Sendable {
+  public enum Outcome: Codable, Equatable, Sendable {
+    case ended(Int32)
+    case stopped
+    /// It couldn’t be started, or went on for too long.
+    case failed(String)
+  }
+
+  public struct Result: Codable, Equatable, Sendable {
+    public let command: String
+    /// Nil while it waits for its turn or runs.
+    public var outcome: Outcome?
+    public var startedAt: Date?
+    public var seconds: TimeInterval?
+    /// What it has printed, or the end of that.
+    public var output = ""
+    public var isCut = false
+
+    public init(command: String) { self.command = command }
+
+    public var hasPassed: Bool { outcome == .ended(0) }
+    public var isRunning: Bool { startedAt != nil && outcome == nil }
+  }
+
+  public let checkout: String
+  /// The commit that was checked out.
+  public let head: String
+  /// How many files had uncommitted changes. Nil when that wasn’t known.
+  public let changeCount: Int?
+  public let startedAt: Date
+  public var results: [Result]
+
+  public init(checkout: String, head: String, changeCount: Int? = nil, startedAt: Date, commands: [String]) {
+    self.checkout = checkout
+    self.head = head
+    self.changeCount = changeCount
+    self.startedAt = startedAt
+    results = commands.map(Result.init)
+  }
+
+  public var failures: [Result] { results.filter { $0.outcome != nil && !$0.hasPassed } }
+}
+
+// The lock protects what was collected between the thread that reads the output and those that show it.
+/// Collects what a command prints, and keeps the end of it.
+public final class CheckOutput: @unchecked Sendable {
+  public static let limit = 256 * 1_024
+  private let lock = NSLock()
+  private var data = Data()
+  private var isCut = false
+
+  public init() {}
+
+  func append(_ chunk: Data) {
+    lock.withLock {
+      data.append(chunk)
+      // Cutting only now and then keeps a long output from being copied for every line.
+      guard data.count > 2 * Self.limit else { return }
+      cut()
+    }
+  }
+
+  private func cut() {
+    let end = data.suffix(Self.limit)
+    data = Data(end[(end.firstIndex(of: UInt8(ascii: "\n")).map { end.index(after: $0) } ?? end.startIndex)...])
+    isCut = true
+  }
+
+  /// As text, without what would color it in a terminal, and with only the last state of a line that was written over.
+  public var contents: (text: String, isCut: Bool) {
+    lock.withLock {
+      if data.count > Self.limit { cut() }
+      return (Self.plain(String(decoding: data, as: UTF8.self)), isCut)
+    }
+  }
+
+  static func plain(_ text: String) -> String {
+    // Most output has neither.
+    guard text.unicodeScalars.contains(where: { $0 == "\u{1B}" || $0 == "\r" }) else { return text }
+    // Colors and movements of the cursor, and then titles of the window.
+    let sequences = #/\x{1B}(?:\[[0-?]*[ -\/]*[@-~]|\][^\x{07}\x{1B}]*(?:\x{07}|\x{1B}\\)|[@-Z\\^_])/#
+    return text.replacing("\r\n", with: "\n").replacing(sequences, with: "").split(separator: "\n", omittingEmptySubsequences: false).map {
+      line in line.split(separator: "\r").last ?? line
+    }.joined(separator: "\n")
+  }
+}
+
+/// Runs a command of the user’s in a checkout, the way their terminal would.
+public struct CheckRunner: Sendable {
+  var run: @Sendable (_ command: String, _ directory: OwnedDirectory, _ output: CheckOutput) throws -> Int32
+
+  /// `shell` is the user’s own, which knows where their programs are. The time is longer than any check should take, so that one that hangs
+  /// comes to an end.
+  public init(runtime: LogbookRuntime, shell: URL, timeout: TimeInterval = 60 * 60) {
+    run = { command, directory, output in
+      try SubprocessCapture(runtime: runtime).follow(
+        executable: shell, arguments: ["-l", "-c", command], timeout: timeout, workingDirectoryDescriptor: directory.descriptor
+      ) { output.append($0) }
+    }
+  }
+
+  /// Returns the code the command ended with. Cancelling the task stops it, with everything it started.
+  public func run(_ command: String, at path: String, in workspaces: [WorkspaceRoot], output: CheckOutput) throws -> Int32 {
+    try run(command, RepositoryReader.open(path, in: workspaces).checkout, output)
+  }
+
+  /// The one the user logs in with.
+  public static var userShell: URL {
+    let shell = getpwuid(getuid()).flatMap { $0.pointee.pw_shell }.map { String(cString: $0) } ?? ""
+    return URL(fileURLWithPath: shell.hasPrefix("/") ? shell : "/bin/zsh")
+  }
+}
