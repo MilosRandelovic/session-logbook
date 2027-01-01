@@ -239,7 +239,7 @@ extension RepositoryBrowser {
     var unfinished: UnfinishedMerge?
     /// The files in which conflicts were solved.
     var solved: Set<String> = []
-    /// How many changes Logbook had made in the folder when this was read.
+    /// The `revision` of the checkout in the editor when this was read.
     var edits = 0
 
     /// Those that couldn’t be merged, the ones that are still to be solved first.

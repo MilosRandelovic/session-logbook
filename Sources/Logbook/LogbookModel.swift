@@ -870,7 +870,8 @@ struct CleanupPresentation: Identifiable {
     knownSettings(of: repository) ?? LogbookConfiguration.Settings()
   }
 
-  /// Nil while the configuration file couldn’t be read since Logbook was opened, for what would go wrong without it.
+  /// Nil while the configuration file couldn’t be read since Logbook was opened. Use this where the defaults would do something wrong, such as
+  /// making a worktree in another folder.
   func knownSettings(of repository: RepositoryEntry) -> LogbookConfiguration.Settings? {
     configured?.settings(ofRepositoryAt: repository.path, in: workspaces.first { $0.id == repository.workspaceID })
   }

@@ -130,8 +130,8 @@ extension RepositoryEntry {
     sessions.flatMap(\.claims).map(\.item).filter { $0.status.isOpen && ActivityReconciler.sameIdentity($0.branch, as: branch) }
   }
 
-  /// The open claims that what is done here concerns, those of the checkout first. A session can also work on a branch that is checked out
-  /// nowhere at the moment, or elsewhere than it said.
+  /// The open claims on this checkout, and then those on its branch. A session can also work on a branch that is checked out nowhere at the
+  /// moment, or elsewhere than it said.
   func claims(on place: RepositoryPlace) -> [WorkItem] {
     let own = place.checkout?.claims ?? []
     return own + (place.branchName.map(openClaims) ?? []).filter { claim in !own.contains { $0.id == claim.id } }

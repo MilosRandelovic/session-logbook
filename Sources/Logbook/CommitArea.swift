@@ -42,7 +42,7 @@ struct CommitArea: View {
         ).accessibilityIdentifier("commit")
       }
     }.padding(.horizontal, 14).padding(.vertical, 12).onChange(of: contents, initial: true) {
-      // From before the last change they can’t know of what it began.
+      // A list that was read before the last action doesn’t have the merge which that action began.
       if contents.edits == state.revision { editor.suggest(contents.unfinished, in: checkout.id) }
     }.onChange(of: isMerging, initial: true) { if isMerging { editor.stopAmending(in: checkout.id) } }
   }

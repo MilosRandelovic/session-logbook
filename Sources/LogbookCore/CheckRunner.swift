@@ -11,7 +11,7 @@ public struct CheckRun: Codable, Equatable, Sendable {
     case failed(String)
   }
 
-  /// How a check went, or all of them.
+  /// How a check went, or all of them. Agents get these names.
   public enum State: String, Sendable {
     case passed, failed
     /// The user ended it, which says nothing about the code.
