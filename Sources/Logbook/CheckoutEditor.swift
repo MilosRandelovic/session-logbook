@@ -257,17 +257,18 @@ import Observation
   }
 
   /// Has the next commit take the place of the last one, whose message is then there to edit. `commit` is the one that the user sees. Somebody
-  /// can have added another since, which the user has to see first.
+  /// can have added another since, which the user has to see first, unless it is their own from here.
   @discardableResult func amend(_ commit: String, in path: String, of workspaces: [WorkspaceRoot]) -> Task<Void, Never>? {
     self[path].amended = commit
     return Task { [reader] in
       let last = try? await ownedBackgroundTask(priority: .userInitiated) { try reader.lastCommit(at: path, in: workspaces) }
       guard let last, self[path].amended == commit else { return }
-      guard last.id == commit else {
+      guard last.id == commit || self[path].steps.contains(where: { $0.change.createdCommit == last.id }) else {
         self[path].stopAmending()
         self[path].failure = LogbookError.notLastCommit.localizedDescription
         return changed()
       }
+      self[path].amended = last.id
       self[path].suggest(last.message, for: .amending)
     }
   }

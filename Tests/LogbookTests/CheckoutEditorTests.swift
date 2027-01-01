@@ -150,6 +150,24 @@ import XCTest
     XCTAssertEqual(editor[work].message, "")
   }
 
+  func testACommitFromHereIsAmendedBeforeTheNextScan() async throws {
+    await perform(.stage([try file("notes.txt")]))
+    editor[work].message = "Mine"
+    await commit()
+    try write("forgotten\n", to: "forgotten.txt")
+    await perform(.stage([try file("forgotten.txt")]))
+    try await amend()
+    XCTAssertNil(editor[work].failure)
+    XCTAssertEqual(editor[work].message, "Mine")
+    editor[work].message = "Mine, said better"
+    await commit()
+    XCTAssertNil(editor[work].failure)
+    XCTAssertEqual(try subjects(), ["Mine, said better", "Initial commit"])
+    try runGit(["commit", "-q", "--allow-empty", "-m", "Theirs"], at: URL(fileURLWithPath: work))
+    try await amend()
+    XCTAssertEqual(editor[work].failure, LogbookError.notLastCommit.localizedDescription)
+  }
+
   func testTheNextMessageCanBeBegunDuringACommit() async throws {
     await perform(.stage([try file("notes.txt")]))
     editor[work].message = "This one"
