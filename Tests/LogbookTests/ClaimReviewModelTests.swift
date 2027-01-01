@@ -132,7 +132,6 @@ extension XCTestCase {
     let chosen = model.cleanupCandidates.filter(\.canSelect)
     XCTAssertEqual(Set(chosen.map(\.kind)), [.branch, .worktree])
     try f.store.fixtureConfiguration.update(for: f.store) { [.setWorkspace($0.workspaces[0].name, .protectedBranches([branch]))] }
-    await model.refresh()
     model.executeCleanup(ids: Set(chosen.map(\.id)))
     try await waitUntil { !model.isExecutingCleanup && !model.cleanupResults.isEmpty }
     XCTAssertTrue(try f.branchExists())

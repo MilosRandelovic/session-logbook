@@ -363,6 +363,15 @@ struct CleanupPresentation: Identifiable {
     }
   }
 
+  /// What was read before stays when the file can’t be read any more.
+  private func loadConfiguration() async throws {
+    do {
+      configured =
+        try await ownedBackgroundTask { [store, configuration] in try configuration.synchronize(store) } ?? LogbookConfiguration()
+      configurationError = nil
+    } catch let error as CancellationError { throw error } catch { configurationError = error.localizedDescription }
+  }
+
   package func refresh() async {
     if selectedAttention == .readyToClose, !checkingClaims, let lastClaimReview, now().timeIntervalSince(lastClaimReview) >= 300 {
       self.lastClaimReview = nil
@@ -372,11 +381,7 @@ struct CleanupPresentation: Identifiable {
     isRefreshing = true
     defer { isRefreshing = false }
     do {
-      configured =
-        try await ownedBackgroundTask { [store, configuration] in try configuration.synchronize(store) } ?? LogbookConfiguration()
-      configurationError = nil
-    } catch is CancellationError { return } catch { configurationError = error.localizedDescription }
-    do {
+      try await loadConfiguration()
       try await refreshStoreSnapshot()
       if let selectedWorkspaceID, !workspaces.contains(where: { $0.id == selectedWorkspaceID }) { self.selectedWorkspaceID = nil }
       errorMessage = scanPersistenceError
@@ -695,9 +700,7 @@ struct CleanupPresentation: Identifiable {
       return
     }
     let currentIDs = Set(cleanupCandidates.map(\.id))
-    // The configuration can have changed since the sheet was opened.
-    let chosen = protecting(selected.filter { $0.canSelect && currentIDs.contains($0.id) })
-    let selected = chosen.filter(\.canSelect)
+    let chosen = selected.filter { $0.canSelect && currentIDs.contains($0.id) }
     guard !chosen.isEmpty else { return }
     cleanupTask?.cancel()
     isCheckingCleanupMerges = false
@@ -705,6 +708,10 @@ struct CleanupPresentation: Identifiable {
     cleanupTask = startAction { [self] in
       defer { if cleanupPresentation?.id == presentation.id { isExecutingCleanup = false } }
       do {
+        // The file can say by now that a branch is protected.
+        try await loadConfiguration()
+        let chosen = protecting(chosen)
+        let selected = chosen.filter(\.canSelect)
         let dependent = selected.filter { $0.verifiedMerge != nil }
         var verified = selected.filter { $0.verifiedMerge == nil }
         var refused = chosen.filter { !$0.canSelect }.map { $0.refusal($0.blockers.last ?? "") }
