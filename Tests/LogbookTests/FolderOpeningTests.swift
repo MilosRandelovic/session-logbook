@@ -53,6 +53,8 @@ final class CommandTests: XCTestCase {
     for folder in ["here/with a space", "here/-dash", "elsewhere/with a space"] {
       try ScriptFixture.makeDirectory(root.appendingPathComponent(folder))
     }
+    try FileManager.default.createSymbolicLink(
+      at: root.appendingPathComponent("here/link"), withDestinationURL: root.appendingPathComponent("elsewhere"))
     let info = try XCTUnwrap(
       PropertyListSerialization.propertyList(from: Data(contentsOf: contents.appendingPathComponent("Info.plist")), format: nil)
         as? [String: Any])
@@ -70,7 +72,7 @@ final class CommandTests: XCTestCase {
     }
     for (arguments, folder) in [
       ([], here), (["with a space"], here + "/with a space"), ([here + "/with a space/"], here + "/with a space"), ([".."], root.path),
-      (["--", "-dash"], here + "/-dash"),
+      (["--", "-dash"], here + "/-dash"), (["link"], root.appendingPathComponent("elsewhere").path),
     ] as [([String], String)] {
       let result = try run(arguments)
       XCTAssertEqual(result.standardOutput, "[-b][\(identifier)][\(folder)]", "\(arguments)")
