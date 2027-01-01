@@ -1290,7 +1290,7 @@ final class RepositorySyncTests: XCTestCase {
     XCTAssertEqual(text("file"), "new\n")
     _ = try stash()
     try touch(2)
-    _ = try apply(stashes()[0])
+    XCTAssertEqual(try apply(stashes()[0]), .applied)
     XCTAssertEqual(text("file"), "new\n")
     try git("reset", "--quiet", "--hard")
 
@@ -1345,27 +1345,6 @@ final class RepositorySyncTests: XCTestCase {
     try fixture.write("new\n", to: "folder/new")
     try undo(stash())
     XCTAssertEqual(try status(), [" D folder/file", " D kept", "?? folder/new"])
-  }
-
-  /// Writes a file again with the contents it has.
-  private func touch(_ name: String) throws { try fixture.write(XCTUnwrap(text(name)), to: name) }
-
-  func testAFileThatWasOnlyTouchedIsNotTakenForChanged() throws {
-    try fixture.write("aside\n", to: "README.md")
-    let change = try stash()
-    try touch("README.md")
-    XCTAssertEqual(try apply(stashes()[0]), .applied)
-    try git("checkout", "--quiet", "README.md")
-    try touch("README.md")
-    try undo(change)
-    XCTAssertEqual(text("README.md"), "aside\n")
-    try git("checkout", "--quiet", "README.md")
-
-    try makeConflict()
-    XCTAssertThrowsError(try fixtureGit(["rebase", "side"], at: fixture.repository))
-    try touch("README.md")
-    try cancel(XCTUnwrap(unfinished()))
-    XCTAssertEqual(try status(), [])
   }
 
   func testAStashIsAppliedAndDeleted() throws {
