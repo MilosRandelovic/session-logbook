@@ -1,0 +1,378 @@
+import Foundation
+import XCTest
+
+@testable import LogbookCore
+
+/// A workspace folder with repositories in it, scanned the way the app does.
+private struct StatusFixture {
+  let root: URL
+  var listed: [String] = []
+
+  init() throws { root = URL(fileURLWithPath: canonicalPath(try makeTemporaryDirectory(prefix: "RepositoryStatus"))) }
+
+  func remove() { try? FileManager.default.removeItem(at: root) }
+
+  func folder(_ name: String) -> URL { root.appendingPathComponent(name) }
+
+  /// A repository whose `main` follows a remote that is a folder next to the workspace’s repositories.
+  mutating func addRepository(_ name: String) throws -> URL {
+    let remote = folder(name + "-remote.git")
+    let repository = folder(name)
+    try initializeRepository(at: repository)
+    try runGit(["clone", "--bare", repository.path, remote.path], at: root)
+    try runGit(["remote", "add", "origin", remote.path], at: repository)
+    try runGit(["fetch", "origin"], at: repository)
+    try runGit(["remote", "set-head", "origin", "main"], at: repository)
+    try runGit(["branch", "--set-upstream-to=origin/main", "main"], at: repository)
+    listed.append(name)
+    return repository
+  }
+
+  func addWorktree(_ name: String, branch: String, to repository: URL, from start: String = "main", follows: Bool = false) throws -> URL {
+    try runGit(["worktree", "add", follows ? "--track" : "--no-track", "-b", branch, folder(name).path, start], at: repository)
+    return folder(name)
+  }
+
+  func commit(_ message: String, in checkout: URL) throws { try runGit(["commit", "--allow-empty", "-m", message], at: checkout) }
+
+  func scan(_ discovery: GitDiscovery = GitDiscovery(runtime: fixtureRuntime)) -> DiscoveryScan<DiscoveredWork> {
+    let workspace = WorkspaceRoot(
+      id: "workspace", path: root.path, name: "personal", addedAt: fixtureRuntime.now(), repositories: listed.map { folder($0).path })
+    return discovery.scan(in: [workspace])
+  }
+
+  func status(_ discovery: GitDiscovery = GitDiscovery(runtime: fixtureRuntime)) throws -> RepositoryStatus {
+    try XCTUnwrap(scan(discovery).repositories.first)
+  }
+}
+
+final class RepositoryStatusTests: XCTestCase {
+  func testACleanRepositoryHasAStatusAlthoughItHasNoWorkToShow() throws {
+    var fixture = try StatusFixture()
+    defer { fixture.remove() }
+    let repository = try fixture.addRepository("app")
+    let scan = fixture.scan()
+    XCTAssertEqual(scan.items, [])
+    XCTAssertEqual(scan.diagnostics, [])
+    let status = try XCTUnwrap(scan.repositories.first)
+    XCTAssertEqual(scan.repositories.count, 1)
+    XCTAssertEqual(status.workspaceID, "workspace")
+    XCTAssertEqual(status.path, repository.path)
+    XCTAssertEqual(status.name, "app")
+    XCTAssertEqual(status.condition, .read)
+    XCTAssertEqual(status.defaultBranch, "main")
+    XCTAssertEqual(status.remotes, ["origin"])
+    XCTAssertEqual(status.worktrees, [])
+    let checkout = try XCTUnwrap(status.mainCheckout)
+    XCTAssertEqual(checkout.branch, "main")
+    XCTAssertEqual(checkout.location, .inWorkspace)
+    XCTAssertEqual(checkout.upstream, .init(name: "origin/main"))
+    XCTAssertEqual(checkout.changes, .init(count: 0))
+    XCTAssertNil(checkout.aheadOfDefault)
+    XCTAssertFalse(checkout.isMerged)
+    XCTAssertTrue(checkout.hasCommits)
+    XCTAssertEqual(checkout.lastCommitSubject, "Initial commit")
+    XCTAssertNotNil(checkout.lastCommitAt)
+  }
+
+  func testCountsCommitsOnEachSideOfTheUpstream() throws {
+    var fixture = try StatusFixture()
+    defer { fixture.remove() }
+    let repository = try fixture.addRepository("app")
+    for name in ["one", "two", "three"] { try fixture.commit(name, in: repository) }
+    try runGit(["push", "origin", "main"], at: repository)
+    try runGit(["reset", "--hard", "HEAD~3"], at: repository)
+    XCTAssertEqual(try fixture.status().mainCheckout?.upstream, .init(name: "origin/main", ahead: 0, behind: 3))
+    try fixture.commit("local", in: repository)
+    XCTAssertEqual(try fixture.status().mainCheckout?.upstream, .init(name: "origin/main", ahead: 1, behind: 3))
+    try runGit(["reset", "--hard", "origin/main"], at: repository)
+    try fixture.commit("later", in: repository)
+    XCTAssertEqual(try fixture.status().mainCheckout?.upstream, .init(name: "origin/main", ahead: 1, behind: 0))
+    try runGit(["update-ref", "-d", "refs/remotes/origin/main"], at: repository)
+    try runGit(["symbolic-ref", "--delete", "refs/remotes/origin/HEAD"], at: repository)
+    XCTAssertEqual(try fixture.status().mainCheckout?.upstream, .init(name: "origin/main", isGone: true))
+  }
+
+  func testCountsChangesAsGitListsThemAndConflictsAmongThem() throws {
+    var fixture = try StatusFixture()
+    defer { fixture.remove() }
+    let repository = try fixture.addRepository("app")
+    let readme = repository.appendingPathComponent("README.md")
+    try Data("other\n".utf8).write(to: repository.appendingPathComponent("moves.txt"))
+    try runGit(["add", "moves.txt"], at: repository)
+    try fixture.commit("Add a file", in: repository)
+    try runGit(["checkout", "-b", "side"], at: repository)
+    try Data("side\n".utf8).write(to: readme)
+    try runGit(["commit", "-am", "side"], at: repository)
+    try runGit(["checkout", "main"], at: repository)
+    try Data("main\n".utf8).write(to: readme)
+    try runGit(["commit", "-am", "main"], at: repository)
+    // A rename is two paths in one entry, and an untracked folder is one entry however many files it holds.
+    try runGit(["mv", "moves.txt", "moved.txt"], at: repository)
+    let folder = repository.appendingPathComponent("new")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    for name in ["a", "b"] { try Data().write(to: folder.appendingPathComponent(name)) }
+    XCTAssertEqual(try fixture.status().mainCheckout?.changes, .init(count: 2))
+    try runGit(["commit", "-m", "Move a file"], at: repository)
+    XCTAssertThrowsError(try runGit(["merge", "side"], at: repository), "The two changes to the same line must conflict")
+    XCTAssertEqual(try fixture.status().mainCheckout?.changes, .init(count: 2, conflictCount: 1))
+  }
+
+  func testWorktreesFollowTheListedCheckoutAndCountWhatTheDefaultBranchLacks() throws {
+    var fixture = try StatusFixture()
+    defer { fixture.remove() }
+    let repository = try fixture.addRepository("app")
+    let later = try fixture.addWorktree("b-later", branch: "feature/later", to: repository)
+    let earlier = try fixture.addWorktree("a-earlier", branch: "feature/earlier", to: repository)
+    let following = try fixture.addWorktree("c-following", branch: "feature/following", to: repository, from: "origin/main", follows: true)
+    for name in ["one", "two"] { try fixture.commit(name, in: later) }
+    try fixture.commit("one", in: following)
+    try Data("changed\n".utf8).write(to: earlier.appendingPathComponent("README.md"))
+    let status = try fixture.status()
+    XCTAssertEqual(status.checkouts.map(\.path), [repository.path, earlier.path, later.path, following.path])
+    XCTAssertEqual(status.mainCheckout?.path, repository.path)
+    XCTAssertEqual(status.worktrees.map(\.branch), ["feature/earlier", "feature/later", "feature/following"])
+    XCTAssertEqual(status.worktrees.map(\.changes?.count), [1, 0, 0])
+    XCTAssertEqual(status.worktrees.map(\.aheadOfDefault), [0, 2, nil])
+    XCTAssertEqual(status.worktrees.map(\.upstream), [nil, nil, .init(name: "origin/main", ahead: 1)])
+    XCTAssertEqual(status.worktrees.map(\.isMerged), [false, false, false])
+    XCTAssertEqual(status.worktrees.map(\.lastCommitSubject), ["Initial commit", "two", "one"])
+  }
+
+  func testOnlyABranchThatHadItsOwnCommitsIsMerged() throws {
+    var fixture = try StatusFixture()
+    defer { fixture.remove() }
+    let repository = try fixture.addRepository("app")
+    let committed = try fixture.addWorktree("committed", branch: "committed", to: repository)
+    _ = try fixture.addWorktree("fresh", branch: "fresh", to: repository)
+    _ = try fixture.addWorktree("fresh-following", branch: "fresh-following", to: repository, from: "origin/main", follows: true)
+    let unfinished = try fixture.addWorktree("unfinished", branch: "unfinished", to: repository)
+    try fixture.commit("work", in: committed)
+    try fixture.commit("unfinished work", in: unfinished)
+    try runGit(["merge", "--no-ff", "-m", "Merge", "committed"], at: repository)
+    // Work fetched from the remote leaves no commit in this branch’s own history here.
+    try runGit(["push", "origin", "committed:published"], at: repository)
+    try runGit(["fetch", "origin"], at: repository)
+    try runGit(["worktree", "add", "--track", "-b", "published", fixture.folder("published").path, "origin/published"], at: repository)
+    let status = try fixture.status()
+    let merged = Dictionary(uniqueKeysWithValues: status.worktrees.map { ($0.branch ?? "", $0.isMerged) })
+    XCTAssertEqual(merged, ["committed": true, "fresh": false, "fresh-following": false, "published": true, "unfinished": false])
+    XCTAssertEqual(status.mainCheckout?.isMerged, false, "The default branch isn’t merged into itself")
+  }
+
+  func testAMergeOnTheRemoteCountsBeforeTheDefaultBranchIsPulled() throws {
+    var fixture = try StatusFixture()
+    defer { fixture.remove() }
+    let repository = try fixture.addRepository("app")
+    let worktree = try fixture.addWorktree("done", branch: "done", to: repository)
+    try fixture.commit("work", in: worktree)
+    XCTAssertEqual(try fixture.status().worktrees.first?.isMerged, false)
+    try runGit(["push", "origin", "done:main"], at: repository)
+    let status = try fixture.status()
+    XCTAssertEqual(status.mainCheckout?.upstream?.behind, 1)
+    XCTAssertEqual(status.worktrees.first?.isMerged, true)
+    XCTAssertEqual(status.worktrees.first?.aheadOfDefault, 0)
+  }
+
+  func testWithoutARemoteTheLocalDefaultBranchIsWhatCounts() throws {
+    var fixture = try StatusFixture()
+    defer { fixture.remove() }
+    let repository = fixture.folder("local")
+    try initializeRepository(at: repository)
+    fixture.listed = ["local"]
+    let worktree = try fixture.addWorktree("work", branch: "work", to: repository)
+    try fixture.commit("work", in: worktree)
+    var status = try fixture.status()
+    XCTAssertEqual(status.remotes, [])
+    XCTAssertEqual(status.worktrees.first?.aheadOfDefault, 1)
+    try runGit(["merge", "--ff-only", "work"], at: repository)
+    status = try fixture.status()
+    XCTAssertEqual(status.worktrees.first?.isMerged, true)
+  }
+
+  func testShowsCheckoutsWithoutABranchOrACommit() throws {
+    var fixture = try StatusFixture()
+    defer { fixture.remove() }
+    let empty = fixture.folder("empty")
+    try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: false)
+    try runGit(["init", "-b", "main"], at: empty)
+    let detached = try fixture.addRepository("detached")
+    try runGit(["checkout", "--detach"], at: detached)
+    try Data("changed\n".utf8).write(to: detached.appendingPathComponent("README.md"))
+    fixture.listed = ["empty", "detached"]
+    let scan = fixture.scan()
+    XCTAssertEqual(scan.repositories.map(\.name), ["empty", "detached"])
+    let unborn = try XCTUnwrap(scan.repositories[0].mainCheckout)
+    XCTAssertEqual(unborn.branch, "main")
+    XCTAssertFalse(unborn.hasCommits)
+    XCTAssertNil(unborn.lastCommitSubject)
+    let other = try XCTUnwrap(scan.repositories[1].mainCheckout)
+    XCTAssertNil(other.branch)
+    XCTAssertTrue(other.hasCommits)
+    XCTAssertEqual(other.changes, .init(count: 1))
+    XCTAssertNil(other.upstream)
+  }
+
+  func testAWorktreeThatCannotBeLookedAtSaysWhy() throws {
+    var fixture = try StatusFixture()
+    defer { fixture.remove() }
+    let repository = try fixture.addRepository("app")
+    let outside = URL(fileURLWithPath: canonicalPath(try makeTemporaryDirectory(prefix: "RepositoryStatusOutside")))
+    defer { try? FileManager.default.removeItem(at: outside) }
+    let elsewhere = outside.appendingPathComponent("elsewhere")
+    try runGit(["worktree", "add", "-b", "elsewhere", elsewhere.path], at: repository)
+    try Data("changed\n".utf8).write(to: elsewhere.appendingPathComponent("README.md"))
+    let deleted = try fixture.addWorktree("deleted", branch: "deleted", to: repository)
+    try FileManager.default.removeItem(at: deleted)
+    let worktrees = try fixture.status().worktrees
+    let byBranch = Dictionary(uniqueKeysWithValues: worktrees.map { ($0.branch ?? "", $0) })
+    XCTAssertEqual(byBranch["elsewhere"]?.location, .outsideWorkspaces)
+    XCTAssertEqual(byBranch["elsewhere"]?.path, elsewhere.path)
+    XCTAssertNil(byBranch["elsewhere"]?.changes, "A folder outside the workspaces must not be read")
+    XCTAssertEqual(byBranch["deleted"]?.location, .unreachable)
+    XCTAssertNil(byBranch["deleted"]?.changes)
+  }
+
+  func testEveryListedRepositoryHasAStatusWhateverIsWrongWithIt() throws {
+    var fixture = try StatusFixture()
+    defer { fixture.remove() }
+    _ = try fixture.addRepository("good")
+    let target = try fixture.addRepository("target")
+    try FileManager.default.createDirectory(at: fixture.folder("folder"), withIntermediateDirectories: false)
+    try FileManager.default.createDirectory(at: fixture.folder("linked"), withIntermediateDirectories: false)
+    try FileManager.default.createSymbolicLink(
+      at: fixture.folder("linked").appendingPathComponent(".git"), withDestinationURL: target.appendingPathComponent(".git"))
+    try Data().write(to: fixture.folder("file"))
+    try FileManager.default.createDirectory(at: fixture.folder("broken").appendingPathComponent(".git"), withIntermediateDirectories: true)
+    fixture.listed = ["missing", "good", "folder", "linked", "file", "broken"]
+    let repositories = fixture.scan().repositories
+    XCTAssertEqual(repositories.map(\.name), fixture.listed, "The order is the configuration’s")
+    XCTAssertEqual(repositories.map(\.condition), [.absent, .read, .unreadable, .unreadable, .unreadable, .unreadable])
+    XCTAssertEqual(repositories.filter { $0.condition != .read }.flatMap(\.checkouts), [])
+  }
+
+  func testACheckoutThatCanNoLongerBeProvenKeepsItsBranchButNotItsChanges() throws {
+    var fixture = try StatusFixture()
+    defer { fixture.remove() }
+    let repository = try fixture.addRepository("app")
+    let worktree = try fixture.addWorktree("work", branch: "work", to: repository)
+    for checkout in [repository, worktree] { try Data("changed\n".utf8).write(to: checkout.appendingPathComponent("README.md")) }
+    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    let capture = discovery.capture
+    // The list of remotes is the last thing read from a repository before its checkouts are proven again.
+    discovery.capture = { query in
+      if query.arguments == ["remote"] { try runGit(["checkout", "-b", "moved-on"], at: worktree) }
+      return try capture(query)
+    }
+    let status = try fixture.status(discovery)
+    XCTAssertEqual(status.condition, .read)
+    XCTAssertEqual(status.mainCheckout?.changes, .init(count: 1), "The other checkout is still proven")
+    XCTAssertEqual(status.worktrees.map(\.branch), ["work"])
+    XCTAssertEqual(status.worktrees.map(\.changes), [nil])
+  }
+
+  func testACheckoutReplacedAfterTheLastQueryKeepsItsBranchButNotItsChanges() throws {
+    var fixture = try StatusFixture()
+    defer { fixture.remove() }
+    let repository = try fixture.addRepository("app")
+    let worktree = try fixture.addWorktree("work", branch: "work", to: repository)
+    let last = try fixture.addRepository("last")
+    try Data("changed\n".utf8).write(to: worktree.appendingPathComponent("README.md"))
+    // Each checkout’s branch is asked for when it is opened and in the two rounds that prove it again.
+    let rounds = LockedValues<Bool>()
+    let moved = fixture.folder("moved")
+    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    let capture = discovery.capture
+    discovery.capture = { query in
+      let output = try capture(query)
+      if macOSRootAlias(query.directory.url.path) == last.path && query.arguments == ["symbolic-ref", "--quiet", "HEAD"] {
+        rounds.append(true)
+        if rounds.values.count == 3 { try FileManager.default.moveItem(at: worktree, to: moved) }
+      }
+      return output
+    }
+    let status = try fixture.status(discovery)
+    XCTAssertEqual(rounds.values.count, 3)
+    XCTAssertEqual(status.condition, .read)
+    XCTAssertEqual(status.mainCheckout?.changes, .init(count: 0))
+    XCTAssertEqual(status.worktrees.map(\.branch), ["work"])
+    XCTAssertEqual(status.worktrees.map(\.changes), [nil])
+  }
+
+  func testARepositoryReplacedDuringTheScanSaysNothingAboutItself() throws {
+    var fixture = try StatusFixture()
+    defer { fixture.remove() }
+    let repository = try fixture.addRepository("app")
+    let next = try fixture.addRepository("next")
+    let moved = fixture.folder("moved")
+    // While it is being read, and after that, while the next one is.
+    for reading in [repository, next] {
+      let isReplaced = LockedValues<Bool>()
+      var discovery = GitDiscovery(runtime: fixtureRuntime)
+      let capture = discovery.capture
+      discovery.capture = { query in
+        let output = try capture(query)
+        if macOSRootAlias(query.directory.url.path) == reading.path && query.arguments == ["remote"] && isReplaced.values.isEmpty {
+          isReplaced.append(true)
+          try FileManager.default.moveItem(at: repository, to: moved)
+          try FileManager.default.createDirectory(at: repository, withIntermediateDirectories: false)
+        }
+        return output
+      }
+      let repositories = fixture.scan(discovery).repositories
+      XCTAssertEqual(repositories.map(\.condition), [.unreadable, .read], reading.lastPathComponent)
+      XCTAssertEqual(repositories.first?.checkouts, [], reading.lastPathComponent)
+      XCTAssertNil(repositories.first?.defaultBranch, reading.lastPathComponent)
+      try FileManager.default.removeItem(at: repository)
+      try FileManager.default.moveItem(at: moved, to: repository)
+    }
+  }
+
+  func testShowsTheDefaultBranchCheckedOutWhereItCannotBeRead() throws {
+    var fixture = try StatusFixture()
+    defer { fixture.remove() }
+    let repository = try fixture.addRepository("app")
+    let outside = URL(fileURLWithPath: canonicalPath(try makeTemporaryDirectory(prefix: "RepositoryStatusOutside")))
+    defer { try? FileManager.default.removeItem(at: outside) }
+    try runGit(["checkout", "-b", "feature"], at: repository)
+    try runGit(["worktree", "add", outside.appendingPathComponent("main").path, "main"], at: repository)
+    let worktrees = try fixture.status().worktrees
+    XCTAssertEqual(worktrees.map(\.branch), ["main"])
+    XCTAssertEqual(worktrees.map(\.location), [.outsideWorkspaces])
+  }
+
+  func testResolvesOnlyGrantedPathsAndKeepsTheListedSpelling() {
+    let reader = CheckoutStatusReader(
+      listedPath: "/work/App", defaultBranch: nil, integratedBranches: [], canonicalPath: { $0.lowercased() }, git: { _ in nil })
+    let path: (_ path: String, _ authorization: WorkspacePathAuthorization) -> String = { path, authorization in
+      let worktree = WorktreeRecord(path: path, head: String(repeating: "a", count: 40), branch: nil, isBare: false)
+      return reader.status(of: worktree, authorization: authorization, branch: nil, changes: nil).path
+    }
+    XCTAssertEqual(path("/work/app", .inside), "/work/App", "The disk’s own spelling can differ from the configuration’s")
+    XCTAssertEqual(path("/work/Other", .inside), "/work/other")
+    XCTAssertEqual(path("/else/Where", .noMatchingGrant), "/else/Where")
+    XCTAssertEqual(path("/work/Gone", .unresolved), "/work/Gone")
+  }
+
+  func testAsksGitNoMoreThanACheckoutNeeds() throws {
+    let queries = LockedValues<[String]>()
+    let reader = CheckoutStatusReader(
+      listedPath: "/work/app", defaultBranch: DefaultBranch(name: "main", isOnRemote: true), integratedBranches: [Data("main".utf8)],
+      canonicalPath: { $0 },
+      git: {
+        queries.append($0)
+        return nil
+      })
+    let record: (_ name: String, _ upstream: String?) -> BranchRecord = {
+      BranchRecord(name: $0, upstream: $1, tracking: "", timestamp: nil, subject: "")
+    }
+    let worktree = WorktreeRecord(path: "/work/app", head: String(repeating: "a", count: 40), branch: "main", isBare: false)
+    _ = reader.status(of: worktree, authorization: .inside, branch: record("main", nil), changes: nil)
+    _ = reader.status(of: worktree, authorization: .inside, branch: record("feature", "origin/feature"), changes: nil)
+    _ = reader.status(of: worktree, authorization: .inside, branch: nil, changes: nil)
+    XCTAssertEqual(queries.values, [])
+    let status = reader.status(of: worktree, authorization: .inside, branch: record("feature", nil), changes: nil)
+    XCTAssertEqual(queries.values, [["rev-list", "--count", "refs/remotes/origin/main..refs/heads/feature"]])
+    XCTAssertNil(status.aheadOfDefault, "A count Git couldn’t give is unknown, not zero")
+  }
+}

@@ -12,16 +12,18 @@ extension HarnessActivityDiscovery: HarnessActivityDiscovering {}
 
 public struct DiscoveryScan<Item: Sendable>: Sendable {
   public let items: [Item]
+  /// Only a scan for work has these.
+  public let repositories: [RepositoryStatus]
   public let issues: [ScanDiagnostic]
   public var diagnostics: [String] { issues.map(\.message) }
 
   public init(items: [Item], diagnostics: [String] = []) {
-    self.items = items
-    issues = diagnostics.map { ScanDiagnostic(message: $0) }
+    self.init(items: items, issues: diagnostics.map { ScanDiagnostic(message: $0) })
   }
 
-  public init(items: [Item], issues: [ScanDiagnostic]) {
+  public init(items: [Item], repositories: [RepositoryStatus] = [], issues: [ScanDiagnostic]) {
     self.items = items
+    self.repositories = repositories
     self.issues = issues
   }
 }

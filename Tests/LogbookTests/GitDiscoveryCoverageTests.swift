@@ -239,7 +239,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
           return SubprocessOutput(status: 0, standardOutput: Data((inventory + "\n\n").utf8), standardError: Data())
         }
         if query.arguments.first == "for-each-ref" {
-          return SubprocessOutput(status: 0, standardOutput: Data("refs/heads/main\t\t100\tSafe subject\n".utf8), standardError: Data())
+          return SubprocessOutput(status: 0, standardOutput: Data("refs/heads/main\t\t\t100\tSafe subject\n".utf8), standardError: Data())
         }
         return try nativeCapture(query)
       }
@@ -254,6 +254,9 @@ final class GitDiscoveryCoverageTests: XCTestCase {
       XCTAssertNil(item.worktreePath, name)
       XCTAssertNil(item.workingTreeActivityAt, name)
       XCTAssertFalse(item.isDirty, name)
+      let status = try XCTUnwrap(scan.repositories.first, name)
+      XCTAssertEqual(status.condition, .unreadable, name)
+      XCTAssertEqual(status.checkouts, [], name)
     }
   }
 

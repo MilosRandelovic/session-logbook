@@ -87,17 +87,18 @@ public struct GitDiscovery: Sendable {
     for (workspace, root, ancestors) in workspaceAncestries {
       diagnostics.scope = .workspace(workspace.path)
       guard !Task.isCancelled else { break }
-      let visit: (_ repository: OwnedDirectory) -> [StagedWork] = { repository in
-        let items = inspect(
-          repository: repository, workspace: workspace, allWorkspacePaths: workspacePaths, workspaceAliases: workspaceAliases,
-          workspaceDirectories: workspaceDirectories, evaluatedAt: evaluatedAt, diagnostics: diagnostics)
+      let visit: (_ repository: OwnedDirectory, _ path: String) -> InspectedRepository? = { repository, path in
+        let inspected = inspect(
+          repository: repository, listedPath: path, workspace: workspace, allWorkspacePaths: workspacePaths,
+          workspaceAliases: workspaceAliases, workspaceDirectories: workspaceDirectories, evaluatedAt: evaluatedAt, diagnostics: diagnostics
+        )
         guard repository.matchesCurrentPath else {
           diagnostics.record("Repository changed during scan: \(repository.url.path)")
-          return []
+          return nil
         }
-        return items
+        return inspected
       }
-      let repositories = visitListed(workspace.repositories, in: root, ancestors: ancestors, diagnostics: diagnostics, body: visit)
+      let repositories = visitListed(workspace, in: root, ancestors: ancestors, diagnostics: diagnostics, body: visit)
       guard root.matchesCurrentPath, !Task.isCancelled else {
         diagnostics.record("Workspace changed during scan: \(workspace.path)")
         continue
@@ -105,38 +106,44 @@ public struct GitDiscovery: Sendable {
       stagedRepositories.append(contentsOf: repositories)
     }
 
-    var verified: [(work: StagedWork, item: DiscoveredWork?, ancestors: [OwnedDirectory])] = []
-    for repository in stagedRepositories {
+    var verified: [StagedOutcome] = []
+    var unproven: Set<Int> = []
+    for (index, repository) in stagedRepositories.enumerated() {
       diagnostics.scope = repository.ancestors.last.map { .repository($0.url.path) } ?? .general
       guard !Task.isCancelled, repository.ancestors.allSatisfy({ $0.matchesCurrentPath }) else {
+        unproven.insert(index)
         diagnostics.record("Directory changed before scan publication: \(repository.ancestors.last?.url.path ?? "workspace")")
         continue
       }
       for work in repository.work {
-        let item = work.checkout.map { verifyWorktree($0, diagnostics: diagnostics) ? work.item : work.metadata } ?? work.item
         // A hidden clean default still owns a checkout proof that subsequent queries can invalidate.
-        verified.append((work, item, repository.ancestors))
+        let isProven = work.checkout.map { verifyWorktree($0, diagnostics: diagnostics) } ?? true
+        let outcome = StagedOutcome(repository: index, work: work, ancestors: repository.ancestors)
+        verified.append(isProven ? outcome : outcome.withoutCheckout)
       }
     }
-    var outcomes: [(work: StagedWork, item: DiscoveredWork?, ancestors: [OwnedDirectory])] = []
+    var outcomes: [StagedOutcome] = []
     for candidate in verified {
       diagnostics.scope = candidate.ancestors.last.map { .repository($0.url.path) } ?? .general
       guard !Task.isCancelled, candidate.ancestors.allSatisfy({ $0.matchesCurrentPath }) else {
+        unproven.insert(candidate.repository)
         diagnostics.record("Directory changed before scan publication: \(candidate.ancestors.last?.url.path ?? "workspace")")
         continue
       }
       if let proof = candidate.work.checkout, (!verifyWorktree(proof, diagnostics: diagnostics) || !proof.hasStableDirectories) {
         diagnostics.record("Working tree changed before scan publication: \(proof.directory.url.path)")
-        outcomes.append((candidate.work, candidate.work.metadata, candidate.ancestors))
+        outcomes.append(candidate.withoutCheckout)
       } else {
         outcomes.append(candidate)
       }
     }
 
     // No Git queries occur after this point: later verification cannot invalidate already published siblings.
+    var checkouts: [Int: [String: CheckoutStatus]] = [:]
     for outcome in outcomes {
       diagnostics.scope = outcome.ancestors.last.map { .repository($0.url.path) } ?? .general
       guard !Task.isCancelled, outcome.ancestors.allSatisfy({ $0.matchesCurrentPath }) else {
+        unproven.insert(outcome.repository)
         diagnostics.record("Directory changed before scan publication: \(outcome.ancestors.last?.url.path ?? "workspace")")
         continue
       }
@@ -160,10 +167,18 @@ public struct GitDiscovery: Sendable {
         item = outcome.item
       }
       if let item { discovered[DiscoveryIdentity(item)] = item }
+      // The change count is Git’s own for this folder, so it needs the proof of the folder but not the proof of each changed file’s date.
+      let isProven = outcome.work.checkout?.hasStableDirectories ?? true
+      if let status = isProven ? outcome.status : outcome.status?.withoutChanges {
+        checkouts[outcome.repository, default: [:]][status.path] = status
+      }
     }
 
     let items = discovered.values.sorted(by: Self.isOrderedBefore)
-    return DiscoveryScan(items: items, issues: diagnostics.issues)
+    let repositories = stagedRepositories.enumerated().map { index, repository in
+      repository.status(checkouts: unproven.contains(index) ? nil : checkouts[index] ?? [:])
+    }
+    return DiscoveryScan(items: items, repositories: repositories, issues: diagnostics.issues)
   }
 
   static func isOrderedBefore(_ left: DiscoveredWork, _ right: DiscoveredWork) -> Bool {
@@ -209,46 +224,50 @@ public struct GitDiscovery: Sendable {
   }
 
   private func visitListed(
-    _ paths: [String], in root: OwnedDirectory, ancestors: [OwnedDirectory], diagnostics: ScanDiagnostics,
-    body: (_ repository: OwnedDirectory) -> [StagedWork]
+    _ workspace: WorkspaceRoot, in root: OwnedDirectory, ancestors: [OwnedDirectory], diagnostics: ScanDiagnostics,
+    body: (_ repository: OwnedDirectory, _ path: String) -> InspectedRepository?
   ) -> [StagedRepository] {
-    paths.compactMap { path -> StagedRepository? in
+    workspace.repositories.compactMap { path -> StagedRepository? in
+      let unreadable = StagedRepository(workspaceID: workspace.id, path: path, condition: .unreadable)
       guard !Task.isCancelled else { return nil }
       // A listed repository that isn’t on this Mac has no local work, so its absence leaves nothing out of the scan.
       // Anything else that keeps it from being opened does, and is reported below.
       var information = stat()
-      if lstat(path, &information) != 0, errno == ENOENT || errno == ENOTDIR { return nil }
+      if lstat(path, &information) != 0, errno == ENOENT || errno == ENOTDIR {
+        return StagedRepository(workspaceID: workspace.id, path: path, condition: .absent)
+      }
       do {
         let ancestry = try root.descendantAncestry(to: path)
-        guard let repository = ancestry.last else { return nil }
+        guard let repository = ancestry.last else { return unreadable }
         directoryOpened?(repository.url)
         guard let marker = try (markerInformation?(repository) ?? repository.information(named: ".git")) else {
           diagnostics.record("\(path) is listed in the configuration but isn’t a Git repository.", scope: .repository(path))
-          return nil
+          return unreadable
         }
         guard marker.st_mode & S_IFMT != S_IFLNK else {
           diagnostics.record("Skipped symlinked Git marker in \(repository.url.path)", scope: .repository(path))
-          return nil
+          return unreadable
         }
-        return StagedRepository(ancestors: ancestors + ancestry, work: body(repository))
+        guard let inspected = body(repository, path) else { return unreadable }
+        return StagedRepository(workspaceID: workspace.id, path: path, ancestors: ancestors + ancestry, inspected: inspected)
       } catch {
         diagnostics.record("Could not open repository \(path): \(error.localizedDescription)", scope: .repository(path))
-        return nil
+        return unreadable
       }
     }
   }
 
   private func inspect(
-    repository: OwnedDirectory, workspace: WorkspaceRoot, allWorkspacePaths: [String], workspaceAliases: [String: String],
-    workspaceDirectories: [OwnedDirectory], evaluatedAt: Date, diagnostics: ScanDiagnostics
-  ) -> [StagedWork] {
+    repository: OwnedDirectory, listedPath: String, workspace: WorkspaceRoot, allWorkspacePaths: [String],
+    workspaceAliases: [String: String], workspaceDirectories: [OwnedDirectory], evaluatedAt: Date, diagnostics: ScanDiagnostics
+  ) -> InspectedRepository? {
     let previousScope = diagnostics.scope
     diagnostics.scope = .repository(repository.url.path)
     defer { diagnostics.scope = previousScope }
     guard
       git(["rev-parse", "--is-inside-work-tree"], at: repository, diagnostics: diagnostics)?.trimmingCharacters(in: .whitespacesAndNewlines)
         == "true"
-    else { return [] }
+    else { return nil }
 
     let worktreeOutput = git(["worktree", "list", "--porcelain"], at: repository, diagnostics: diagnostics)
     let inventory = worktreeOutput.flatMap(parseWorktrees)
@@ -263,16 +282,26 @@ public struct GitDiscovery: Sendable {
     let repositoryName = URL(fileURLWithPath: repositoryPath).lastPathComponent
     let branches = parseBranches(
       git(
-        ["for-each-ref", "--format=%(refname)%09%(upstream:short)%09%(committerdate:unix)%09%(subject)", "refs/heads"], at: repository,
-        diagnostics: diagnostics) ?? "")
-    let defaultBranch = discoverDefaultBranch(
-      at: repository, branchNames: Set(branches.map { Data($0.name.utf8) }), diagnostics: diagnostics)
-    let mergedBranches = discoverMergedBranches(at: repository, defaultBranch: defaultBranch, diagnostics: diagnostics)
+        [
+          "for-each-ref", "--format=%(refname)%09%(upstream:short)%09%(upstream:track,nobracket)%09%(committerdate:unix)%09%(subject)",
+          "refs/heads",
+        ], at: repository, diagnostics: diagnostics) ?? "")
+    let branchNames = Set(branches.map { Data($0.name.utf8) })
+    let defaultReference = discoverDefaultBranch(at: repository, branchNames: branchNames, diagnostics: diagnostics)
+    let defaultBranch = defaultReference?.name
+    let mergedBranches = discoverMergedBranches(at: repository, into: defaultReference?.localReference, diagnostics: diagnostics)
     let repositoryAdministration = openCommonDirectory(at: repository, diagnostics: diagnostics)
+    // Until the default branch is pulled, a merge on the remote shows only there, so a checked out branch counts as merged into either.
+    let hasOtherBranch = worktrees.contains { $0.branch.map { Data($0.utf8) } != defaultBranch.map { Data($0.utf8) } && !$0.isBare }
+    let mergedOnRemote =
+      hasOtherBranch ? discoverMergedBranches(at: repository, into: defaultReference?.remoteReference, diagnostics: diagnostics) : []
+    let statusReader = CheckoutStatusReader(
+      listedPath: listedPath, defaultBranch: defaultReference, integratedBranches: mergedBranches.union(mergedOnRemote),
+      canonicalPath: canonicalPath, git: { git($0, at: repository, diagnostics: diagnostics) })
     var results: [StagedWork] = []
 
     for branch in branches {
-      guard !Task.isCancelled else { return [] }
+      guard !Task.isCancelled else { return nil }
       branchWillInspect?(branch.name)
       let matchingWorktrees = worktrees.filter { $0.branch.map { ActivityReconciler.sameIdentity($0, as: branch.name) } == true }
       let candidates: [WorktreeRecord?] = matchingWorktrees.isEmpty ? [nil] : matchingWorktrees.map { Optional($0) }
@@ -289,6 +318,9 @@ public struct GitDiscovery: Sendable {
         }
         let workingTreeState = checkout.flatMap { inspectWorkingTree(at: $0.directory, evaluatedAt: evaluatedAt, diagnostics: diagnostics) }
         let isDirty = workingTreeState?.isDirty ?? false
+        let status = worktree.flatMap { worktree in
+          authorization.map { statusReader.status(of: worktree, authorization: $0, branch: branch, changes: workingTreeState?.changes) }
+        }
         let metadata = DiscoveredWork(
           workspaceID: workspace.id, repositoryPath: repositoryPath, repositoryName: repositoryName, branch: branch.name,
           upstream: branch.upstream, lastCommitSubject: branch.subject,
@@ -297,7 +329,7 @@ public struct GitDiscovery: Sendable {
         if inventory != nil && isDefault
           && (worktree == nil || (isOutside && authorization != .unresolved) || workingTreeState?.isDirty == false)
         {
-          if let checkout { results.append(StagedWork(item: nil, checkout: checkout, metadata: metadata)) }
+          if worktree != nil { results.append(StagedWork(item: nil, checkout: checkout, metadata: metadata, status: status)) }
           continue
         }
         if inventory != nil && worktree == nil && mergedBranches.contains(Data(branch.name.utf8)) { continue }
@@ -309,16 +341,27 @@ public struct GitDiscovery: Sendable {
               worktreePath: isOutside ? worktree?.path : checkout.map { macOSRootAlias($0.directory.url.path) }, upstream: branch.upstream,
               lastCommitSubject: branch.subject, lastCommitAt: branch.timestamp.map(Date.init(timeIntervalSince1970:)),
               workingTreeActivityAt: workingTreeState?.latestModificationAt, isDirty: isDirty, isOutsideWorkspace: isOutside),
-            checkout: checkout, metadata: metadata, dirtyObservations: workingTreeState?.observations ?? [],
+            checkout: checkout, metadata: metadata, status: status, dirtyObservations: workingTreeState?.observations ?? [],
             hasValidDirtyAncestry: workingTreeState?.hasValidAncestry ?? true, dirtyDirectories: workingTreeState?.directories ?? []))
       }
     }
 
+    // A branch without commits has no reference yet, so the loop above doesn’t reach the checkout that has it.
+    for worktree in worktrees where worktree.branch.map({ !branchNames.contains(Data($0.utf8)) }) == true {
+      let authorization = worktreeAuthorization(
+        worktree.path, workspaces: allWorkspacePaths, aliases: workspaceAliases, diagnostics: diagnostics)
+      results.append(
+        StagedWork(
+          item: nil, checkout: nil, metadata: nil,
+          status: statusReader.status(of: worktree, authorization: authorization, branch: nil, changes: nil)))
+    }
+
     for worktree in worktrees where worktree.branch == nil && !worktree.isBare {
-      guard !Task.isCancelled else { return [] }
+      guard !Task.isCancelled else { return nil }
       detachedWorktreeWillInspect?(worktree.path)
-      let isOutside =
-        worktreeAuthorization(worktree.path, workspaces: allWorkspacePaths, aliases: workspaceAliases, diagnostics: diagnostics) != .inside
+      let authorization = worktreeAuthorization(
+        worktree.path, workspaces: allWorkspacePaths, aliases: workspaceAliases, diagnostics: diagnostics)
+      let isOutside = authorization != .inside
       let checkout =
         isOutside
         ? nil
@@ -340,10 +383,13 @@ public struct GitDiscovery: Sendable {
             lastCommitAt: commitTimestamp.flatMap(TimeInterval.init).map(Date.init(timeIntervalSince1970:)),
             workingTreeActivityAt: workingTreeState?.latestModificationAt, isDirty: workingTreeState?.isDirty ?? false,
             isOutsideWorkspace: isOutside, isDetachedCheckout: true), checkout: checkout, metadata: nil,
+          status: statusReader.status(of: worktree, authorization: authorization, branch: nil, changes: workingTreeState?.changes),
           dirtyObservations: workingTreeState?.observations ?? [], hasValidDirtyAncestry: workingTreeState?.hasValidAncestry ?? true,
           dirtyDirectories: workingTreeState?.directories ?? []))
     }
-    return results
+    return InspectedRepository(
+      isComplete: inventory != nil, defaultBranch: defaultBranch,
+      remotes: git(["remote"], at: repository, diagnostics: diagnostics)?.split(separator: "\n").map(String.init), work: results)
   }
 
   private func openCommonDirectory(at directory: OwnedDirectory, diagnostics: ScanDiagnostics) -> OwnedDirectory? {
@@ -405,34 +451,40 @@ public struct GitDiscovery: Sendable {
     return result.status == 1 && result.standardOutput.isEmpty
   }
 
-  private func discoverDefaultBranch(at repositoryURL: OwnedDirectory, branchNames: Set<Data>, diagnostics: ScanDiagnostics) -> String? {
+  private func discoverDefaultBranch(at repositoryURL: OwnedDirectory, branchNames: Set<Data>, diagnostics: ScanDiagnostics)
+    -> DefaultBranch?
+  {
     if let output = git(
       ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"], at: repositoryURL, diagnostics: diagnostics, expectedExitStatuses: [1]),
       !GitOutput.line(from: output).isEmpty
     {
       let remote = GitOutput.line(from: output)
-      if let branch = GitOutput.referenceName(remote, under: "refs/remotes/origin/") { return branch }
+      if let branch = GitOutput.referenceName(remote, under: "refs/remotes/origin/") {
+        return DefaultBranch(name: branch, isOnRemote: true)
+      }
       diagnostics.record("Default branch reference has an unexpected namespace in \(repositoryURL.url.path)")
     }
-    return ["main", "master", "develop", "development"].first { branchNames.contains(Data($0.utf8)) }
+    return ["main", "master", "develop", "development"].first { branchNames.contains(Data($0.utf8)) }.map {
+      DefaultBranch(name: $0, isOnRemote: false)
+    }
   }
 
-  private func discoverMergedBranches(at repositoryURL: OwnedDirectory, defaultBranch: String?, diagnostics: ScanDiagnostics) -> Set<Data> {
-    guard let defaultBranch,
-      let output = git(
-        ["branch", "--merged", "refs/heads/" + defaultBranch, "--format=%(refname)"], at: repositoryURL, diagnostics: diagnostics)
+  private func discoverMergedBranches(at repositoryURL: OwnedDirectory, into reference: String?, diagnostics: ScanDiagnostics) -> Set<Data>
+  {
+    guard let reference,
+      let output = git(["branch", "--merged", reference, "--format=%(refname)"], at: repositoryURL, diagnostics: diagnostics)
     else { return [] }
     return Set(output.split(separator: "\n").compactMap { GitOutput.referenceName(String($0), under: "refs/heads/") }.map { Data($0.utf8) })
   }
 
   private func parseBranches(_ output: String) -> [BranchRecord] {
     output.split(separator: "\n").compactMap { line in
-      let values = line.split(separator: "\t", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
+      let values = line.split(separator: "\t", maxSplits: 4, omittingEmptySubsequences: false).map(String.init)
       guard let reference = values.first, let name = GitOutput.referenceName(reference, under: "refs/heads/") else { return nil }
       return BranchRecord(
-        name: name, upstream: values.count > 1 && !values[1].isEmpty ? values[1] : nil,
-        timestamp: values.count > 2 ? TimeInterval(values[2]) : nil,
-        subject: values.count > 3 && !values[3].isEmpty ? values[3] : "Discovered local branch")
+        name: name, upstream: values.count > 1 && !values[1].isEmpty ? values[1] : nil, tracking: values.count > 2 ? values[2] : "",
+        timestamp: values.count > 3 ? TimeInterval(values[3]) : nil,
+        subject: values.count > 4 && !values[4].isEmpty ? values[4] : "Discovered local branch")
     }
   }
 
@@ -503,6 +555,8 @@ public struct GitDiscovery: Sendable {
     var directories: [Data: OwnedDirectory] = [:]
     var hasValidAncestry = true
     var unavailableDateCount = 0
+    var changeCount = 0
+    var conflictCount = 0
     var index = 0
 
     while index < records.count {
@@ -511,6 +565,7 @@ public struct GitDiscovery: Sendable {
       dirtyRecordWillInspect?(record)
       let bytes = Array(record.utf8)
       let status = String(decoding: bytes.prefix(2), as: UTF8.self)
+      changeCount += 1
       let validOrdinary =
         (status.first == " " && "MTADRC".contains(status.last ?? "?"))
         || ("MTARC".contains(status.first ?? "?") && " MTD".contains(status.last ?? "?")) || (status.first == "D" && status.last == " ")
@@ -522,6 +577,7 @@ public struct GitDiscovery: Sendable {
         index += 1
         continue
       }
+      if ["DD", "AU", "UD", "UA", "DU", "AA", "UU"].contains(status) { conflictCount += 1 }
       let path = String(decoding: bytes.dropFirst(3), as: UTF8.self)
       // Porcelain deletions have no live file timestamp. Dirty state remains valid without inventing when the deletion happened.
       if validOrdinary && (status.last == "D" || status == "D ") {
@@ -562,8 +618,8 @@ public struct GitDiscovery: Sendable {
       return nil
     }
     return WorkingTreeState(
-      isDirty: !records.isEmpty, latestModificationAt: modificationDates.max(), observations: observations,
-      hasValidAncestry: hasValidAncestry, directories: Array(directories.values))
+      changes: CheckoutStatus.Changes(count: changeCount, conflictCount: conflictCount), latestModificationAt: modificationDates.max(),
+      observations: observations, hasValidAncestry: hasValidAncestry, directories: Array(directories.values))
   }
 
   private func openWorkingTree(at path: String, workspaceDirectories: [OwnedDirectory], diagnostics: ScanDiagnostics) -> [OwnedDirectory]? {
@@ -638,13 +694,6 @@ struct GitDiscoveryQuery: Sendable {
   let arguments: [String]
 }
 
-private struct BranchRecord {
-  let name: String
-  let upstream: String?
-  let timestamp: TimeInterval?
-  let subject: String
-}
-
 // Paths retain the established normalization policy; opaque Git branch bytes do not use String's canonical equality.
 private struct DiscoveryIdentity: Hashable {
   let repositoryPath: String
@@ -660,33 +709,93 @@ private struct DiscoveryIdentity: Hashable {
   }
 }
 
-private struct WorktreeRecord {
-  let path: String
-  let head: String
-  let branch: String?
-  let isBare: Bool
+private struct InspectedRepository {
+  /// False when Git’s list of worktrees couldn’t be read, so which checkouts there are is unknown.
+  let isComplete: Bool
+  let defaultBranch: String?
+  let remotes: [String]?
+  let work: [StagedWork]
 }
 
 private struct StagedRepository {
+  let workspaceID: String
+  let path: String
   let ancestors: [OwnedDirectory]
-  let work: [StagedWork]
+  let condition: RepositoryStatus.Condition
+  let inspected: InspectedRepository?
+
+  var work: [StagedWork] { inspected?.work ?? [] }
+
+  init(workspaceID: String, path: String, condition: RepositoryStatus.Condition) {
+    self.workspaceID = workspaceID
+    self.path = path
+    self.ancestors = []
+    self.condition = condition
+    self.inspected = nil
+  }
+
+  init(workspaceID: String, path: String, ancestors: [OwnedDirectory], inspected: InspectedRepository) {
+    self.workspaceID = workspaceID
+    self.path = path
+    self.ancestors = ancestors
+    self.condition = inspected.isComplete ? .read : .unreadable
+    self.inspected = inspected
+  }
+
+  /// Nil checkouts mean that the repository moved or was replaced during the scan, so what was read may be about another one.
+  func status(checkouts: [String: CheckoutStatus]?) -> RepositoryStatus {
+    guard let inspected, let checkouts else {
+      return RepositoryStatus(workspaceID: workspaceID, path: path, condition: inspected == nil ? condition : .unreadable)
+    }
+    return RepositoryStatus(
+      workspaceID: workspaceID, path: path, condition: condition, defaultBranch: inspected.defaultBranch, remotes: inspected.remotes,
+      checkouts: checkouts.values.sorted { ($0.path == path ? 0 : 1, $0.path) < ($1.path == path ? 0 : 1, $1.path) })
+  }
+}
+
+private struct StagedOutcome {
+  /// The index of the staged repository it belongs to.
+  let repository: Int
+  let work: StagedWork
+  let item: DiscoveredWork?
+  let status: CheckoutStatus?
+  let ancestors: [OwnedDirectory]
+
+  init(repository: Int, work: StagedWork, ancestors: [OwnedDirectory]) {
+    self.init(repository: repository, work: work, item: work.item, status: work.status, ancestors: ancestors)
+  }
+
+  private init(repository: Int, work: StagedWork, item: DiscoveredWork?, status: CheckoutStatus?, ancestors: [OwnedDirectory]) {
+    self.repository = repository
+    self.work = work
+    self.item = item
+    self.status = status
+    self.ancestors = ancestors
+  }
+
+  /// What is left once the checkout can’t be proven: what Git says about its branch, without anything read from the folder.
+  var withoutCheckout: Self {
+    Self(repository: repository, work: work, item: work.metadata, status: work.status?.withoutChanges, ancestors: ancestors)
+  }
 }
 
 private struct StagedWork {
   let item: DiscoveredWork?
   let checkout: WorktreeProof?
   let metadata: DiscoveredWork?
+  let status: CheckoutStatus?
   let dirtyObservations: [OwnedModificationObservation]
   let hasValidDirtyAncestry: Bool
   let dirtyDirectories: [OwnedDirectory]
 
   init(
-    item: DiscoveredWork?, checkout: WorktreeProof?, metadata: DiscoveredWork?, dirtyObservations: [OwnedModificationObservation] = [],
-    hasValidDirtyAncestry: Bool = true, dirtyDirectories: [OwnedDirectory] = []
+    item: DiscoveredWork?, checkout: WorktreeProof?, metadata: DiscoveredWork?, status: CheckoutStatus?,
+    dirtyObservations: [OwnedModificationObservation] = [], hasValidDirtyAncestry: Bool = true, dirtyDirectories: [OwnedDirectory] = []
   ) {
     self.item = item
     self.checkout = checkout
     self.metadata = metadata
+    self.status = status
     self.dirtyObservations = dirtyObservations
     self.hasValidDirtyAncestry = hasValidDirtyAncestry
     self.dirtyDirectories = dirtyDirectories
@@ -706,9 +815,11 @@ private struct WorktreeProof {
 }
 
 private struct WorkingTreeState {
-  let isDirty: Bool
+  let changes: CheckoutStatus.Changes
   let latestModificationAt: Date?
   let observations: [OwnedModificationObservation]
   let hasValidAncestry: Bool
   let directories: [OwnedDirectory]
+
+  var isDirty: Bool { changes.count > 0 }
 }
