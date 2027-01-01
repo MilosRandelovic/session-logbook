@@ -1340,6 +1340,21 @@ final class RepositorySyncTests: XCTestCase {
     assertRefuses("folder is new where something was deleted", try stash())
     XCTAssertEqual(try stashes(), [])
 
+    // Staged as new, and something else by now.
+    try remove("folder")
+    try git("checkout", "--quiet", "folder")
+    try fixture.write("staged\n", to: "first")
+    try fixture.write("staged\n", to: "second/file")
+    try git("add", "first", "second")
+    for name in ["first", "second"] { try remove(name) }
+    try fixture.write("new\n", to: "first/file")
+    assertRefuses("first/file is new where something was deleted", try stash())
+    try git("rm", "--quiet", "--cached", "first")
+    try fixture.write("new\n", to: "second")
+    assertRefuses("second is new where something was deleted", try stash())
+    try git("rm", "--quiet", "--cached", "second/file")
+    for name in ["first", "second"] { try remove(name) }
+
     try remove("folder")
     try remove("kept")
     try fixture.write("new\n", to: "folder/new")
