@@ -56,7 +56,7 @@ import SwiftUI
     if ProcessInfo.processInfo.environment["LOGBOOK_SNAPSHOT_VIEW"] == "integrations" {
       HarnessOnboardingView(model: integrations, finish: {}).background(DevelopmentWindowSnapshotter())
     } else {
-      ContentView(model: model, preferences: LiveDependencies.preferences).frame(minWidth: 820, minHeight: 560).background(
+      ActivityView(model: model, preferences: LiveDependencies.preferences).frame(minWidth: 820, minHeight: 560).background(
         DevelopmentWindowSnapshotter()
       ).onAppear {
         let environment = ProcessInfo.processInfo.environment
@@ -70,7 +70,7 @@ import SwiftUI
       }
     }
     #else
-    ContentView(model: model, preferences: LiveDependencies.preferences).frame(minWidth: 820, minHeight: 560).onAppear {
+    ActivityView(model: model, preferences: LiveDependencies.preferences).frame(minWidth: 820, minHeight: 560).onAppear {
       if !didOfferHarnessIntegrations { showIntegrationOnboarding = true }
     }.sheet(isPresented: $showIntegrationOnboarding) {
       HarnessOnboardingView(model: integrations) {

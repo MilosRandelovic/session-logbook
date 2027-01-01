@@ -49,7 +49,7 @@ private struct CountSidebarDiscovery: WorkDiscovering {
     XCTAssertEqual(model.workCount(in: workspaceB), 1)
     let defaults = try XCTUnwrap(UserDefaults(suiteName: directory.appendingPathComponent("preferences").path))
     var host: NSView! = NSHostingView(
-      rootView: ContentView(model: model, preferences: defaults).frame(width: 1200, height: 900).environment(\.accessibilityEnabled, true))
+      rootView: ActivityView(model: model, preferences: defaults).frame(width: 1200, height: 900).environment(\.accessibilityEnabled, true))
     let panel = OffscreenPanel(
       contentRect: NSRect(origin: OffscreenPanel.origin, size: NSSize(width: 1200, height: 900)), styleMask: [.borderless],
       backing: .buffered, defer: false)
@@ -112,7 +112,7 @@ private struct CountSidebarDiscovery: WorkDiscovering {
     await model.refresh()
     let defaults = try XCTUnwrap(UserDefaults(suiteName: directory.appendingPathComponent("preferences").path))
     let host = NSHostingView(
-      rootView: ContentView(model: model, preferences: defaults).sidebarStatus.padding(8).environment(\.accessibilityEnabled, true))
+      rootView: ActivityView(model: model, preferences: defaults).sidebarStatus.padding(8).environment(\.accessibilityEnabled, true))
     let panel = OffscreenPanel(
       contentRect: NSRect(origin: OffscreenPanel.origin, size: NSSize(width: 320, height: 64)), styleMask: [.borderless],
       backing: .buffered, defer: false)

@@ -11,7 +11,7 @@ private extension EnvironmentValues {
   }
 }
 
-package struct ContentView: View {
+package struct ActivityView: View {
   @Bindable var model: LogbookModel
   @State private var titlebarHeight: CGFloat = 52
   @State private var workspacesExpanded = true

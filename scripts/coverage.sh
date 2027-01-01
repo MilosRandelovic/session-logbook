@@ -36,7 +36,7 @@ mcp_report="$coverage_temporary_directory/mcp.json"
 xcrun llvm-cov export "$test_binary" \
   -instr-profile="$profile" \
   -summary-only \
-  -ignore-filename-regex='(^|/)(Tests|\.build)/|/Sources/(LogbookLive|LogbookLauncher|LogbookMCPLauncher)/|/Sources/Logbook/(AboutView|ContentView|IntegrationsView)\.swift' \
+  -ignore-filename-regex='(^|/)(Tests|\.build)/|/Sources/(LogbookLive|LogbookLauncher|LogbookMCPLauncher)/|/Sources/Logbook/(AboutView|ActivityView|IntegrationsView)\.swift' \
   > "$logic_report"
 
 xcrun llvm-cov export "$mcp_binary" \

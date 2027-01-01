@@ -674,7 +674,7 @@ extension XCTestCase {
     let preferences = try XCTUnwrap(UserDefaults(suiteName: f.directory.appendingPathComponent("pinned-review").path))
     preferences.set(true, forKey: "pinnedThemesOnly")
     preferences.set(try JSONEncoder().encode(["Pinned"]), forKey: "pinnedThemes")
-    let view = ContentView(model: model, preferences: preferences)
+    let view = ActivityView(model: model, preferences: preferences)
     let selection = view.readyReviewSelection
     XCTAssertEqual(selection.rows.map(\.id), [pinned.id])
     let completed = try await model.closeReviewed(selection.rows, roots: selection.roots)
@@ -695,7 +695,7 @@ extension XCTestCase {
     model.toggleAttention(.readyToClose)
     await model.checkReadyClaims()
     let preferences = try XCTUnwrap(UserDefaults(suiteName: f.directory.appendingPathComponent("review-refresh").path))
-    let content = ContentView(model: model, preferences: preferences)
+    let content = ActivityView(model: model, preferences: preferences)
     await api.set(nil)
     await api.holdNext()
     let recheck = Task { await model.checkReadyClaims() }

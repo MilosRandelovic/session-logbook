@@ -45,7 +45,7 @@ private struct EmptyDiagnosticHarness: HarnessActivityDiscovering {
         runtime: fixtureRuntime, store: store, discovery: discovery, harnessActivityDiscovery: EmptyDiagnosticHarness())
       await model.refresh()
       let defaults = try XCTUnwrap(UserDefaults(suiteName: fixture.directory.appendingPathComponent("preferences").path))
-      let panel = host(ContentView(model: model, preferences: defaults).defaultAppStorage(defaults))
+      let panel = host(ActivityView(model: model, preferences: defaults).defaultAppStorage(defaults))
       defer {
         panel.contentView = nil;
         panel.close()
@@ -85,7 +85,7 @@ private struct EmptyDiagnosticHarness: HarnessActivityDiscovering {
         harnessActivityDiscovery: EmptyDiagnosticHarness())
       await model.refresh()
       let priorWindows = Set(NSApplication.shared.windows.map(ObjectIdentifier.init))
-      let panel = host(ContentView(model: model, preferences: defaults).defaultAppStorage(defaults))
+      let panel = host(ActivityView(model: model, preferences: defaults).defaultAppStorage(defaults))
       var popover: NSWindow?
       defer {
         gate.resume.signal()
