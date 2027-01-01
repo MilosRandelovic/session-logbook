@@ -283,8 +283,13 @@ import XCTest
   }
 
   /// One that hasn’t read anything yet.
-  func makeModel(discovery: any WorkDiscovering = GitDiscovery(runtime: fixtureRuntime)) -> LogbookModel {
-    LogbookModel(runtime: fixtureRuntime, store: store, discovery: discovery, harnessActivityDiscovery: FixtureEmptyHarnessDiscovery())
+  func makeModel(
+    discovery: any WorkDiscovering = GitDiscovery(runtime: fixtureRuntime),
+    queueCodex: @escaping @Sendable (_ sessionID: String, _ notice: String) throws -> Bool = { _, _ in false }
+  ) -> LogbookModel {
+    LogbookModel(
+      runtime: fixtureRuntime, store: store, discovery: discovery, harnessActivityDiscovery: FixtureEmptyHarnessDiscovery(),
+      queueCodex: queueCodex)
   }
 
   override func tearDown() async throws {

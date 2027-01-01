@@ -342,8 +342,7 @@ import XCTest
     try await waitUntil { self.window.isSelected("staged-notes.txt") }
     XCTAssertEqual(window.text(of: "staged-count"), ["1 of 1 file staged"])
     XCTAssertEqual(try status(), ["A  notes.txt"])
-    try await window.press("commit")
-    XCTAssertEqual(try subjects(), ["Initial commit"], "Without a message there is nothing to press")
+    XCTAssertFalse(window.isEnabled("commit"), "It needs a message")
     editor[work].message = "Add notes"
     try await waitUntil { self.window.pressCommand("\r") }
     try await window.waitFor("Nothing to Commit")
@@ -422,6 +421,21 @@ import XCTest
     window.press(.delete)
     try await window.waitFor("Discarded notes.txt")
     XCTAssertEqual(text("notes.txt"), "one\nthree\n")
+  }
+
+  func testTheKeyboardPassesOverLinesThatDidNotChange() async throws {
+    try write("1\n2\n3\n", to: "notes.txt")
+    try runGit(["add", "notes.txt"], at: URL(fileURLWithPath: work))
+    try runGit(["commit", "-q", "-m", "Numbers"], at: URL(fileURLWithPath: work))
+    try write("one\n2\nthree\n", to: "notes.txt")
+    try await openFileStatus()
+    try await window.moveKeyboard(to: "line-0-1")
+    window.press(.downArrow)
+    await window.settle()
+    window.type(" ")
+    try await window.press("Stage 2 Lines")
+    try await window.waitFor("staged-notes.txt")
+    XCTAssertEqual(String(decoding: try fixtureGit(["show", ":notes.txt"], at: URL(fileURLWithPath: work)), as: UTF8.self), "one\n1\n2\n")
   }
 
   func testTheEditMenuForgetsACheckoutThatIsNoLongerShown() async throws {

@@ -89,12 +89,12 @@ final class HistorySearchTests: XCTestCase {
     let found = try search(.everything)
     XCTAssertEqual(found.matches.map(\.commit.subject), ["Nothing"])
     XCTAssertTrue(found.missesContents)
-    XCTAssertThrowsError(try search(.contents))
+    assertRefuses("Timed out waiting for git", try search(.contents))
     reader.capture = { query in
       if query.arguments.contains(where: { $0.hasPrefix("--grep") }) { throw SubprocessError.timedOut("git") }
       return try capture(query)
     }
-    XCTAssertThrowsError(try search(.everything), "Messages are never slow")
+    assertRefuses("Timed out waiting for git", try search(.everything))
   }
 
   func testFindsAPathOnABranchWhoseChangeWasMergedAsItWas() throws {
@@ -132,7 +132,7 @@ final class HistorySearchTests: XCTestCase {
         [.init(path: "old.txt", kind: .added)],
       ])
     XCTAssertEqual(try history(head, 1).map(\.commit.subject), ["Change"])
-    XCTAssertThrowsError(try history("HEAD", 1))
+    assertRefuses("“HEAD” isn’t a commit.", try history("HEAD", 1))
   }
 
   // MARK: Blame
@@ -172,8 +172,8 @@ final class HistorySearchTests: XCTestCase {
     try fixture.commit("Add")
     XCTAssertEqual(try blame("picture"), .binary)
     XCTAssertEqual(described(try blame("empty")), [])
-    XCTAssertThrowsError(try blame("absent"))
-    XCTAssertThrowsError(try blame("empty", in: "HEAD"))
+    assertRefuses("no such path", try blame("absent"))
+    assertRefuses("“HEAD” isn’t a commit.", try blame("empty", in: "HEAD"))
     try fixture.write(String(repeating: "0123456789\n", count: 400_000), to: "long")
     try fixture.commit("Long")
     XCTAssertEqual(try blame("long"), .tooLarge)

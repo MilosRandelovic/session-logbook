@@ -66,13 +66,14 @@ func fixtureShell(besides file: URL) -> URL {
 extension LogbookModel {
   convenience init(
     runtime: LogbookRuntime, store: LogbookStore, discovery: any WorkDiscovering, harnessActivityDiscovery: any HarnessActivityDiscovering,
+    queueCodex: @escaping @Sendable (_ sessionID: String, _ notice: String) throws -> Bool = { _, _ in false },
     reviewService: ClaimReviewService? = nil
   ) {
     try? store.writeFixtureConfigurationIfMissing()
     self.init(
       runtime: runtime, store: store, discovery: discovery, harnessActivityDiscovery: harnessActivityDiscovery,
       configuration: store.fixtureConfiguration, findRepositories: { try GitDiscovery(runtime: runtime).repositories(below: $0) },
-      checkRunner: CheckRunner(runtime: runtime, shell: fixtureShell(besides: store.databaseURL)), queueCodex: { _, _ in false },
+      checkRunner: CheckRunner(runtime: runtime, shell: fixtureShell(besides: store.databaseURL)), queueCodex: queueCodex,
       reviewService: reviewService)
   }
 

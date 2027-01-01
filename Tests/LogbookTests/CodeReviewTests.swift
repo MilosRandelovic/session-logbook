@@ -84,7 +84,8 @@ final class CodeReviewTests: XCTestCase {
     for index in 0..<LogbookStore.maximumRecipientMessages { _ = try fixture.send(requestID: "\(index)") }
     try comment("Here")
     try store.requestReview(ofWork: work.id)
-    XCTAssertThrowsError(try store.sendReview(of: subject, toWork: work.id))
+    assertMailboxError(
+      try store.sendReview(of: subject, toWork: work.id), "Inbox capacity reached; resolve or clear conversations before sending more")
     XCTAssertNil(try store.reviews().comments[0].sentAt)
     XCTAssertTrue(try store.reviews().requests[0].isOpen)
   }
@@ -144,9 +145,9 @@ final class CodeReviewTests: XCTestCase {
     let solved = try answer(question.id, work.id, nil, "4c1d2e3", true)
     XCTAssertEqual(solved.answer, .init(harness: "codex", text: nil, commit: "4c1d2e3", isSolved: true, answeredAt: fixture.clock()))
     XCTAssertEqual(try store.reviews().comments.map(\.isSolved), [true, false])
-    XCTAssertThrowsError(try answer(question.id, work.id, "", nil, false), "It says nothing")
+    assertRefuses("An answer needs text", try answer(question.id, work.id, "", nil, false))
     for name in ["4c1d2e", "topic/1", String(repeating: "a", count: 65)] {
-      XCTAssertThrowsError(try answer(question.id, work.id, nil, name, true), name)
+      assertRefuses("commit must be the hash of a commit", try answer(question.id, work.id, nil, name, true))
     }
     assertMailboxError(try answer(draft.id, work.id, nil, nil, true), "This work has no such comment", notFound: true)
     assertMailboxError(try answer(question.id, fixture.sender.id, nil, nil, true), "This work has no such comment", notFound: true)
@@ -201,7 +202,7 @@ final class CodeReviewTests: XCTestCase {
 
   func testRefusesCommentsThatSayNothingOrTooMuch() throws {
     for text in ["", " \n", "a\0", String(repeating: "a", count: LogbookStore.maximumCommentBytes + 1)] {
-      XCTAssertThrowsError(try comment(text), String(text.prefix(5)))
+      assertRefuses("A comment needs some text", try comment(text))
     }
     try comment("Here")
     try store.withDatabase { database in

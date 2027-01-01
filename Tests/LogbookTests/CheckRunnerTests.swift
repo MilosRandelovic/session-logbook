@@ -21,7 +21,7 @@ final class CheckRunnerTests: XCTestCase {
     XCTAssertEqual(lines.prefix(3), ["one", "two", "three"])
     XCTAssertEqual(lines.last.map(canonicalWorkspacePath), canonicalWorkspacePath(fixture.repository.path))
     XCTAssertFalse(output.contents.isCut)
-    XCTAssertEqual(try run("cat; true"), 0, "There is nobody to type anything")
+    XCTAssertEqual(try run("cat"), 0, "There is nobody to type anything, and the input says so")
   }
 
   func testStartsTheShellAsALoginShell() throws {
@@ -35,15 +35,13 @@ final class CheckRunnerTests: XCTestCase {
 
   func testRefusesAFolderOutsideTheWorkspaces() throws {
     let runner = CheckRunner(runtime: fixtureRuntime, shell: fixtureShell(besides: fixture.repository))
-    XCTAssertThrowsError(try runner.run("true", at: fixture.repository.path, in: [], output: output))
+    assertRefuses("isn’t in a configured workspace", try runner.run("true", at: fixture.repository.path, in: [], output: output))
   }
 
   func testDoesNotWaitForWhatStaysInTheBackground() throws {
-    let started = ContinuousClock().now
-    XCTAssertEqual(try run("sleep 30 & echo $!"), 0)
-    XCTAssertLessThan(started.duration(to: ContinuousClock().now), .seconds(20))
+    XCTAssertEqual(try run("while :; do sleep 1; done & echo $!"), 0)
     let pid = try XCTUnwrap(pid_t(output.contents.text.trimmingCharacters(in: .newlines)))
-    kill(pid, SIGKILL)
+    XCTAssertEqual(kill(pid, SIGKILL), 0, "It was still running")
   }
 
   func testStoppingEndsEverythingItStarted() async throws {

@@ -94,7 +94,7 @@ final class RepositoryRemoteTests: XCTestCase {
     }
     try git("remote", "set-url", "--delete", "origin", "h:second")
     try git("remote", "set-url", "--push", "origin", "h:elsewhere")
-    XCTAssertThrowsError(try set("h:new"), "Commits would still be pushed to the other address")
+    assertRefuses("origin has several addresses.", try set("h:new"))
   }
 
   func testComparesWhatIsWrittenDownAndNotWhatGitMakesOfIt() throws {
@@ -132,7 +132,7 @@ final class RepositoryRemoteTests: XCTestCase {
     XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: fixture.workspace.path).sorted(), before)
     let group = fixture.workspace.path + "/group"
     try FileManager.default.createDirectory(atPath: group, withIntermediateDirectories: false)
-    XCTAssertThrowsError(try writer.clone(fixture.root.path + "/none", to: group + "/deeper/still/copy", in: workspaces))
+    assertRefuses("does not exist", try writer.clone(fixture.root.path + "/none", to: group + "/deeper/still/copy", in: workspaces))
     XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: group), [], "Only what it made is gone")
   }
 
@@ -146,7 +146,7 @@ final class RepositoryRemoteTests: XCTestCase {
       if command.arguments.first == "clone" { try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: false) }
       return result
     }
-    XCTAssertThrowsError(try writer.clone(fixture.repository.path, to: path, in: workspaces))
+    assertRefuses("exists", try writer.clone(fixture.repository.path, to: path, in: workspaces))
     XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: path), [])
     XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: fixture.workspace.path).contains { $0.hasPrefix(".logbook") })
   }

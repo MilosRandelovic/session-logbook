@@ -274,7 +274,11 @@ final class CheckoutToolsTests: XCTestCase {
     try await show(app)
     try FileManager.default.removeItem(at: remote)
     try await window.press("tool-push")
-    try await window.waitFor("edit-failure")
+    for section in [RepositoryBrowser.Section.changes, .history] {
+      browser.section = section
+      try await window.waitFor("edit-failure")
+      XCTAssertTrue(window.text(of: "edit-failure").first?.contains("remote.git") == true, "\(window.text(of: "edit-failure"))")
+    }
     XCTAssertTrue(window.isEnabled("tool-push"))
   }
 
@@ -294,6 +298,10 @@ final class CheckoutToolsTests: XCTestCase {
     try await window.press("staged-new.txt")
     try await window.waitFor("Copy")
     XCTAssertNil(window.element("stage-hunk-0"), "It can’t be left out of the merge here either")
+    try await waitUntil {
+      self.model.repositories.first { $0.path == self.app }?.checkouts.first { $0.id == self.work }?.status.changes?.conflictCount == 1
+    }
+    await window.settle()
     XCTAssertFalse(window.isEnabled("tool-stash"), "Git would forget the merge")
     try await window.press("file-README.md")
     try await window.press("theirs-0")

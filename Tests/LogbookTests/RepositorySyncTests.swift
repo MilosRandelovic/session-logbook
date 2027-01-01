@@ -975,7 +975,7 @@ final class RepositorySyncTests: XCTestCase {
     try git("add", "file")
     _ = try stash()
     try fixture.write("one\n2\n3\n4\n5\n6\n7\n8\n9\n", to: "file")
-    XCTAssertThrowsError(try writer.apply(stashes()[0], deleting: false, at: place.path, in: place.workspaces))
+    assertRefuses("has changes that aren’t staged", try writer.apply(stashes()[0], deleting: false, at: place.path, in: place.workspaces))
     try fixture.commit("Later")
     XCTAssertEqual(try writer.apply(stashes()[0], deleting: false, at: place.path, in: place.workspaces), .applied)
     XCTAssertEqual(text("file"), "one\n2\n3\n4\n5\n6\n7\n8\nnine\n")

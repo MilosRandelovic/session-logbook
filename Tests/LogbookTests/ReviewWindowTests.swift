@@ -26,10 +26,10 @@ final class ReviewWindowTests: RepositoryWindowTestCase {
     try runGit(["commit", "-q", "-m", message], at: URL(fileURLWithPath: place))
   }
 
-  private func openInbox() throws {
+  private func openInbox(_ delivery: MailboxDelivery = .pull) throws {
     try store.setMessagingEnabled(true)
     _ = try store.openInbox(
-      workID: claim.id, expectedAddress: SessionAddress(harness: claim.harness, sessionID: claim.sessionID), delivery: .pull)
+      workID: claim.id, expectedAddress: SessionAddress(harness: claim.harness, sessionID: claim.sessionID), delivery: delivery)
   }
 
   private func show(_ section: RepositoryBrowser.Section, of place: String? = nil) {
@@ -316,16 +316,27 @@ final class ReviewWindowTests: RepositoryWindowTestCase {
   }
 
   func testTellsACodexSessionThatSomethingArrived() async throws {
-    try openInbox()
+    claim = try registerWork(in: store, sessionID: UUID().uuidString, repositoryPath: app, branch: "work", worktreePath: work)
+    try openInbox(.codexQueue)
     try store.addComment("Here", at: .init(path: "a.txt", line: 2, code: "2"), of: subject)
     let notified = MailboxResponses()
-    let reviews = ReviewModel(store: store) { notified.queued($0.recipient.sessionID, notice: $0.text) }
+    model = makeModel {
+      notified.queued($0, notice: $1)
+      return true
+    }
     let sending = reviews.send(subject, to: claim)
     XCTAssertNil(reviews.send(subject, to: claim), "The session would hear of no comments next")
     await sending?.value
     XCTAssertNil(reviews.failure)
-    XCTAssertEqual(notified.queued.count, 1)
+    XCTAssertEqual(notified.queued.count { $0.hasPrefix(claim.sessionID + ":") }, 1)
     XCTAssertFalse(reviews.isSending)
+
+    var run = CheckRun(checkout: work, head: "0123456789", startedAt: fixtureRuntime.now(), commands: ["make"])
+    run.results[0].outcome = .ended(2)
+    await model.checks.send(run.results[0], of: run, to: claim).value
+    XCTAssertNil(model.checks.failure)
+    XCTAssertEqual(notified.queued.count { $0.hasPrefix(claim.sessionID + ":") }, 2)
+    XCTAssertEqual(try store.mailboxSnapshot().messages.map(\.deliveryState), [.queueAccepted, .queueAccepted])
   }
 
   // MARK: Checks
