@@ -21,7 +21,8 @@ public struct RepositoryStatus: Identifiable, Equatable, Sendable {
   public let checkouts: [CheckoutStatus]
 
   // The same folder can be listed by two workspaces, and shows in both.
-  public var id: String { workspaceID + ":" + path }
+  public var id: String { Self.id(workspaceID: workspaceID, path: path) }
+  public static func id(workspaceID: String, path: String) -> String { workspaceID + ":" + path }
   public var name: String { URL(fileURLWithPath: path).lastPathComponent }
   public var mainCheckout: CheckoutStatus? { checkouts.first { $0.path == path } }
   public var worktrees: [CheckoutStatus] { checkouts.filter { $0.path != path } }

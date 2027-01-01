@@ -85,7 +85,7 @@ struct RepositoryEntry: Identifiable, Equatable, Sendable {
   /// Local branches that aren’t checked out and have commits the default branch doesn’t.
   let unfinishedBranches: [DiscoveredWork]
 
-  var id: String { workspaceID + ":" + path }
+  var id: String { RepositoryStatus.id(workspaceID: workspaceID, path: path) }
   var name: String { URL(fileURLWithPath: path).lastPathComponent }
   /// The checked out branch, or why there is none to show.
   var summary: String {
@@ -124,7 +124,7 @@ struct UnlistedRepository: Identifiable, Equatable, Sendable {
   let path: String
   let claims: [WorkItem]
 
-  var id: String { workspaceID + ":" + path }
+  var id: String { RepositoryStatus.id(workspaceID: workspaceID, path: path) }
   var name: String { URL(fileURLWithPath: path).lastPathComponent }
 }
 
