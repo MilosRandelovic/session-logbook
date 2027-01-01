@@ -273,6 +273,7 @@ import XCTest
     await empty.refresh()
     try await window.waitFor("Line 2: “workspaces” must be a list.")
     XCTAssertNil(window.element("No Workspaces"))
+    XCTAssertNil(window.element("sidebar-scan-status"), "The same is not said twice")
     await empty.cancelActions()
   }
 

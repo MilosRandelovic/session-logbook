@@ -48,12 +48,10 @@ struct RepositorySidebar: View {
       }.padding(10)
       if model.workspaces.isEmpty {
         noWorkspaces
-      } else if list.isEmpty {
-        empty("No Repositories Found", "No repository matches the search and filters.")
       } else {
-        rows(of: list)
+        if list.isEmpty { empty("No Repositories Found", "No repository matches the search and filters.") } else { rows(of: list) }
+        ScanProblemRow(model: model)
       }
-      ScanProblemRow(model: model)
     }
   }
 
