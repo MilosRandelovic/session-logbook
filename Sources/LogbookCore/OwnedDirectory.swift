@@ -277,7 +277,7 @@ final class OwnedDirectory: @unchecked Sendable {
     guard ancestors.allSatisfy({ $0.matchesCurrentPath }) else { throw OwnedModificationFailure.changedAncestry(relativePath) }
     guard let information = try directory.information(named: name) else { return nil }
     if information.st_mode & S_IFMT == S_IFLNK {
-      throw LogbookError.invalid("Skipped modification date outside selected workspaces or through a symlink")
+      throw LogbookError.invalid("Skipped modification date outside the configured workspaces or through a symlink")
     }
     guard information.st_mode & S_IFMT == S_IFREG else { return nil }
     informationRead?()

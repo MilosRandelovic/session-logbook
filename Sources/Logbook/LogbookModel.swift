@@ -85,7 +85,7 @@ enum SidebarScanStatus: Equatable {
     switch self {
     case .unconfigured: "Select a workspace to discover local branches and worktrees"
     case .ready: "Logbook is ready"
-    case .scanning: "Scanning selected workspaces and recent harness activity"
+    case .scanning: "Scanning configured workspaces and recent harness activity"
     case .incomplete(let diagnostics): diagnostics.joined(separator: "\n")
     case .activityLimited(let diagnostics): diagnostics.joined(separator: "\n")
     case .storageError(let message): message

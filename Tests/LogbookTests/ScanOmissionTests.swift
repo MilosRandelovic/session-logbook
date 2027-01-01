@@ -891,8 +891,8 @@ final class ScanOmissionTests: XCTestCase {
     XCTAssertEqual(
       Set(scan.diagnostics),
       Set([
-        "Could not inspect working tree \(missingDefault.path): its reported path could not be resolved inside a selected workspace.",
-        "Could not inspect working tree \(missingDetached.path): its reported path could not be resolved inside a selected workspace.",
+        "Could not inspect working tree \(missingDefault.path): its reported path could not be resolved inside a configured workspace.",
+        "Could not inspect working tree \(missingDetached.path): its reported path could not be resolved inside a configured workspace.",
       ]))
     XCTAssertTrue(scan.items.contains { $0.branch == "main" && !$0.isDirty })
     XCTAssertTrue(scan.items.contains { $0.branch == "detached@11111111" })
@@ -1069,7 +1069,7 @@ final class ScanOmissionTests: XCTestCase {
     let scan = discovery.scanFolders(in: [WorkspaceRoot(id: "root", path: workspace.path, name: "root", addedAt: fixtureRuntime.now())])
     XCTAssertEqual(
       scan.diagnostics,
-      ["Could not inspect working tree \(reported.path): its reported path could not be resolved inside a selected workspace."])
+      ["Could not inspect working tree \(reported.path): its reported path could not be resolved inside a configured workspace."])
     let main = try XCTUnwrap(scan.items.first { $0.branch == "main" })
     XCTAssertEqual(main.worktreePath, reported.path)
     XCTAssertTrue(main.isOutsideWorkspace)

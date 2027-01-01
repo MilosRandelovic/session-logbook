@@ -973,7 +973,7 @@ public struct LocalGitMaintenance: Sendable {
         }
       }
     }
-    throw LogbookError.invalid("Checkout path is outside selected workspaces.")
+    throw LogbookError.invalid("Checkout path is outside the configured workspaces.")
   }
 
   private func openSelected(_ resolved: String, workspaces: [WorkspaceRoot], preservingParentComponents: Bool = false) throws
@@ -990,16 +990,14 @@ public struct LocalGitMaintenance: Sendable {
     try beforeSelectedRootOpen?(root)
     let directory: OwnedDirectory
     do { directory = try OwnedDirectory.open(path: root.path) } catch  where isMissing(error) {
-      throw LogbookError.invalid("Selected workspace is unavailable: \(root.path)")
+      throw LogbookError.invalid("Workspace is unavailable: \(root.path)")
     }
     try afterSelectedRootOpen?(root, directory)
     do {
       let ancestry = try directory.descendantAncestry(to: resolved, preservingParentComponents: preservingParentComponents)
       guard ancestry.allSatisfy({ $0.matchesCurrentPath }) else { throw LogbookError.invalid("Authorised ancestry changed.") }
       return ancestry
-    } catch  where isMissing(error) && !directory.matchesCurrentPath {
-      throw LogbookError.invalid("Selected workspace changed: \(root.path)")
-    }
+    } catch  where isMissing(error) && !directory.matchesCurrentPath { throw LogbookError.invalid("Workspace changed: \(root.path)") }
   }
 
   @discardableResult private func verifyCheckout(path: String, branch: String, proof: RepositoryProof, workspaces: [WorkspaceRoot]) throws

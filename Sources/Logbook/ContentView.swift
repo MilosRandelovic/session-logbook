@@ -648,23 +648,23 @@ struct WorkspaceSidebarButton: View {
   }
 
   private var showsDropIndicator: Bool { isDropTarget && draggedWorkspaceID != nil && draggedWorkspaceID != workspace.id }
-  private func pathLabel(needsReselection: Bool, isUnavailable: Bool) -> String {
-    if needsReselection { return "Not on This Mac · \(displayPath)" }
+  private func pathLabel(isUngranted: Bool, isUnavailable: Bool) -> String {
+    if isUngranted { return "Not on This Mac · \(displayPath)" }
     if isUnavailable { return "Unavailable · \(displayPath)" }
     return displayPath
   }
 
   var body: some View {
-    let needsReselection = workspace.isUngranted || workspace.path == "/"
-    let isUnavailable = !needsReselection && !workspace.hasStablePath
+    let isUngranted = workspace.isUngranted || workspace.path == "/"
+    let isUnavailable = !isUngranted && !workspace.hasStablePath
     HStack(spacing: 8) {
-      Image(systemName: needsReselection || isUnavailable ? "exclamationmark.triangle" : "folder").foregroundColor(
-        needsReselection || isUnavailable ? .orange : .secondary
+      Image(systemName: isUngranted || isUnavailable ? "exclamationmark.triangle" : "folder").foregroundColor(
+        isUngranted || isUnavailable ? .orange : .secondary
       ).frame(width: 18)
       VStack(alignment: .leading, spacing: 1) {
         Text(workspace.name).lineLimit(1)
-        Text(pathLabel(needsReselection: needsReselection, isUnavailable: isUnavailable)).font(.caption2).foregroundStyle(.tertiary)
-          .lineLimit(1).truncationMode(.middle)
+        Text(pathLabel(isUngranted: isUngranted, isUnavailable: isUnavailable)).font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
+          .truncationMode(.middle)
       }
       Spacer(minLength: 6)
       SidebarCount(count: count)
@@ -673,7 +673,7 @@ struct WorkspaceSidebarButton: View {
       .accessibilityAction { action() }.help(
         workspace.path == "/"
           ? "This legacy workspace resolves to the filesystem root. Remove it and add a narrower folder."
-          : needsReselection
+          : isUngranted
             ? "This folder isn’t on this Mac. Logbook uses it as soon as it appears."
             : isUnavailable
               ? "This selected folder is unavailable or no longer at its authorized path. Restore the original folder or connection; remove the workspace and add it again only to authorize a different target."

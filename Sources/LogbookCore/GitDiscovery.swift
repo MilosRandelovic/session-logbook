@@ -566,7 +566,7 @@ public struct GitDiscovery: Sendable {
   private func openWorkingTree(at path: String, workspaceDirectories: [OwnedDirectory], diagnostics: ScanDiagnostics) -> [OwnedDirectory]? {
     let resolvedPath = canonicalPath(path)
     guard let root = broadestWorkspace(containing: resolvedPath, directories: workspaceDirectories) else {
-      diagnostics.record("Working tree changed or left selected workspaces: \(path)")
+      diagnostics.record("Working tree changed or left the configured workspaces: \(path)")
       return nil
     }
     do {
@@ -599,7 +599,7 @@ public struct GitDiscovery: Sendable {
   {
     let authorization = workspacePathAuthorization(path, workspaces: workspaces, aliases: aliases)
     if authorization == .unresolved {
-      diagnostics.record("Could not inspect working tree \(path): its reported path could not be resolved inside a selected workspace.")
+      diagnostics.record("Could not inspect working tree \(path): its reported path could not be resolved inside a configured workspace.")
     }
     return authorization
   }

@@ -924,7 +924,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     let item = try XCTUnwrap(scan.items.first { $0.branch == "main" })
     XCTAssertTrue(item.isDirty)
     XCTAssertNil(item.workingTreeActivityAt)
-    XCTAssertTrue(scan.diagnostics.contains { $0.contains("Skipped modification date outside selected workspaces") })
+    XCTAssertTrue(scan.diagnostics.contains { $0.contains("Skipped modification date outside the configured workspaces") })
   }
 
   func testDiscoveryReportsDetachedExternalWorktree() throws {
