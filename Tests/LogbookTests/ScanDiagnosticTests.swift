@@ -178,21 +178,27 @@ final class GitScanDiagnosticTests: XCTestCase {
     let fixture = try NativeOwnershipFixture(prefix: "ScanDiagnosticModel")
     defer { fixture.clean() }
     let store = LogbookStore(runtime: fixtureRuntime, databaseURL: fixture.directory.appendingPathComponent("logbook.sqlite3"))
+    let innerFolder = fixture.directory.appendingPathComponent("inner")
+    try FileManager.default.createDirectory(at: innerFolder, withIntermediateDirectories: false)
     let workspace = try store.addWorkspace(path: fixture.directory.path)
+    let inner = try store.addWorkspace(path: innerFolder.path)
     let inside = [
       ScanDiagnostic(message: "Unavailable", scope: .workspace(workspace.path)),
       ScanDiagnostic(message: "Broken", scope: .repository(workspace.path + "/app")),
     ]
+    let insideInner = [ScanDiagnostic(message: "Broken", scope: .repository(inner.path + "/app"))]
     let others = [
       ScanDiagnostic(message: "Date", kind: .activity, scope: .repository(workspace.path + "/app")),
       ScanDiagnostic(message: "Next to it", scope: .repository(workspace.path + "-other/app")), ScanDiagnostic(message: "Retry"),
       ScanDiagnostic(message: "Session", scope: .harnessStore(workspace.path)),
     ]
     let model = LogbookModel(
-      runtime: fixtureRuntime, store: store, discovery: DiagnosticWorkDiscovery(issues: inside + others),
+      runtime: fixtureRuntime, store: store, discovery: DiagnosticWorkDiscovery(issues: inside + insideInner + others),
       harnessActivityDiscovery: DiagnosticHarnessDiscovery(issues: []))
     await model.refresh()
     XCTAssertEqual(model.unreadParts(of: workspace), inside)
+    XCTAssertEqual(model.unreadParts(of: inner), insideInner)
+    XCTAssertEqual(ScanDiagnosticGroup.groups(issues: insideInner, workspaces: [workspace, inner]).map(\.title), ["\(inner.name) · app"])
   }
 
   func testDetailsGroupByTypedLocationAndDeduplicateWithoutReadingPaths() {

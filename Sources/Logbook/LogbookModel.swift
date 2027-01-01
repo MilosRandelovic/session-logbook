@@ -240,7 +240,8 @@ struct CleanupPresentation: Identifiable {
   func unreadParts(of workspace: WorkspaceRoot) -> [ScanDiagnostic] {
     currentScanIssues.filter { issue in
       switch issue.scope {
-      case .workspace(let path), .repository(let path): issue.kind == .inventory && workspace.contains(diagnosticPath: path)
+      case .workspace(let path), .repository(let path):
+        issue.kind == .inventory && workspaces.closest { $0.contains(diagnosticPath: path) }?.id == workspace.id
       case .general, .harnessStore: false
       }
     }

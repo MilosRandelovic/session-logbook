@@ -132,9 +132,7 @@ struct WorkspaceInventory: Equatable, Sendable {
     }
     return claimsByRepository.compactMap { path, claims in
       guard let path, !known.contains(path) else { return nil }
-      // Of workspaces inside one another, the closest one is where it would be listed.
-      let owner = workspaces.filter { contains(path, in: $0) }.max { $0.path.utf8.count < $1.path.utf8.count }
-      return owner.map { UnlistedRepository(workspaceID: $0.id, path: path, claims: claims) }
+      return workspaces.closest { contains(path, in: $0) }.map { UnlistedRepository(workspaceID: $0.id, path: path, claims: claims) }
     }.sorted { $0.path < $1.path }
   }
 
@@ -145,5 +143,12 @@ struct WorkspaceInventory: Equatable, Sendable {
     guard workspace.hasStablePath else { return false }
     let aliases = Dictionary(workspace.aliases.map { ($0, workspace.path) }, uniquingKeysWith: { first, _ in first })
     return pathIsInsideWorkspace(path, workspaces: [workspace.path], aliases: aliases)
+  }
+}
+
+extension [WorkspaceRoot] {
+  /// The one that something belongs to. Of workspaces inside one another, that is the innermost one.
+  func closest(where contains: (_ workspace: WorkspaceRoot) -> Bool) -> WorkspaceRoot? {
+    filter(contains).max { $0.path.utf8.count < $1.path.utf8.count }
   }
 }

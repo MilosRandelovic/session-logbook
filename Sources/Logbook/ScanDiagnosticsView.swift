@@ -40,7 +40,7 @@ struct ScanDiagnosticGroup: Identifiable {
 
   // Display association is lexical only and never authorizes inspection of a diagnostic path.
   private static func workspaceName(containing path: String, workspaces: [WorkspaceRoot]) -> String? {
-    workspaces.first { $0.contains(diagnosticPath: path) }?.name
+    workspaces.closest { $0.contains(diagnosticPath: path) }?.name
   }
 }
 
