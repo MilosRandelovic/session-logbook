@@ -455,7 +455,7 @@ final class RepositorySyncTests: XCTestCase {
     let before = try fixture.hash("HEAD")
     for command in [
       ["merge", "side"], ["cherry-pick", both], ["cherry-pick", "side~1", "side"], ["revert", "HEAD~1"], ["rebase", "side"],
-      ["merge", "--squash", "side"],
+      ["rebase", "--apply", "side"], ["merge", "--squash", "side"],
     ] {
       XCTAssertThrowsError(try fixtureGit(command, at: fixture.repository))
       let unfinished = try XCTUnwrap(unfinished())
@@ -503,6 +503,18 @@ final class RepositorySyncTests: XCTestCase {
     try fixture.commit("Own")
     _ = try merged("main")
     XCTAssertEqual(try status(), [])
+
+    // Cancelling a rebase goes back to a commit that has it, from one that doesn’t.
+    for name in ["other", "last"] {
+      try git("switch", "--quiet", "--create", name, "main~1")
+      try fixture.write(name + "\n", to: "own")
+      try fixture.commit(name)
+    }
+    try git("checkout", "--quiet", "main", "--", "module", ".gitmodules")
+    try fixture.commit("Add it again")
+    XCTAssertThrowsError(try git("rebase", "other"))
+    try cancel(XCTUnwrap(unfinished()))
+    XCTAssertEqual(try git("show", "-s", "--format=%s"), "Add it again")
   }
 
   func testAFileThatGitIgnoresIsInTheWayOfAFolderAndTheOtherWayAround() throws {
@@ -977,6 +989,10 @@ final class RepositorySyncTests: XCTestCase {
     assertRefuses("already exists", try createBranch("new", worktree))
     XCTAssertEqual(try git("branch", "--list", "--format=%(refname:short)", "new"), "new", "It was there before")
     try git("branch", "--delete", "new")
+    try git("config", "filter.broken.smudge", "git update-ref refs/heads/new $(git commit-tree -m Theirs -p HEAD 'HEAD^{tree}'); false")
+    assertRefuses("smudge filter", try createBranch("new", worktree))
+    XCTAssertEqual(try git("show", "-s", "--format=%s", "new"), "Theirs", "Somebody has used it by now")
+    try git("branch", "--delete", "--force", "new")
     try git("config", "filter.broken.smudge", "cat")
     try createBranch("new", worktree)
     XCTAssertEqual(try git("branch", "--show-current", at: fixture.repository.appendingPathComponent(".trees/new")), "new")
@@ -1107,6 +1123,56 @@ final class RepositorySyncTests: XCTestCase {
     _ = try writer.delete(stashes()[0], at: place.path, in: place.workspaces)
     assertRefuses("no longer exists", try undo(again))
     XCTAssertEqual(try status(), [])
+  }
+
+  func testAStashIsAppliedOnABranchWithoutTheCommitItWasMadeOn() throws {
+    try git("branch", "own")
+    try fixture.write("theirs\n", to: "secret")
+    try fixture.commit("Add a secret")
+    try fixture.write("changed\n", to: "README.md")
+    _ = try stash()
+    try checkOut("own", .here)
+    try fixture.write("secret\n", to: ".git/info/exclude")
+    try fixture.write("mine\n", to: "secret")
+    _ = try apply(stashes()[0])
+    XCTAssertEqual(text("README.md"), "changed\n")
+    XCTAssertEqual(text("secret"), "mine\n", "The stash has no change of it")
+  }
+
+  func testAFileThatWasOnlyTouchedHasNotChanged() throws {
+    // To Git it has, as long as it doesn’t look into it, and without the filter it always has.
+    for (name, value) in [("filter.upper.clean", "tr a-z A-Z"), ("filter.upper.smudge", "tr A-Z a-z"), ("diff.autoRefreshIndex", "false")] {
+      try git("config", name, value)
+    }
+    try fixture.write("file filter=upper\n", to: ".gitattributes")
+    try fixture.write("old\n", to: "file")
+    try fixture.write("old\n", to: "other")
+    try fixture.commit("Before")
+    let touch = { (time: TimeInterval) in
+      let path = self.fixture.repository.appendingPathComponent("file").path
+      try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: time)], ofItemAtPath: path)
+    }
+    try fixture.write("new\n", to: "file")
+    let change = try stash()
+    try touch(1)
+    try undo(change)
+    XCTAssertEqual(text("file"), "new\n")
+    _ = try stash()
+    try touch(2)
+    _ = try apply(stashes()[0])
+    XCTAssertEqual(text("file"), "new\n")
+    try git("reset", "--quiet", "--hard")
+
+    try git("switch", "--quiet", "--create", "side")
+    try fixture.write("side\n", to: "other")
+    try fixture.commit("Side")
+    try git("switch", "--quiet", "main")
+    try fixture.write("main\n", to: "other")
+    try fixture.commit("Main")
+    XCTAssertThrowsError(try git("rebase", "side"))
+    try touch(3)
+    try cancel(XCTUnwrap(unfinished()))
+    XCTAssertEqual(text("other"), "main\n")
   }
 
   func testWhatAStashCouldNotBringBackIsNotPutAside() throws {
