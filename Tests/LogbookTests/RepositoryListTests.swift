@@ -444,6 +444,8 @@ final class RepositoryInventoryTests: XCTestCase {
     for name in ["unread", "new"] {
       try Data("gitdir: \(root)/\(name)/.git/worktrees/\(name)-work\n".utf8).write(to: URL(fileURLWithPath: root + "/\(name)-work/.git"))
     }
+    // Only the scan can tell where this one belongs, because its repository has its Git folder somewhere else.
+    try Data("gitdir: \(root)/store/app.git/worktrees/app-work\n".utf8).write(to: URL(fileURLWithPath: root + "/app-work/.git"))
     let app = root + "/app"
     let work = root + "/app-work"
     var workspace = WorkspaceRoot(id: "personal", path: root, name: "personal", addedAt: now, repositories: [app, root + "/unread"])
@@ -518,7 +520,7 @@ final class RepositoryInventoryTests: XCTestCase {
     let directory = canonicalPath(try makeTemporaryDirectory(prefix: "RepositorySessions"))
     defer { try? FileManager.default.removeItem(atPath: directory) }
     let (root, app, work) = (directory + "/root", directory + "/root/app", directory + "/root/app-work")
-    for folder in [app, work, root + "/other/.git"] {
+    for folder in [app + "/.git", work, root + "/other/.git"] {
       try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
     }
     // A link inside the workspace is followed. One outside isn’t looked at, although it leads inside.
