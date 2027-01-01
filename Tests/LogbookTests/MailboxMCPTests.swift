@@ -217,7 +217,8 @@ final class MailboxMCPTests: XCTestCase {
     var hooks = LogbookStoreTestHooks()
     hooks.connectionPrepared = { database in
       connections.queued("connection", notice: "prepared")
-      if connections.queued.count == 2 { XCTAssertEqual(sqlite3_exec(database, "PRAGMA query_only = ON", nil, nil, nil), SQLITE_OK) }
+      // The first loads the configuration and the second registers the work.
+      if connections.queued.count == 3 { XCTAssertEqual(sqlite3_exec(database, "PRAGMA query_only = ON", nil, nil, nil), SQLITE_OK) }
     }
     let reopened = LogbookStore(runtime: fixtureRuntime, databaseURL: f.store.databaseURL, testHooks: hooks)
     var client = MailboxMCPFixture(store: reopened, claude: f.sender, codex: f.recipient, harness: "codex")

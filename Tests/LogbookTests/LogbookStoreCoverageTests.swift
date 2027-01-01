@@ -395,7 +395,7 @@ final class LogbookStoreCoverageTests: XCTestCase {
         XCTAssertEqual(workspace.addedAt, Date(timeIntervalSince1970: 100))
         XCTAssertEqual(workspace.lastScannedAt, Date(timeIntervalSince1970: 600))
         XCTAssertEqual(workspace.aliases.map(macOSRootAlias), [physical])
-        XCTAssertFalse(workspace.requiresReselection)
+        XCTAssertFalse(workspace.isUngranted)
       }
     }
   }
@@ -613,20 +613,20 @@ final class LogbookStoreCoverageTests: XCTestCase {
     let lastScannedAt = Date(timeIntervalSince1970: 250)
     let workspace = WorkspaceRoot(
       id: "workspace", path: "/selected", name: "Selected", addedAt: Date(timeIntervalSince1970: 100), lastScannedAt: lastScannedAt,
-      aliases: ["/selected-alias"], requiresReselection: true)
+      aliases: ["/selected-alias"], isUngranted: true)
     let encoded = try JSONEncoder().encode(workspace)
     let restored = try JSONDecoder().decode(WorkspaceRoot.self, from: encoded)
     XCTAssertEqual(restored, workspace)
     XCTAssertEqual(restored.lastScannedAt, lastScannedAt)
     XCTAssertEqual(restored.aliases, ["/selected-alias"])
-    XCTAssertTrue(restored.requiresReselection)
+    XCTAssertTrue(restored.isUngranted)
 
     var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
     legacy.removeValue(forKey: "aliases")
-    legacy.removeValue(forKey: "requiresReselection")
+    legacy.removeValue(forKey: "isUngranted")
     let decodedLegacy = try JSONDecoder().decode(WorkspaceRoot.self, from: JSONSerialization.data(withJSONObject: legacy))
     XCTAssertEqual(decodedLegacy.aliases, [])
-    XCTAssertFalse(decodedLegacy.requiresReselection)
+    XCTAssertFalse(decodedLegacy.isUngranted)
     XCTAssertEqual(decodedLegacy.id, workspace.id)
     XCTAssertEqual(decodedLegacy.path, workspace.path)
     XCTAssertEqual(decodedLegacy.lastScannedAt, lastScannedAt)
@@ -636,7 +636,7 @@ final class LogbookStoreCoverageTests: XCTestCase {
     XCTAssertNil(undatedLegacy.lastScannedAt)
     XCTAssertEqual(undatedLegacy.addedAt, workspace.addedAt)
     XCTAssertEqual(undatedLegacy.aliases, [])
-    XCTAssertFalse(undatedLegacy.requiresReselection)
+    XCTAssertFalse(undatedLegacy.isUngranted)
   }
 
   func testNewRegistrationOmittingThemeAndCheckStatusUsesInsertionDefaults() throws {
@@ -1755,7 +1755,7 @@ final class LogbookStoreCoverageTests: XCTestCase {
     XCTAssertTrue(workspaceColumns.contains("sort_order"))
     XCTAssertEqual(try store.list().count, 2)
     XCTAssertEqual(try store.listWorkspaces().count, 2)
-    XCTAssertEqual(try store.listWorkspaces().first { $0.id == "alias-workspace" }?.requiresReselection, true)
+    XCTAssertEqual(try store.listWorkspaces().first { $0.id == "alias-workspace" }?.isUngranted, true)
     XCTAssertEqual(try store.listWorkspaces().first { $0.id == "alias-workspace" }?.lastScannedAt?.timeIntervalSince1970, 35)
     XCTAssertEqual(try store.listWorkspaces().first { $0.id == "canonical-workspace" }?.lastScannedAt?.timeIntervalSince1970, 25)
     XCTAssertEqual(try store.repositoryPathForLookup(alias.path), alias.path)
@@ -1763,13 +1763,13 @@ final class LogbookStoreCoverageTests: XCTestCase {
     XCTAssertEqual(try store.list().count, 2)
     let middle = directory.appendingPathComponent("middle-workspace")
     try FileManager.default.createDirectory(at: middle, withIntermediateDirectories: true)
-    let middleWorkspace = try store.addWorkspace(path: middle.path)
+    let middleWorkspace = try store.grantWorkspace(path: middle.path)
     try runSQLite(
       databaseURL: store.databaseURL,
       sql:
         "UPDATE workspaces SET sort_order = 2 WHERE id = 'canonical-workspace'; UPDATE workspaces SET sort_order = 1 WHERE id = '\(middleWorkspace.id)';"
     )
-    let selectedTarget = try store.addWorkspace(path: alias.path)
+    let selectedTarget = try store.grantWorkspace(path: alias.path)
     XCTAssertEqual(selectedTarget.lastScannedAt?.timeIntervalSince1970, 25)
     for _ in 0..<2 {
       let items = try store.list()
@@ -1862,7 +1862,7 @@ final class LogbookStoreCoverageTests: XCTestCase {
     )
     try store.prepare()
     XCTAssertEqual(try store.listWorkspaces().first?.name, "North orchard")
-    XCTAssertEqual(try store.listWorkspaces().first?.requiresReselection, true)
+    XCTAssertEqual(try store.listWorkspaces().first?.isUngranted, true)
     let returned = try store.addWorkspace(path: alias.path)
     XCTAssertEqual(returned.name, "North orchard")
     XCTAssertEqual(try store.listWorkspaces().first?.name, "North orchard")
@@ -1926,7 +1926,7 @@ final class LogbookStoreCoverageTests: XCTestCase {
       let grants = try store.listWorkspaces()
       XCTAssertEqual(grants.map(\.path), [selected.path], "B must never become a durable authorized workspace")
       XCTAssertEqual(grants.map(\.name), ["Chosen A"])
-      XCTAssertEqual(grants.map(\.requiresReselection), [mode == "initially-redirected"])
+      XCTAssertEqual(grants.map(\.isUngranted), [mode == "initially-redirected"])
       XCTAssertEqual(grants.first?.hasStablePath, mode != "initially-redirected")
       XCTAssertFalse(pathIsInsideWorkspace(other.path, workspaces: grants.map(\.path)), "B must remain outside the selected grant")
       XCTAssertEqual(
@@ -1967,18 +1967,18 @@ final class LogbookStoreCoverageTests: XCTestCase {
       try store.prepare()
       XCTAssertEqual(try store.list().count, 2)
       XCTAssertEqual(try store.listWorkspaces().count, 2)
-      XCTAssertEqual(try store.listWorkspaces().first { $0.id == "workspace-alias" }?.requiresReselection, true)
+      XCTAssertEqual(try store.listWorkspaces().first { $0.id == "workspace-alias" }?.isUngranted, true)
       XCTAssertEqual(try store.repositoryPathForLookup(alias.path), alias.path)
     }
     let middle = directory.appendingPathComponent("middle-workspace")
     try FileManager.default.createDirectory(at: middle, withIntermediateDirectories: true)
-    let middleWorkspace = try store.addWorkspace(path: middle.path)
+    let middleWorkspace = try store.grantWorkspace(path: middle.path)
     try runSQLite(
       databaseURL: store.databaseURL,
       sql:
         "UPDATE workspaces SET sort_order = 2 WHERE id = 'workspace-canonical'; UPDATE workspaces SET sort_order = 1 WHERE id = '\(middleWorkspace.id)';"
     )
-    let selectedWorkspace = try store.addWorkspace(path: alias.path)
+    let selectedWorkspace = try store.grantWorkspace(path: alias.path)
     XCTAssertEqual(selectedWorkspace.name, "Custom canonical name")
     for _ in 0..<2 {
       try store.prepare()
@@ -2078,18 +2078,18 @@ final class LogbookStoreCoverageTests: XCTestCase {
     try store.prepare()
     XCTAssertEqual(try store.list().map(\.id), ["claim"])
     XCTAssertEqual(try store.listWorkspaces().count, 2)
-    XCTAssertTrue(try store.listWorkspaces().allSatisfy(\.requiresReselection))
+    XCTAssertTrue(try store.listWorkspaces().allSatisfy(\.isUngranted))
     try FileManager.default.removeItem(at: selected)
     try FileManager.default.createDirectory(at: selected, withIntermediateDirectories: true)
     try store.prepare()
-    XCTAssertEqual(try store.listWorkspaces().first { $0.id == "legacy" }?.requiresReselection, true)
-    let authorized = try store.addWorkspace(path: selected.path)
+    XCTAssertEqual(try store.listWorkspaces().first { $0.id == "legacy" }?.isUngranted, true)
+    let authorized = try store.grantWorkspace(path: selected.path)
     XCTAssertEqual(authorized.id, "legacy")
     XCTAssertEqual(authorized.addedAt.timeIntervalSince1970, 10)
     XCTAssertTrue(authorized.aliases.isEmpty)
-    XCTAssertFalse(authorized.requiresReselection)
+    XCTAssertFalse(authorized.isUngranted)
     XCTAssertEqual(try store.list().map(\.id), ["claim"])
-    XCTAssertEqual(try store.listWorkspaces().first { $0.id == "other" }?.requiresReselection, true)
+    XCTAssertEqual(try store.listWorkspaces().first { $0.id == "other" }?.isUngranted, true)
     XCTAssertEqual(try store.repositoryPathForLookup(oldAlias.path), oldAlias.path)
   }
 
@@ -2105,7 +2105,7 @@ final class LogbookStoreCoverageTests: XCTestCase {
         PRAGMA user_version = 0;
         """)
     try store.prepare()
-    XCTAssertEqual(try store.listWorkspaces().first?.requiresReselection, true)
+    XCTAssertEqual(try store.listWorkspaces().first?.isUngranted, true)
     XCTAssertEqual(try store.repositoryPathForLookup(unavailable.path), unavailable.path)
     try FileManager.default.createDirectory(at: unavailable, withIntermediateDirectories: true)
     let nested = unavailable.appendingPathComponent("nested")
@@ -2113,10 +2113,10 @@ final class LogbookStoreCoverageTests: XCTestCase {
     try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
     try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: nested)
     try store.prepare()
-    XCTAssertEqual(try store.listWorkspaces().first?.requiresReselection, true)
+    XCTAssertEqual(try store.listWorkspaces().first?.isUngranted, true)
     XCTAssertEqual(try store.repositoryPathForLookup(alias.path), alias.path)
     XCTAssertEqual(try store.addWorkspace(path: unavailable.path).id, "legacy")
-    XCTAssertEqual(try store.listWorkspaces().first?.requiresReselection, false)
+    XCTAssertEqual(try store.listWorkspaces().first?.isUngranted, false)
     XCTAssertEqual(try store.repositoryPathForLookup(alias.path), canonicalWorkspacePath(nested.path))
   }
 
@@ -2139,7 +2139,7 @@ final class LogbookStoreCoverageTests: XCTestCase {
         """)
     try store.prepare()
     XCTAssertEqual(try store.listWorkspaces().map(\.id), ["alias-id", "later-id"])
-    XCTAssertEqual(try store.listWorkspaces().first?.requiresReselection, true)
+    XCTAssertEqual(try store.listWorkspaces().first?.isUngranted, true)
     let selected = try store.addWorkspace(path: alias.path)
     XCTAssertEqual(selected.id, "alias-id")
     XCTAssertEqual(selected.name, "Preserved legacy name")
@@ -2147,7 +2147,7 @@ final class LogbookStoreCoverageTests: XCTestCase {
     XCTAssertEqual(selected.addedAt.timeIntervalSince1970, 10)
     XCTAssertEqual(try store.listWorkspaces().map(\.id), ["alias-id", "later-id"])
     XCTAssertEqual(try store.listWorkspaces().first?.name, "Preserved legacy name")
-    XCTAssertFalse(selected.requiresReselection)
+    XCTAssertFalse(selected.isUngranted)
     XCTAssertNil(selected.lastScannedAt)
     XCTAssertNil(try store.listWorkspaces().first?.lastScannedAt)
   }
@@ -2168,7 +2168,7 @@ final class LogbookStoreCoverageTests: XCTestCase {
         PRAGMA user_version = 0;
         """)
     try store.prepare()
-    XCTAssertEqual(try store.listWorkspaces().first?.requiresReselection, true)
+    XCTAssertEqual(try store.listWorkspaces().first?.isUngranted, true)
     XCTAssertEqual(try store.listWorkspaces().first?.lastScannedAt?.timeIntervalSince1970, 35)
     try FileManager.default.createDirectory(at: unavailable, withIntermediateDirectories: true)
     let selected = try store.addWorkspace(path: unavailable.path)
@@ -2426,7 +2426,7 @@ extension LogbookStoreCoverageTests {
       }))
     try store.prepare()
     let fresh = LogbookStore(runtime: fixtureRuntime, databaseURL: setup.databaseURL)
-    XCTAssertEqual(try fresh.listWorkspaces().map(\.requiresReselection), [true])
+    XCTAssertEqual(try fresh.listWorkspaces().map(\.isUngranted), [true])
     XCTAssertEqual(Set(try fresh.list().map(\.id)), Set(["repository", "alias"]))
     XCTAssertEqual(try fresh.observeActivity(sessionID: "owner", harness: "codex", workingDirectory: repository.path), [])
     XCTAssertTrue(try fresh.list().allSatisfy { $0.harnessActivityAt == nil && $0.heartbeatAt.timeIntervalSince1970 == 3 })

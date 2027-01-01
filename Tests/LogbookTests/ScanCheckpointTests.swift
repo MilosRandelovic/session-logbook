@@ -76,7 +76,7 @@ final class ScanCheckpointTests: XCTestCase {
     try FileManager.default.createDirectory(at: directory.appendingPathComponent(".git"), withIntermediateDirectories: false)
     let head = String(repeating: "a", count: 40)
     let worktrees = inventory ?? "worktree \(directory.path)\nHEAD \(head)\nbranch refs/heads/feature\n\n"
-    var discovery = folderDiscovery(runtime: fixtureRuntime)
+    var discovery = GitDiscovery(runtime: fixtureRuntime)
     discovery.capture = { query in
       let output: String
       switch query.arguments {
@@ -97,6 +97,8 @@ final class ScanCheckpointTests: XCTestCase {
       }
       return SubprocessOutput(status: 0, standardOutput: Data(output.utf8), standardError: Data())
     }
-    return (directory, WorkspaceRoot(id: "root", path: directory.path, name: "root", addedAt: fixtureRuntime.now()), discovery)
+    let workspace = WorkspaceRoot(
+      id: "root", path: directory.path, name: "root", addedAt: fixtureRuntime.now(), repositories: [directory.path])
+    return (directory, workspace, discovery)
   }
 }

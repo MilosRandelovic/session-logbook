@@ -4,10 +4,54 @@ import Foundation
 @testable import LogbookCore
 @testable import LogbookMCP
 
-// These fixtures have no configuration file, so the workspaces a test puts in the store stay as they are.
+/// The workspaces a test puts in the store are written to a configuration file of its own too, so loading that file changes nothing.
 extension LogbookStore {
-  var fixtureConfiguration: ConfigurationStore {
-    ConfigurationStore(fileURL: databaseURL.deletingLastPathComponent().appendingPathComponent("config.yml"))
+  // Named after the database, because several fixtures keep theirs in one folder.
+  static func fixtureConfigurationURL(databasePath: String) -> URL { URL(fileURLWithPath: databasePath + ".config.yml") }
+  var fixtureConfiguration: ConfigurationStore { ConfigurationStore(fileURL: Self.fixtureConfigurationURL(databasePath: databaseURL.path)) }
+
+  @discardableResult func addWorkspace(path: String) throws -> WorkspaceRoot {
+    let workspace = try grantWorkspace(path: path)
+    try writeFixtureConfiguration()
+    try fixtureConfiguration.synchronize(self)
+    return try listWorkspaces().first { $0.id == workspace.id } ?? workspace
+  }
+
+  func removeWorkspace(id: String) throws { try rewriteWorkspaces { $0.filter { $0.id != id } } }
+
+  func reorderWorkspaces(ids: [String]) throws {
+    try rewriteWorkspaces { stored in ids.compactMap { id in stored.first { $0.id == id } } + stored.filter { !ids.contains($0.id) } }
+  }
+
+  private func rewriteWorkspaces(_ change: ([WorkspaceRoot]) -> [WorkspaceRoot]) throws {
+    try apply(LogbookConfiguration(workspaces: change(try listWorkspaces()).map { .init(name: $0.name, root: $0.path) }))
+    try writeFixtureConfiguration()
+  }
+
+  /// Names the only workspace’s folder by another path in the file, which is loaded with the next change made in the app.
+  func changeFixtureRoot(to folder: URL) throws {
+    try fixtureConfiguration.update { configuration in
+      configuration.workspaces.map { ConfigurationEdit.setWorkspace($0.name, .root(folder.path)) }
+    }
+  }
+
+  func writeFixtureConfigurationIfMissing() throws {
+    guard !FileManager.default.fileExists(atPath: fixtureConfiguration.fileURL.path), try !listWorkspaces().isEmpty else { return }
+    try writeFixtureConfiguration()
+  }
+
+  /// Writes the store’s workspaces, with the repositories now in their folders, as if the user had set them up in the file.
+  func writeFixtureConfiguration() throws {
+    let discovery = GitDiscovery(runtime: fixtureRuntime)
+    var names: Set<String> = []
+    let workspaces = try listWorkspaces().map { workspace in
+      var name = workspace.name
+      while !names.insert(name).inserted { name += " 2" }
+      let repositories = (try? discovery.repositories(below: URL(fileURLWithPath: workspace.path))) ?? []
+      return LogbookConfiguration.Workspace(name: name, root: workspace.path, repositories: repositories.map { .init(name: $0) })
+    }
+    let text = try workspaces.reduce("") { try LogbookConfiguration.editing($0, with: .addWorkspace($1)).text }
+    try Data((text.isEmpty ? LogbookConfiguration.emptyText : text).utf8).write(to: fixtureConfiguration.fileURL, options: .atomic)
   }
 }
 
@@ -16,6 +60,7 @@ extension LogbookModel {
     runtime: LogbookRuntime, store: LogbookStore, discovery: any WorkDiscovering, harnessActivityDiscovery: any HarnessActivityDiscovering,
     reviewService: ClaimReviewService? = nil
   ) {
+    try? store.writeFixtureConfigurationIfMissing()
     self.init(
       runtime: runtime, store: store, discovery: discovery, harnessActivityDiscovery: harnessActivityDiscovery,
       configuration: store.fixtureConfiguration, findRepositories: { try GitDiscovery(runtime: runtime).repositories(below: $0) },
@@ -30,6 +75,7 @@ extension MCPServer {
     serverVersion: String, channelEnabled: Bool = false, grokMonitorExecutable: URL? = nil,
     queueCodexMessage: (@Sendable (_ sessionID: String, _ notice: String) throws -> Bool)? = nil
   ) {
+    try? store.writeFixtureConfigurationIfMissing()
     self.init(
       store: store, configuration: store.fixtureConfiguration, environment: environment, now: now, discovery: discovery,
       harnessActivityDiscovery: harnessActivityDiscovery, writeResponse: writeResponse, serverVersion: serverVersion,
@@ -37,32 +83,30 @@ extension MCPServer {
   }
 }
 
-/// Discovery over every repository below the workspace folders, for tests that are about what a scan makes of a repository.
-func folderDiscovery(runtime: LogbookRuntime, maximumDepth: Int = 4) -> GitDiscovery {
-  var discovery = GitDiscovery(runtime: runtime, maximumDepth: maximumDepth)
-  discovery.repositorySource = .folders
-  return discovery
+/// The product's scan over workspaces that list every repository in their folder, for tests that are about what a scan makes of a repository.
+extension GitDiscovery {
+  func scanFolders(in workspaces: [WorkspaceRoot]) -> DiscoveryScan<DiscoveredWork> { scan(in: workspaces.map(listing)) }
+  func discoverFolders(in workspaces: [WorkspaceRoot]) -> [DiscoveredWork] { scanFolders(in: workspaces).items }
+
+  private func listing(_ workspace: WorkspaceRoot) -> WorkspaceRoot {
+    let folder = URL(fileURLWithPath: workspace.path)
+    // Without this discovery's other observers, which are there for the scan itself.
+    var listing = GitDiscovery(runtime: fixtureRuntime, maximumDepth: maximumDepth)
+    listing.enumerateDirectory = enumerateDirectory
+    listing.finderMetadata = finderMetadata
+    let names = try? listing.repositories(below: folder)
+    var listed = workspace
+    listed.repositories = (names ?? []).map { workspace.path + "/" + $0 }
+    if FileManager.default.fileExists(atPath: folder.appendingPathComponent(".git").path) { listed.repositories = [workspace.path] }
+    return listed
+  }
 }
 
-extension LogbookStore {
-  func removeWorkspace(id: String) throws { try rewriteWorkspaces { $0.filter { $0.id != id } } }
+/// The same scan for a model or a server.
+struct FolderDiscovery: WorkDiscovering {
+  let discovery: GitDiscovery
 
-  func reorderWorkspaces(ids: [String]) throws {
-    try rewriteWorkspaces { stored in ids.compactMap { id in stored.first { $0.id == id } } + stored.filter { !ids.contains($0.id) } }
-  }
+  init(_ discovery: GitDiscovery = GitDiscovery(runtime: fixtureRuntime)) { self.discovery = discovery }
 
-  private func rewriteWorkspaces(_ change: ([WorkspaceRoot]) -> [WorkspaceRoot]) throws {
-    try apply(LogbookConfiguration(workspaces: change(try listWorkspaces()).map { .init(name: $0.name, root: $0.path) }))
-  }
-
-  /// Writes the store’s current workspaces to its configuration file, as if the user had set them up there.
-  func writeFixtureConfiguration() throws {
-    let discovery = GitDiscovery(runtime: fixtureRuntime)
-    let workspaces = try listWorkspaces().map { workspace in
-      LogbookConfiguration.Workspace(
-        name: workspace.name, root: workspace.path,
-        repositories: try discovery.repositories(below: URL(fileURLWithPath: workspace.path)).map { .init(name: $0) })
-    }
-    try fixtureConfiguration.update { _ in workspaces.map { .addWorkspace($0) } }
-  }
+  func scan(in workspaces: [WorkspaceRoot]) -> DiscoveryScan<DiscoveredWork> { discovery.scanFolders(in: workspaces) }
 }

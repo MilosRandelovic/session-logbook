@@ -40,7 +40,7 @@ final class MaintenanceSafetyCoverageTests: XCTestCase {
     let claim = try registerWork(
       in: fixture.store, repositoryPath: fixture.repository.path, branch: "feature/finished", worktreePath: fixture.checkout.path)
     let model = LogbookModel(
-      runtime: fixtureRuntime, store: fixture.store, discovery: folderDiscovery(runtime: fixtureRuntime),
+      runtime: fixtureRuntime, store: fixture.store, discovery: FolderDiscovery(GitDiscovery(runtime: fixtureRuntime)),
       harnessActivityDiscovery: HarnessActivityDiscovery(
         runtime: fixtureRuntime, codexSessionsURL: fixture.directory.appendingPathComponent("no-codex"),
         claudeProjectsURL: fixture.directory.appendingPathComponent("no-claude")))

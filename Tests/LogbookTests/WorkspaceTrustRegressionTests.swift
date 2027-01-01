@@ -482,7 +482,7 @@ final class WorkspaceTrustRegressionTests: XCTestCase {
     try initializeRepository(at: repository)
     try runGit(["branch", "feature/merged"], at: repository)
     let root = WorkspaceRoot(id: "root", path: directory.path, name: "root", addedAt: fixtureRuntime.now())
-    var discovery = folderDiscovery(runtime: fixtureRuntime)
+    var discovery = GitDiscovery(runtime: fixtureRuntime)
     let capture = discovery.capture
     discovery.capture = { query in
       if query.arguments.prefix(2) == ["worktree", "list"] {
@@ -490,7 +490,7 @@ final class WorkspaceTrustRegressionTests: XCTestCase {
       }
       return try capture(query)
     }
-    let failed = discovery.scan(in: [root])
+    let failed = discovery.scanFolders(in: [root])
     XCTAssertEqual(Set(failed.items.map(\.branch)), Set(["main", "feature/merged"]))
     XCTAssertTrue(failed.items.allSatisfy { !$0.isDirty && $0.workingTreeActivityAt == nil })
     XCTAssertTrue(failed.diagnostics.contains("Git worktree failed in \(repository.path) (exit 19)"))
@@ -500,7 +500,7 @@ final class WorkspaceTrustRegressionTests: XCTestCase {
       }
       return try capture(query)
     }
-    let empty = discovery.scan(in: [root])
+    let empty = discovery.scanFolders(in: [root])
     XCTAssertEqual(Set(empty.items.map(\.branch)), Set(["main", "feature/merged"]))
     XCTAssertTrue(empty.diagnostics.contains { $0.contains("worktree inventory") }, "\(empty.diagnostics)")
   }
@@ -515,21 +515,15 @@ final class WorkspaceTrustRegressionTests: XCTestCase {
     let moved = directory.appendingPathComponent("moved")
     try initializeRepository(at: nested)
     try initializeRepository(at: valid)
-    try Data("dirty\n".utf8).write(to: nested.appendingPathComponent("README.md"))
-    try Data("dirty\n".utf8).write(to: valid.appendingPathComponent("README.md"))
     try Data().write(to: ancestor.appendingPathComponent("z-trigger"))
-    let workspace = WorkspaceRoot(id: "root", path: root.path, name: "root", addedAt: fixtureRuntime.now())
-    let control = folderDiscovery(runtime: fixtureRuntime).scan(in: [workspace])
-    XCTAssertEqual(Set(control.items.map(\.repositoryName)), Set(["repo", "z-valid"]))
-    var discovery = folderDiscovery(runtime: fixtureRuntime)
+    XCTAssertEqual(try GitDiscovery(runtime: fixtureRuntime).repositories(below: root), ["a-ancestor/repo", "z-valid"])
+    var discovery = GitDiscovery(runtime: fixtureRuntime)
     discovery.entryWillInspect = { entry in
       guard entry.path == ancestor.appendingPathComponent("z-trigger").path else { return }
       try? FileManager.default.moveItem(at: ancestor, to: moved)
       try? FileManager.default.createDirectory(at: ancestor, withIntermediateDirectories: true)
     }
-    let scan = discovery.scan(in: [workspace])
-    XCTAssertEqual(scan.items.map(\.repositoryName), ["z-valid"])
-    XCTAssertTrue(scan.diagnostics.contains("Directory changed during workspace scan: \(ancestor.path)"))
+    XCTAssertEqual(try discovery.repositories(below: root), ["z-valid"])
   }
 
   private struct HarnessFixture {

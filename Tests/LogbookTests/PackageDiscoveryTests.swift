@@ -12,7 +12,7 @@ final class PackageDiscoveryTests: XCTestCase {
     let repositories = [root.appendingPathComponent("a/repo"), root.appendingPathComponent("z/repo")]
     for repository in repositories { try initializeRepository(at: repository, branch: "feature/same") }
     let workspace = WorkspaceRoot(id: "root", path: root.path, name: "root", addedAt: .distantPast)
-    let baseline = folderDiscovery(runtime: fixtureRuntime).scan(in: [workspace])
+    let baseline = GitDiscovery(runtime: fixtureRuntime).scanFolders(in: [workspace])
     XCTAssertEqual(baseline.items.count, 2)
     XCTAssertTrue(baseline.diagnostics.isEmpty, "\(baseline.diagnostics)")
     let expectedIDs = repositories.map {
@@ -39,9 +39,9 @@ final class PackageDiscoveryTests: XCTestCase {
       XCTAssertNil(row.workingTreeActivityAt)
       XCTAssertFalse(row.isOutsideWorkspace)
     }
-    var benign = folderDiscovery(runtime: fixtureRuntime)
+    var benign = GitDiscovery(runtime: fixtureRuntime)
     benign.finderMetadata.read = { _, _ in (-1, ENOATTR) }
-    let control = benign.scan(in: [workspace])
+    let control = benign.scanFolders(in: [workspace])
     XCTAssertEqual(control.items, baseline.items)
     XCTAssertEqual(control.diagnostics, baseline.diagnostics)
   }
@@ -80,7 +80,7 @@ final class PackageDiscoveryTests: XCTestCase {
     }
     let targets = try [workspaceURL, codex, claude].map { try OwnedDirectory.open(path: $0.appendingPathComponent("a-target").path) }
     let workspace = WorkspaceRoot(id: "root", path: workspaceURL.path, name: "root", addedAt: .distantPast)
-    let gitControl = folderDiscovery(runtime: fixtureRuntime).scan(in: [workspace])
+    let gitControl = GitDiscovery(runtime: fixtureRuntime).scanFolders(in: [workspace])
     let harnessControl = HarnessActivityDiscovery(runtime: fixtureRuntime, codexSessionsURL: codex, claudeProjectsURL: claude).scan(
       in: [workspace], since: .distantPast)
     XCTAssertEqual(Set(gitControl.items.map(\.repositoryPath)), Set([targetRepository.path, validRepository.path]))
@@ -121,9 +121,9 @@ final class PackageDiscoveryTests: XCTestCase {
         }
       }
     }
-    var git = folderDiscovery(runtime: fixtureRuntime)
+    var git = GitDiscovery(runtime: fixtureRuntime)
     git.finderMetadata = operations
-    let gitScan = git.scan(in: [workspace])
+    let gitScan = git.scanFolders(in: [workspace])
     var harness = HarnessActivityDiscovery(runtime: fixtureRuntime, codexSessionsURL: codex, claudeProjectsURL: claude)
     harness.finderMetadata = operations
     let harnessScan = harness.scan(in: [workspace], since: .distantPast)
@@ -155,7 +155,7 @@ final class PackageDiscoveryTests: XCTestCase {
           ? contextualError(NSError(domain: NSPOSIXErrorDomain, code: Int(errorNumber)), operation: "Inspect package metadata for \(path)")
             .localizedDescription : LogbookError.invalid("Unreadable Finder metadata for \(path)").localizedDescription
       }
-      XCTAssertEqual(gitScan.diagnostics, ["Could not inspect \(targets[0].url.path): \(description(targets[0].url.path))"])
+      XCTAssertTrue(gitScan.diagnostics.isEmpty, "A repository the walk can’t offer is never listed")
       XCTAssertEqual(
         harnessScan.diagnostics,
         [
@@ -209,7 +209,7 @@ final class PackageDiscoveryTests: XCTestCase {
       }
     }
     let workspace = WorkspaceRoot(id: "root", path: workspaceURL.path, name: "root", addedAt: fixtureRuntime.now())
-    let gitScan = folderDiscovery(runtime: fixtureRuntime).scan(in: [workspace])
+    let gitScan = GitDiscovery(runtime: fixtureRuntime).scanFolders(in: [workspace])
     XCTAssertEqual(gitScan.items.map(\.repositoryPath), [canonicalPath(ordinaryRepository)])
     XCTAssertEqual(gitScan.items.map(\.branch), ["feature/work"])
     XCTAssertTrue(gitScan.diagnostics.isEmpty, "\(gitScan.diagnostics)")

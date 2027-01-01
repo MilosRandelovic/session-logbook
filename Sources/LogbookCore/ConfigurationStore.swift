@@ -1,5 +1,10 @@
 import Foundation
 
+public extension ConfigurationError {
+  static let changedElsewhere = ConfigurationError(
+    line: nil, message: "The configuration file was changed elsewhere. Logbook has loaded it again; make your change once more.")
+}
+
 /// The configuration file on disk. The app and every server process read the same one, and only the app writes it.
 public final class ConfigurationStore: Sendable {
   public struct Document: Equatable, Sendable {
@@ -8,12 +13,13 @@ public final class ConfigurationStore: Sendable {
   }
 
   public let fileURL: URL
-  // Held from reading the file to replacing it, so two changes made at once in this process follow each other.
+  // Held from reading the file to replacing it, so two changes made at once through this store follow each other. The app shares one store
+  // between everything that changes the file.
   private let writing = NSLock()
 
   public init(fileURL: URL) { self.fileURL = fileURL }
 
-  /// Nil when there is no file, which leaves whatever was last loaded in use.
+  /// Nil when there is no file.
   public func read() throws -> Document? {
     guard let text = try readText() else { return nil }
     return Document(text: text, configuration: try LogbookConfiguration(text: text))
@@ -34,27 +40,39 @@ public final class ConfigurationStore: Sendable {
   /// The store is compared with the file each time. Remembering which file was last loaded would miss another process that read the file just
   /// before a change and stored the older workspaces just after it.
   public func synchronize(_ store: LogbookStore) throws {
-    guard let document = try read() else { return }
-    try store.apply(document.configuration)
+    if let document = try document(for: store) { try store.apply(document.configuration) }
+  }
+
+  /// Nil when there is nothing to load and nothing was loaded before. A missing or blank file while the store has workspaces throws instead: it is
+  /// more likely a file that went away than a wish to remove them all, a scan without its list of repositories would look at nothing and still
+  /// seem complete, and a change made without it would start a new file that holds nothing else.
+  public func document(for store: LogbookStore) throws -> Document? {
+    if let document = try read(), try !LogbookConfiguration.isBlank(document.text) { return document }
+    guard try store.listWorkspaces().isEmpty else {
+      let path = (fileURL.path as NSString).abbreviatingWithTildeInPath
+      throw ConfigurationError(
+        line: nil, message: "There is no configuration in \(path). Restore the file, or add your workspaces again in Settings.")
+    }
+    return nil
   }
 
   /// The document the edit was made against is compared with the file first, so a change made elsewhere in the meantime is never overwritten.
   public func edit(_ edit: ConfigurationEdit, of document: Document?) throws -> Document {
-    try writing.withLock { try writeEdit(edit, of: document) }
+    let edited = try LogbookConfiguration.editing(document?.text ?? "", with: edit)
+    try writing.withLock { try write(edited.text, replacing: document?.text) }
+    return Document(text: edited.text, configuration: edited.configuration)
   }
 
-  /// Makes the changes that `edits` works out from the file as it is now.
+  /// Makes all the changes that `edits` works out from the file as it is now, or none of them.
   public func update(_ edits: (_ configuration: LogbookConfiguration) throws -> [ConfigurationEdit]) throws {
     try writing.withLock {
-      var document = try read()
-      for edit in try edits(document?.configuration ?? LogbookConfiguration()) { document = try writeEdit(edit, of: document) }
+      let document = try read()
+      let edits = try edits(document?.configuration ?? LogbookConfiguration())
+      guard !edits.isEmpty else { return }
+      try write(
+        try edits.reduce(document?.text ?? "") { text, edit in try LogbookConfiguration.editing(text, with: edit).text },
+        replacing: document?.text)
     }
-  }
-
-  private func writeEdit(_ edit: ConfigurationEdit, of document: Document?) throws -> Document {
-    let edited = try LogbookConfiguration.editing(document?.text ?? "", with: edit)
-    try write(edited.text, replacing: document?.text)
-    return Document(text: edited.text, configuration: edited.configuration)
   }
 
   public func save(_ text: String, replacing previous: String?) throws -> Document {
@@ -64,10 +82,7 @@ public final class ConfigurationStore: Sendable {
   }
 
   private func write(_ text: String, replacing previous: String?) throws {
-    guard try readText() == previous else {
-      throw ConfigurationError(
-        line: nil, message: "The configuration file was changed elsewhere. Logbook has loaded it again; make your change once more.")
-    }
+    guard try readText() == previous else { throw ConfigurationError.changedElsewhere }
     // The file can be a link into a dotfiles repository. Replacing the link would cut that repository off from later changes.
     let destination = fileURL.resolvingSymlinksInPath()
     try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)

@@ -98,7 +98,7 @@ final class OwnedDirectoryUnicodeTests: XCTestCase {
     try initializeRepository(at: hidden, branch: "feature/work")
     try initializeRepository(at: workspaceURL.appendingPathComponent(".\u{0301}directory/repo"), branch: "feature/nested-hidden")
     let workspace = WorkspaceRoot(id: "root", path: workspaceURL.path, name: "root", addedAt: .distantPast)
-    let git = folderDiscovery(runtime: fixtureRuntime).scan(in: [workspace])
+    let git = GitDiscovery(runtime: fixtureRuntime).scanFolders(in: [workspace])
     XCTAssertEqual(git.items.map(\.repositoryPath), [valid.path], "Hidden combining-mark repository must be excluded")
     XCTAssertEqual(git.items.map(\.branch), ["feature/work"])
     XCTAssertTrue(git.diagnostics.isEmpty, "\(git.diagnostics)")

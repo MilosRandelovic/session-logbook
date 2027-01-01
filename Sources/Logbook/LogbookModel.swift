@@ -762,6 +762,7 @@ struct CleanupPresentation: Identifiable {
     async throws
   {
     try await ownedBackgroundTask { [store, configuration] in
+      _ = try configuration.document(for: store)
       try configuration.update(edits)
       try configuration.synchronize(store)
     }

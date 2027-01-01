@@ -380,7 +380,7 @@ final class MCPServerTests: XCTestCase {
     let runtime = LogbookRuntime(
       now: fixtureRuntime.now, monotonicNow: fixtureRuntime.monotonicNow, wait: fixtureRuntime.wait, sleep: fixtureRuntime.sleep,
       environment: environment)
-    let discovery = try folderDiscovery(runtime: runtime).capture(GitDiscoveryQuery(directory: directory, arguments: arguments))
+    let discovery = try GitDiscovery(runtime: runtime).capture(GitDiscoveryQuery(directory: directory, arguments: arguments))
     XCTAssertEqual(discovery.status, 1, "Actual GitDiscovery default must isolate owned user configuration")
     XCTAssertTrue(discovery.standardOutput.isEmpty)
     let checkout = try GitCheckoutDiscovery(runtime: runtime).capture(
@@ -462,7 +462,7 @@ final class MCPServerTests: XCTestCase {
       } else {
         oldAliasClaim = nil
       }
-      let baseline = folderDiscovery(runtime: fixtureRuntime).scan(in: try store.listWorkspaces())
+      let baseline = GitDiscovery(runtime: fixtureRuntime).scanFolders(in: try store.listWorkspaces())
       XCTAssertTrue(baseline.items.contains { $0.branch == "main" && $0.isDirty && $0.detectedActivityAt != nil })
       XCTAssertNotNil(
         ActivityReconciler().merge(
@@ -727,7 +727,7 @@ final class MCPServerTests: XCTestCase {
     let harness = HarnessActivityDiscovery(runtime: fixtureRuntime, codexSessionsURL: codex, claudeProjectsURL: claude)
     let model = LogbookModel(
       runtime: fixtureRuntime.replacingNow({ evaluatedAt }), store: store,
-      discovery: folderDiscovery(runtime: fixtureRuntime.replacingNow({ evaluatedAt })), harnessActivityDiscovery: harness)
+      discovery: GitDiscovery(runtime: fixtureRuntime.replacingNow({ evaluatedAt })), harnessActivityDiscovery: harness)
     await model.refresh()
     XCTAssertNil(model.errorMessage)
     XCTAssertTrue(model.discoveryDiagnostics.isEmpty)
@@ -836,6 +836,10 @@ final class MCPServerTests: XCTestCase {
     XCTAssertEqual(broken["scanComplete"] as? Bool, false)
     XCTAssertTrue((broken["scanDiagnostics"] as? [String])?.first?.contains("Line 3: “nome” isn’t a setting here") == true, "\(broken)")
     XCTAssertEqual(try store.listWorkspaces().map(\.name), ["w"])
+    try Data("# emptied\n".utf8).write(to: configuration.fileURL)
+    let emptied = try list()
+    XCTAssertEqual(emptied["scanComplete"] as? Bool, false)
+    XCTAssertTrue((emptied["scanDiagnostics"] as? [String])?.first?.contains("There is no configuration in") == true, "\(emptied)")
   }
 
   func testMutationsSkipFullWorkspaceDiscoveryWhileListWorkRunsIt() throws {

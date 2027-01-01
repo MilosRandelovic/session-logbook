@@ -94,7 +94,7 @@ extension LogbookConfiguration {
   }
 
   /// True for a file that holds at most comments.
-  private static func isBlank(_ text: String) throws -> Bool {
+  static func isBlank(_ text: String) throws -> Bool {
     if case .empty = try YAMLReader.read(text).content { return true }
     return false
   }
@@ -136,9 +136,9 @@ private struct ConfigurationTextEditor {
     }
     switch edit {
     case .addWorkspace(let workspace): try append(block(workspace), to: "workspaces") { try $0.document() }
-    case .removeWorkspace(let name): remove(try workspaceNode(index(name)))
+    case .removeWorkspace(let name): _ = take(try workspaceNode(index(name)))
     case .moveWorkspace(let name, let position):
-      let moved = take(try workspaceNode(index(name)), withComment: true)
+      let moved = take(try workspaceNode(index(name)))
       let others = try document()["workspaces"]?.value.items ?? []
       if position < others.count {
         lines.insert(contentsOf: moved, at: commentStart(of: others[max(position, 0)]))
@@ -160,13 +160,13 @@ private struct ConfigurationTextEditor {
     case .removeRepository(let name, let workspace):
       let index = index(workspace)
       try useBlockList("repositories") { try $0.workspaceNode(index) }
-      remove(try repositoryNode(repositoryIndex(name, in: index), workspace: index))
+      _ = take(try repositoryNode(repositoryIndex(name, in: index), workspace: index))
     case .moveRepository(let name, let source, let destination):
       let (from, to) = (index(source), index(destination))
       try useBlockList("repositories") { try $0.workspaceNode(from) }
       let node = try repositoryNode(repositoryIndex(name, in: from), workspace: from)
       let indent = try dashIndent("repositories") { try $0.workspaceNode(from) }
-      let moved = take(node, withComment: true).map { String($0.dropFirst(min(indent, $0.prefix { $0 == " " }.count))) }
+      let moved = take(node).map { String($0.dropFirst(min(indent, $0.prefix { $0 == " " }.count))) }
       try append(moved, to: "repositories") { try $0.workspaceNode(to) }
     case .setRepository(let name, let workspace, let setting):
       let index = index(workspace)
@@ -312,17 +312,15 @@ private struct ConfigurationTextEditor {
     lines.insert(contentsOf: items.map { indent + "- " + YAMLWriter.scalar($0) }, at: entry.endLine)
   }
 
-  private mutating func remove(_ node: YAMLNode) { lines.removeSubrange(node.line..<node.endLine) }
-
-  /// Comment lines directly above an item describe it, so they move with it.
+  /// Comment lines directly above an item describe it, so they move and leave with it.
   private func commentStart(of node: YAMLNode) -> Int {
     var start = node.line
     while start > 0, lines[start - 1].trimmingCharacters(in: .whitespaces).hasPrefix("#") { start -= 1 }
     return start
   }
 
-  private mutating func take(_ node: YAMLNode, withComment: Bool) -> [String] {
-    let range = (withComment ? commentStart(of: node) : node.line)..<node.endLine
+  private mutating func take(_ node: YAMLNode) -> [String] {
+    let range = commentStart(of: node)..<node.endLine
     let taken = Array(lines[range])
     lines.removeSubrange(range)
     return taken

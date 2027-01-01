@@ -56,10 +56,7 @@ public struct ScanDiagnostic: Equatable, Sendable {
 public func discoveryRootIdentity(_ roots: [WorkspaceRoot]) -> [String: [String]] {
   Dictionary(
     uniqueKeysWithValues: roots.map {
-      (
-        $0.id,
-        [$0.path, $0.requiresReselection ? "requires-reselection" : "authorized"] + $0.aliases.sorted() + ["repositories"] + $0.repositories
-      )
+      ($0.id, [$0.path, $0.isUngranted ? "ungranted" : "authorized"] + $0.aliases.sorted() + ["repositories"] + $0.repositories)
     })
 }
 

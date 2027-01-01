@@ -159,7 +159,7 @@ final class LogbookStoreTests: XCTestCase {
     try runGit(["worktree", "add", externalWorktreeURL.path, "feature/external"], at: repositoryURL)
 
     let workspace = WorkspaceRoot(id: "workspace-1", path: workspaceURL.path, name: "workspace", addedAt: fixtureRuntime.now())
-    let items = folderDiscovery(runtime: fixtureRuntime, maximumDepth: 3).discover(in: [workspace])
+    let items = GitDiscovery(runtime: fixtureRuntime, maximumDepth: 3).discoverFolders(in: [workspace])
 
     let export = try XCTUnwrap(items.first { $0.branch == "feature/export" })
     XCTAssertEqual(export.repositoryName, "example-repo")

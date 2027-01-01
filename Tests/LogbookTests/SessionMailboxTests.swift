@@ -25,6 +25,7 @@ final class MailboxFixture: Sendable {
       workID: sender.id, expectedAddress: SessionAddress(harness: sender.harness, sessionID: sender.sessionID), delivery: .pull)
     _ = try store.openInbox(
       workID: recipient.id, expectedAddress: SessionAddress(harness: recipient.harness, sessionID: recipient.sessionID), delivery: .pull)
+    try store.writeFixtureConfiguration()
   }
 
   func send(requestID: String = "request", text: String = "What is the schema?") throws -> SessionMessage {

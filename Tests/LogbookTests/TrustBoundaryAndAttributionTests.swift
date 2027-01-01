@@ -157,15 +157,15 @@ final class TrustBoundaryAndAttributionTests: XCTestCase {
     XCTAssertEqual(authorized.harnessActivityAt, hookAt, "hook positive control")
 
     var unproven = workspace
-    unproven.requiresReselection = true
+    unproven.isUngranted = true
     XCTAssertTrue(workspace.hasStablePath)
     XCTAssertFalse(unproven.hasStablePath)
-    let requiresReselection = reconciler.merge(
+    let isUngranted = reconciler.merge(
       items: [claim], discoveries: [], harnessActivity: [transcript], workspaces: [unproven], evaluatedAt: activityAt.addingTimeInterval(60)
     )[0]
-    XCTAssertNil(requiresReselection.observedActivityAt, "requires reselection at consumption")
-    XCTAssertEqual(requiresReselection.harnessActivityAt, hookAt, "requires reselection retains hook")
-    XCTAssertEqual(requiresReselection.heartbeatAt, claim.heartbeatAt)
+    XCTAssertNil(isUngranted.observedActivityAt, "requires reselection at consumption")
+    XCTAssertEqual(isUngranted.harnessActivityAt, hookAt, "requires reselection retains hook")
+    XCTAssertEqual(isUngranted.heartbeatAt, claim.heartbeatAt)
     XCTAssertEqual(try store.item(id: claim.id), claim)
 
     let moved = directory.appendingPathComponent("moved", isDirectory: true)

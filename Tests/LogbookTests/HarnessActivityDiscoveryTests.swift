@@ -911,7 +911,7 @@ final class HarnessActivityDiscoveryTests: XCTestCase {
         "{\"type\":\"session_meta\",\"payload\":{\"id\":\"\(session)\",\"cwd\":\"\(fixture.repository.path)\"}}",
         to: fixture.codex.appendingPathComponent("\(session).jsonl"), modifiedAt: date)
     }
-    let display = folderDiscovery(runtime: fixtureRuntime).scan(in: [fixture.workspace])
+    let display = GitDiscovery(runtime: fixtureRuntime).scanFolders(in: [fixture.workspace])
     XCTAssertFalse(display.items.contains { $0.worktreePath == fixture.repository.path && $0.branch == "main" })
     let scan = fixture.discovery.scan(in: [fixture.workspace], since: .distantPast)
     XCTAssertEqual(scan.items.count, 2)
@@ -941,7 +941,7 @@ final class HarnessActivityDiscoveryTests: XCTestCase {
         "{\"type\":\"session_meta\",\"payload\":{\"id\":\"\(session)\",\"cwd\":\"\(nested.path)\"}}",
         to: fixture.codex.appendingPathComponent("\(session).jsonl"), modifiedAt: date)
     }
-    let display = folderDiscovery(runtime: fixtureRuntime).scan(in: [fixture.workspace])
+    let display = GitDiscovery(runtime: fixtureRuntime).scanFolders(in: [fixture.workspace])
     XCTAssertFalse(display.items.contains { $0.repositoryPath == nested.path })
     let scan = fixture.discovery.scan(in: [fixture.workspace], since: .distantPast)
     XCTAssertEqual(scan.items.count, 2)

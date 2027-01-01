@@ -98,6 +98,12 @@ import Observation
       document = try configuration.save(code, replacing: unreadableText ?? document?.text)
       unreadableText = nil
       finishChange(after: nil)
+    } catch let error as ConfigurationError where error == .changedElsewhere {
+      let text = code
+      readFile()
+      code = text
+      errorMessage =
+        "The file was changed elsewhere, so your text isn’t saved yet. Save again to replace that change, or Revert to load it."
     } catch { errorMessage = error.localizedDescription }
   }
 

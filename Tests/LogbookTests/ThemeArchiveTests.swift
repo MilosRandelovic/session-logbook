@@ -74,7 +74,7 @@ final class ThemeArchiveTests: XCTestCase {
       history.append(try store.update(id: closed.id, status: .completed))
     }
     let model = LogbookModel(
-      runtime: fixtureRuntime.replacingNow({ now }), store: store, discovery: folderDiscovery(runtime: fixtureRuntime),
+      runtime: fixtureRuntime.replacingNow({ now }), store: store, discovery: FolderDiscovery(GitDiscovery(runtime: fixtureRuntime)),
       harnessActivityDiscovery: HarnessActivityDiscovery(
         runtime: fixtureRuntime, codexSessionsURL: directory.appendingPathComponent("no-codex"),
         claudeProjectsURL: directory.appendingPathComponent("no-claude")))

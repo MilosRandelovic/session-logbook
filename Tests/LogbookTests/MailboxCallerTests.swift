@@ -63,8 +63,8 @@ final class MailboxCallerTests: XCTestCase {
     var hooks = LogbookStoreTestHooks()
     hooks.connectionPrepared = { database in
       let connection = counter.next()
-      // Connection 1 opens the inbox; idle reads fail/fail/succeed/fail/fail, so connection 4 is recovery.
-      if connection != 1 && connection != 4 {
+      // Connection 1 loads the configuration and 2 opens the inbox; idle reads fail/fail/succeed/fail/fail, so connection 5 is recovery.
+      if connection > 2 && connection != 5 {
         do { try f.store.executeRaw(database, sql: "PRAGMA query_only = ON") } catch { XCTFail("Cannot prepare read failure: \(error)") }
       }
     }

@@ -168,15 +168,17 @@ public struct WorkspaceRoot: Identifiable, Codable, Hashable, Sendable {
   public let addedAt: Date
   public var lastScannedAt: Date?
   public var aliases: [String] = []
-  public var requiresReselection: Bool = false
+  /// True while the workspace is shown but never read: its folder isn’t on this Mac, or an old version stored it without proof of what was
+  /// selected. Loading a configuration that names the folder grants it once the folder is there.
+  public var isUngranted: Bool = false
   /// Absolute paths of the repositories the configuration lists here, in its order. Discovery looks at these and nowhere else.
   public var repositories: [String] = []
 
-  private enum CodingKeys: String, CodingKey { case id, path, name, addedAt, lastScannedAt, aliases, requiresReselection, repositories }
+  private enum CodingKeys: String, CodingKey { case id, path, name, addedAt, lastScannedAt, aliases, isUngranted, repositories }
 
   public init(
-    id: String, path: String, name: String, addedAt: Date, lastScannedAt: Date? = nil, aliases: [String] = [],
-    requiresReselection: Bool = false, repositories: [String] = []
+    id: String, path: String, name: String, addedAt: Date, lastScannedAt: Date? = nil, aliases: [String] = [], isUngranted: Bool = false,
+    repositories: [String] = []
   ) {
     self.repositories = repositories
     self.id = id
@@ -185,7 +187,7 @@ public struct WorkspaceRoot: Identifiable, Codable, Hashable, Sendable {
     self.addedAt = addedAt
     self.lastScannedAt = lastScannedAt
     self.aliases = aliases
-    self.requiresReselection = requiresReselection
+    self.isUngranted = isUngranted
   }
 
   public init(from decoder: any Decoder) throws {
@@ -195,7 +197,7 @@ public struct WorkspaceRoot: Identifiable, Codable, Hashable, Sendable {
       name: try values.decode(String.self, forKey: .name), addedAt: try values.decode(Date.self, forKey: .addedAt),
       lastScannedAt: try values.decodeIfPresent(Date.self, forKey: .lastScannedAt),
       aliases: try values.decodeIfPresent([String].self, forKey: .aliases) ?? [],
-      requiresReselection: try values.decodeIfPresent(Bool.self, forKey: .requiresReselection) ?? false,
+      isUngranted: try values.decodeIfPresent(Bool.self, forKey: .isUngranted) ?? false,
       repositories: try values.decodeIfPresent([String].self, forKey: .repositories) ?? [])
   }
 }

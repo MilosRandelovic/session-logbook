@@ -613,7 +613,8 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     await model.refresh()
     XCTAssertEqual(Set(model.items.map(\.id)), Set([canonical.id, aliased.id]))
     XCTAssertEqual(model.currentCount, 1)
-    model.addWorkspaces([alias])
+    try store.changeFixtureRoot(to: alias)
+    model.addWorkspaces([])
     try await waitUntil { discovery.count == 2 }
     XCTAssertTrue(model.isDiscovering)
     XCTAssertEqual(model.workspaces.map(\.id), [workspace.id])
@@ -799,6 +800,42 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     XCTAssertTrue(model.items.allSatisfy { $0.observedActivityAt == nil })
   }
 
+  func testRefreshLoadsAChangedFileAndReportsOneItCannotUseUntilItIsCorrected() async throws {
+    let (store, directory) = try makeTemporaryStore(now: fixtureRuntime.now)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let roots = ["first", "second"].map { directory.appendingPathComponent($0) }
+    for root in roots { try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true) }
+    let first = try store.addWorkspace(path: roots[0].path)
+    let model = LogbookModel(
+      runtime: fixtureRuntime, store: store, discovery: StubDiscovery(items: []), harnessActivityDiscovery: StubHarnessActivityDiscovery())
+    await model.refresh()
+    XCTAssertEqual(model.sidebarScanStatus, .ready)
+    let file = store.fixtureConfiguration.fileURL
+    try store.fixtureConfiguration.update { _ in [.addWorkspace(.init(name: "added", root: roots[1].path))] }
+    let changed = try Data(contentsOf: file)
+    await model.refresh()
+    XCTAssertEqual(model.workspaces.map(\.name), [first.name, "added"])
+
+    try Data("version: 1\nworkspaces: nope\n".utf8).write(to: file)
+    await model.refresh()
+    XCTAssertEqual(model.sidebarScanStatus, .configurationError("Line 2: “workspaces” must be a list."))
+    XCTAssertEqual(model.workspaces.map(\.name), [first.name, "added"])
+
+    try FileManager.default.removeItem(at: file)
+    await model.refresh()
+    guard case .configurationError(let missing) = model.sidebarScanStatus else { return XCTFail("\(model.sidebarScanStatus)") }
+    XCTAssertTrue(missing.hasPrefix("There is no configuration in "), missing)
+    model.removeWorkspace(try XCTUnwrap(model.workspaces.last))
+    try await waitUntil { model.errorMessage != nil }
+    XCTAssertEqual(model.errorMessage, missing)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), "A change must not start a file without the other workspaces")
+    XCTAssertEqual(model.workspaces.map(\.name), [first.name, "added"])
+
+    try changed.write(to: file)
+    await model.refresh()
+    XCTAssertEqual(model.sidebarScanStatus, .ready)
+  }
+
   func testLegacyWorkspacePendingReselectionCannotClaimLexicalMetadata() async throws {
     let (store, directory) = try makeTemporaryStore(now: fixtureRuntime.now)
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -814,6 +851,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     let claim = try registerWork(in: store, repositoryPath: repository.path, branch: "feature")
     let model = LogbookModel(
       runtime: fixtureRuntime, store: store, discovery: StubDiscovery(items: []), harnessActivityDiscovery: StubHarnessActivityDiscovery())
+    try FileManager.default.removeItem(at: store.fixtureConfiguration.fileURL)
     await model.refresh()
     model.selectedWorkspaceID = "legacy"
     XCTAssertEqual(model.items.map(\.id), [claim.id])
@@ -1781,7 +1819,8 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     let scan = Task { await model.rescan() }
     do {
       try await waitUntil { gate.didEnter }
-      model.addWorkspaces([alias])
+      try store.changeFixtureRoot(to: alias)
+      model.addWorkspaces([])
       try await waitUntil { model.workspaces.first?.aliases.contains(alias.path) == true }
       XCTAssertEqual(model.visibleDiscoveries, [])
       XCTAssertEqual(model.allWorkspaceWorkCount, 0)
@@ -1932,7 +1971,8 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     let scan = Task { await model.refresh() }
     do {
       try await waitUntil { discovery.roots.count == 1 }
-      model.addWorkspaces([alias])
+      try store.changeFixtureRoot(to: alias)
+      model.addWorkspaces([])
       try await waitUntil { model.workspaces.first?.aliases.contains(alias.path) == true }
       discovery.resume.signal()
       try await waitUntil { discovery.roots.count == 2 }
@@ -2301,7 +2341,8 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     let scan = Task { await model.rescan() }
     do {
       try await waitUntil { gate.didEnter }
-      model.addWorkspaces([alias])
+      try store.changeFixtureRoot(to: alias)
+      model.addWorkspaces([])
       try await waitUntil { model.workspaces.first?.aliases.contains(alias.path) == true }
       let replacementWorkspaces = model.workspaces
       XCTAssertEqual(replacementWorkspaces.map(\.id), [workspace.id])
@@ -2359,7 +2400,8 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     let scan = Task { await model.rescan() }
     do {
       try await waitUntil { gate.didEnter }
-      model.addWorkspaces([alias])
+      try store.changeFixtureRoot(to: alias)
+      model.addWorkspaces([])
       try await waitUntil { model.workspaces.first?.aliases.contains(alias.path) == true }
       gate.resume.signal()
       try await waitUntil { discovery.count == 3 }

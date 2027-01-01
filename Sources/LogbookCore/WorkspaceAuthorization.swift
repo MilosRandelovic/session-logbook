@@ -8,7 +8,7 @@ public func pathIsInsideWorkspace(_ path: String, workspaces: [String], aliases:
 // Metadata association only: this must never authorize filesystem inspection or inferred activity.
 public func pathIsAssociatedWithWorkspace(_ path: String, workspace: WorkspaceRoot) -> Bool {
   guard path.utf8.first == 0x2F, !path.utf8.contains(0), workspace.path.utf8.first == 0x2F, !workspace.path.utf8.contains(0),
-    !workspace.requiresReselection, URL(fileURLWithPath: workspace.path).standardizedFileURL.path != "/"
+    !workspace.isUngranted, URL(fileURLWithPath: workspace.path).standardizedFileURL.path != "/"
   else { return false }
   let lexicalPath = macOSRootAlias(URL(fileURLWithPath: path).standardizedFileURL.path)
   let isLexicallyAssociated = ([workspace.path] + workspace.aliases).contains { root in
@@ -110,9 +110,7 @@ extension WorkspaceRoot {
     guard path.utf8.first == 0x2F, !path.utf8.contains(0) else { return false }
     let root = URL(fileURLWithPath: path).standardizedFileURL
     var information = stat()
-    guard !requiresReselection, root.path != "/", lstat(root.path, &information) == 0, information.st_mode & S_IFMT == S_IFDIR else {
-      return false
-    }
+    guard !isUngranted, root.path != "/", lstat(root.path, &information) == 0, information.st_mode & S_IFMT == S_IFDIR else { return false }
     return macOSRootAlias(root.path) == macOSRootAlias(root.resolvingSymlinksInPath().path)
   }
 }

@@ -62,8 +62,8 @@ func runNativeMCP(lines: [[String: Any]], store: LogbookStore, harness: HarnessA
 {
   let responses = RequestEvaluationResponses()
   var server = MCPServer(
-    store: store, environment: [:], now: now, discovery: folderDiscovery(runtime: fixtureRuntime), harnessActivityDiscovery: harness,
-    writeResponse: { responses.append($0) }, serverVersion: "0.0.0")
+    store: store, environment: [:], now: now, discovery: FolderDiscovery(GitDiscovery(runtime: fixtureRuntime)),
+    harnessActivityDiscovery: harness, writeResponse: { responses.append($0) }, serverVersion: "0.0.0")
   for request in lines { server.process(line: String(decoding: try JSONSerialization.data(withJSONObject: request), as: UTF8.self)) }
   return try responses.snapshot().map { try XCTUnwrap(JSONSerialization.jsonObject(with: $0) as? [String: Any]) }
 }

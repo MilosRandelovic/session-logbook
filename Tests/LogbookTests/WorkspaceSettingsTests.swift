@@ -100,6 +100,27 @@ import XCTest
     XCTAssertFalse(model.isEditingCode)
   }
 
+  func testCodeKeepsWhatWasTypedWhenTheFileChangedElsewhere() throws {
+    let typed = "version: 1\nworkspaces:\n  - name: typed\n    root: ~/a\n"
+    let elsewhere = "version: 1\nworkspaces:\n  - name: elsewhere\n    root: ~/a\n"
+    for isReplacing in [true, false] {
+      try write("version: 1\nworkspaces:\n  - name: a\n    root: ~/a\n")
+      let model = makeModel()
+      model.load()
+      model.showCode()
+      model.code = typed
+      try write(elsewhere)
+      model.saveCode()
+      XCTAssertTrue(model.errorMessage?.contains("isn’t saved yet") == true, model.errorMessage ?? "no message")
+      XCTAssertEqual(model.code, typed)
+      XCTAssertEqual(try configuration.readText(), elsewhere)
+      if isReplacing { model.saveCode() } else { model.revertCode() }
+      XCTAssertNil(model.errorMessage)
+      XCTAssertEqual(model.code, isReplacing ? typed : elsewhere)
+      XCTAssertEqual(try configuration.readText(), model.code)
+    }
+  }
+
   func testAFolderThatCannotBeSearchedIsReportedAndNotAdded() async {
     let model = WorkspaceSettingsModel(
       configuration: configuration, findRepositories: { _ in throw LogbookError.invalid("Not readable") }, changed: {})

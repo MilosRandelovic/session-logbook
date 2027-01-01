@@ -94,9 +94,9 @@ struct UnicodeGitFixture {
   }
 
   func scan() -> DiscoveryScan<DiscoveredWork> {
-    var discovery = folderDiscovery(runtime: fixtureRuntime)
+    var discovery = GitDiscovery(runtime: fixtureRuntime)
     discovery.now = { evaluatedAt }
-    return discovery.scan(in: [workspace])
+    return discovery.scanFolders(in: [workspace])
   }
 
   func remove() {
@@ -140,10 +140,10 @@ final class UnicodeGitProducerTests: XCTestCase {
         try UnicodeGitFixture.git(["status", "--porcelain=v1", "-z", "--untracked-files=normal"], at: fixture.repository),
         Data(("?? " + name + "\0").utf8))
       let paths = UnicodeGitSamples()
-      var discovery = folderDiscovery(runtime: fixtureRuntime)
+      var discovery = GitDiscovery(runtime: fixtureRuntime)
       discovery.now = { fixture.evaluatedAt }
       discovery.dirtyPathWillInspect = { _ = paths.recordReference(Data($0.utf8)) }
-      let scan = discovery.scan(in: [fixture.workspace])
+      let scan = discovery.scanFolders(in: [fixture.workspace])
       XCTAssertEqual(scan.items.map { Data($0.branch.utf8) }, [Data(literal.utf8)])
       let item = try XCTUnwrap(scan.items.first)
       XCTAssertEqual(item.worktreePath, fixture.repository.path, "ASCII inventory prefix and offset must retain the exact checkout")
@@ -273,7 +273,7 @@ final class UnicodeGitProducerTests: XCTestCase {
       XCTAssertTrue(control.isDirty)
       XCTAssertNotNil(control.workingTreeActivityAt)
       let head = try UnicodeGitFixture.git(["rev-parse", "HEAD"], at: fixture.repository)
-      var discovery = folderDiscovery(runtime: fixtureRuntime)
+      var discovery = GitDiscovery(runtime: fixtureRuntime)
       discovery.now = { fixture.evaluatedAt }
       let capture = discovery.capture
       let samples = UnicodeGitSamples()
@@ -286,7 +286,7 @@ final class UnicodeGitProducerTests: XCTestCase {
         if query.arguments == ["symbolic-ref", "--quiet", "HEAD"] { _ = samples.recordReference(output.standardOutput) }
         return output
       }
-      let scan = discovery.scan(in: [fixture.workspace])
+      let scan = discovery.scanFolders(in: [fixture.workspace])
       let changed = try XCTUnwrap(scan.items.first { Data($0.branch.utf8) == Data(literal.utf8) })
       XCTAssertNil(changed.worktreePath, "Suffixed inventory must reject plain-prefix checkout even at the same commit")
       XCTAssertNil(changed.workingTreeActivityAt)
@@ -444,7 +444,7 @@ final class UnicodeGitProducerTests: XCTestCase {
       XCTAssertEqual(control.worktreePath, fixture.repository.path)
       let head = try UnicodeGitFixture.git(["rev-parse", "HEAD"], at: fixture.repository)
       let samples = UnicodeGitSamples()
-      var discovery = folderDiscovery(runtime: fixtureRuntime, maximumDepth: 1)
+      var discovery = GitDiscovery(runtime: fixtureRuntime, maximumDepth: 1)
       discovery.now = { fixture.evaluatedAt }
       let capture = discovery.capture
       discovery.capture = { query in
@@ -457,7 +457,7 @@ final class UnicodeGitProducerTests: XCTestCase {
         if query.arguments == ["symbolic-ref", "--quiet", "HEAD"] { _ = samples.recordReference(output.standardOutput) }
         return output
       }
-      let scan = discovery.scan(in: [fixture.workspace])
+      let scan = discovery.scanFolders(in: [fixture.workspace])
       let original = try XCTUnwrap(scan.items.first { Data($0.branch.utf8) == Data(composedBranch.utf8) })
       XCTAssertNil(original.worktreePath, "Inventory NFC branch must reject actual NFD checkout")
       XCTAssertNil(original.workingTreeActivityAt)

@@ -110,7 +110,7 @@ final class LegacyPathAndSQLiteBoundaryTests: XCTestCase {
           try assertRows(selected: selectedBeforeUpgrade)
         }
         for path in [fixture.selected.path, fixture.alias.path] {
-          _ = try store.addWorkspace(path: path)
+          _ = try store.grantWorkspace(path: path)
           try assertRows(selected: true)
         }
         for repetition in 0..<2 {
@@ -427,7 +427,7 @@ final class LegacyPathAndSQLiteBoundaryTests: XCTestCase {
       XCTAssertEqual(try runSQLite(databaseURL: store.databaseURL, sql: "PRAGMA user_version;"), "2\n")
       XCTAssertEqual(try runSQLite(databaseURL: store.databaseURL, sql: grantsSQL), grantsBefore, "Claim upgrade must preserve grant bytes")
       let offline = try XCTUnwrap(store.listWorkspaces().first { $0.id == "fixed" })
-      XCTAssertFalse(offline.requiresReselection)
+      XCTAssertFalse(offline.isUngranted)
       XCTAssertFalse(offline.hasStablePath)
       XCTAssertTrue(
         try store.observeActivity(sessionID: "fixed-owner", harness: "codex", workingDirectory: fixture.repository.path).isEmpty)
@@ -446,7 +446,7 @@ final class LegacyPathAndSQLiteBoundaryTests: XCTestCase {
       let roots = try store.listWorkspaces()
       let fixed = try XCTUnwrap(roots.first { $0.id == "fixed" })
       XCTAssertTrue(fixed.hasStablePath)
-      XCTAssertFalse(fixed.requiresReselection)
+      XCTAssertFalse(fixed.isUngranted)
       XCTAssertEqual(fixed.aliases, [selectedAlias.path])
       XCTAssertEqual(try store.repositoryPathForLookup(selectedAlias.appendingPathComponent("repo").path), fixture.repository.path)
       XCTAssertEqual(
@@ -454,7 +454,7 @@ final class LegacyPathAndSQLiteBoundaryTests: XCTestCase {
           sessionID: "fixed-owner", harness: "codex", workingDirectory: selectedAlias.appendingPathComponent("repo").path
         ).map(\.id), ["fixed-claim"], "Restoring a fixed root must require no reselection")
       let inert = try XCTUnwrap(roots.first { $0.id == "unproven" })
-      XCTAssertTrue(inert.requiresReselection)
+      XCTAssertTrue(inert.isUngranted)
       XCTAssertFalse(inert.hasStablePath)
       XCTAssertEqual(inert.aliases, [unprovenAlias.path])
       XCTAssertTrue(try store.observeActivity(sessionID: "unproven-owner", harness: "codex", workingDirectory: unprovenAlias.path).isEmpty)
@@ -758,7 +758,7 @@ final class LegacyPathAndSQLiteBoundaryTests: XCTestCase {
       XCTAssertEqual(items.first { $0.id == "nul-worktree" }?.worktreePath, nulPath)
       let nulWorkspace = try XCTUnwrap(store.listWorkspaces().first { $0.id == "nul-root" })
       XCTAssertEqual(nulWorkspace.path, selected.path + "\0suffix")
-      XCTAssertTrue(nulWorkspace.requiresReselection)
+      XCTAssertTrue(nulWorkspace.isUngranted)
       XCTAssertEqual(
         try runSQLite(databaseURL: databaseURL, sql: "SELECT hex(path) FROM workspaces WHERE id = 'nul-root';"),
         (selected.path + "\0suffix").utf8.map { String(format: "%02X", $0) }.joined() + "\n")

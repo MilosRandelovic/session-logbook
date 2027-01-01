@@ -142,6 +142,15 @@ final class ConfigurationTests: XCTestCase {
     XCTAssertEqual(lines.firstIndex(of: "  # Day job").map { lines[$0 + 1] }, "  - name: work")
   }
 
+  func testRemovingAnItemTakesTheCommentAboveItAndNoOther() throws {
+    let repository = try edit(sample, .removeRepository("bioskop-ios", from: "personal"))
+    XCTAssertFalse(repository.contains("# Built by Xcode Cloud"), repository)
+    XCTAssertTrue(repository.contains("# Mine"), repository)
+    let workspace = try edit(sample, .removeWorkspace("work"))
+    XCTAssertFalse(workspace.contains("# Day job"), workspace)
+    XCTAssertTrue(workspace.contains("# Mine"), workspace)
+  }
+
   func testEveryEditSurvivesEveryLayout() throws {
     let layouts = [
       "version: 1\nworkspaces:\n- name: a\n  root: ~/a\n  repositories:\n  - x\n  - name: y\n    remote: none\n- root: ~/b\n  name: b\n",
@@ -286,9 +295,17 @@ final class ConfigurationStoreTests: XCTestCase {
     try Data("version: 1\nworkspaces: nope\n".utf8).write(to: file)
     for _ in 0..<2 { XCTAssertThrowsError(try configuration.synchronize(store)) { XCTAssertEqual(($0 as? ConfigurationError)?.line, 2) } }
     XCTAssertEqual(try store.listWorkspaces(), loaded)
+    try Data("# nothing yet\n".utf8).write(to: file)
+    XCTAssertThrowsError(try configuration.synchronize(store)) {
+      XCTAssertTrue($0.localizedDescription.contains("There is no configuration"))
+    }
     try FileManager.default.removeItem(at: file)
-    try configuration.synchronize(store)
+    XCTAssertThrowsError(try configuration.synchronize(store)) {
+      XCTAssertTrue($0.localizedDescription.contains("There is no configuration"))
+    }
     XCTAssertEqual(try store.listWorkspaces(), loaded)
+    let unused = LogbookStore(runtime: fixtureRuntime, databaseURL: directory.appendingPathComponent("unused.sqlite3"))
+    XCTAssertNoThrow(try configuration.synchronize(unused), "Having no file is normal until there is a workspace")
   }
 
   func testFolderThatAppearsLaterIsGrantedThenAndNotBefore() throws {
@@ -394,6 +411,35 @@ final class ConfigurationStoreTests: XCTestCase {
     XCTAssertEqual(scan.items.map(\.repositoryName), ["listed", "nested"])
     XCTAssertEqual(scan.diagnostics, ["\(root)/plain is listed in the configuration but isn’t a Git repository."])
     XCTAssertEqual(try discovery.repositories(below: URL(fileURLWithPath: root)), ["group/nested", "listed", "unlisted"])
+  }
+
+  func testWalkOffersANameThatStartsWithACombiningMark() throws {
+    let root = try folder("root")
+    let name = "\u{301}repo"
+    _ = try folder("root/group/" + name)
+    try makeRepository(root + "/group/" + name)
+    let offered = try GitDiscovery(runtime: fixtureRuntime).repositories(below: URL(fileURLWithPath: root))
+    XCTAssertEqual(offered.map { Array($0.utf8) }, [Array(("group/" + name).utf8)])
+  }
+
+  func testListedRepositoryThatCannotBeOpenedIsReportedUnlikeOneThatIsAbsent() throws {
+    let root = try folder("root")
+    let elsewhere = try folder("elsewhere")
+    try makeRepository(elsewhere)
+    try FileManager.default.createSymbolicLink(atPath: root + "/linked", withDestinationPath: elsewhere)
+    try Data().write(to: URL(fileURLWithPath: root + "/file"))
+    _ = try folder("root/closed/repository")
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: root + "/closed")
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root + "/closed") }
+    let store = store()
+    let names = ["absent", "file/below", "linked", "closed/repository"]
+    try store.apply(LogbookConfiguration(workspaces: [.init(name: "root", root: root, repositories: names.map { .init(name: $0) })]))
+    let scan = GitDiscovery(runtime: fixtureRuntime).scan(in: try store.listWorkspaces())
+    XCTAssertEqual(scan.items, [])
+    XCTAssertEqual(scan.diagnostics.count, 2, "\(scan.diagnostics)")
+    for (diagnostic, name) in zip(scan.diagnostics, ["linked", "closed/repository"]) {
+      XCTAssertTrue(diagnostic.hasPrefix("Could not open repository \(root)/\(name): "), diagnostic)
+    }
   }
 
   private func makeRepository(_ path: String) throws {

@@ -25,9 +25,9 @@ package enum LiveDependencies {
     return home.appendingPathComponent(".config/logbook/config.yml")
   }
 
-  private static func configuration(runtime: LogbookRuntime) -> ConfigurationStore {
-    ConfigurationStore(fileURL: configurationURL(environment: runtime.environment, home: FileManager.default.homeDirectoryForCurrentUser))
-  }
+  // One store for the whole process, because it is what keeps the sidebar and Settings from overwriting each other’s changes.
+  private static let configuration = ConfigurationStore(
+    fileURL: configurationURL(environment: runtime.environment, home: FileManager.default.homeDirectoryForCurrentUser))
 
   static func harnessDiscovery(runtime: LogbookRuntime) -> HarnessActivityDiscovery {
     let home = FileManager.default.homeDirectoryForCurrentUser
@@ -44,15 +44,14 @@ package enum LiveDependencies {
       codexTitleDirectory: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex"))
     return LogbookModel(
       runtime: runtime, store: store, discovery: GitDiscovery(runtime: runtime),
-      harnessActivityDiscovery: harnessDiscovery(runtime: runtime), configuration: configuration(runtime: runtime),
+      harnessActivityDiscovery: harnessDiscovery(runtime: runtime), configuration: configuration,
       findRepositories: { try GitDiscovery(runtime: runtime).repositories(below: $0) }, reviewService: claimReviewService)
   }
 
   @MainActor package static func makeWorkspaceSettings(changed: @escaping @MainActor () async -> Void) -> WorkspaceSettingsModel {
     let runtime = runtime
     return WorkspaceSettingsModel(
-      configuration: configuration(runtime: runtime), findRepositories: { try GitDiscovery(runtime: runtime).repositories(below: $0) },
-      changed: changed)
+      configuration: configuration, findRepositories: { try GitDiscovery(runtime: runtime).repositories(below: $0) }, changed: changed)
   }
 
   @MainActor package static func makeMessages() -> MessagesModel {
@@ -113,7 +112,7 @@ package enum LiveDependencies {
     }
     if CommandLine.arguments.dropFirst().first == "--observe-grok" {
       do {
-        try? configuration(runtime: runtime).synchronize(store)
+        try? configuration.synchronize(store)
         let input = try GrokActivityHook.readInput { try MCPInput.read(descriptor: STDIN_FILENO, maximumCount: $0) }
         _ = try GrokActivityHook.observe(input: input, environment: runtime.environment, store: store)
       } catch { FileHandle.standardError.write(Data("Logbook activity hook: \(error.localizedDescription)\n".utf8)) }
@@ -126,7 +125,7 @@ package enum LiveDependencies {
       bundleURL.flatMap(Bundle.init(url:))?.object(forInfoDictionaryKey: key) as? String ?? Bundle.main.object(forInfoDictionaryKey: key)
       as? String ?? "0.0.0"
     var server = MCPServer(
-      store: store, configuration: configuration(runtime: runtime), environment: runtime.environment, now: runtime.now,
+      store: store, configuration: configuration, environment: runtime.environment, now: runtime.now,
       discovery: GitDiscovery(runtime: runtime), harnessActivityDiscovery: harnessDiscovery(runtime: runtime),
       writeResponse: { FileHandle.standardOutput.write($0) }, serverVersion: version,
       channelEnabled: CommandLine.arguments.contains("--channel"), grokMonitorExecutable: executable,

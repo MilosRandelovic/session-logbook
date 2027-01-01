@@ -655,7 +655,7 @@ struct WorkspaceSidebarButton: View {
   }
 
   var body: some View {
-    let needsReselection = workspace.requiresReselection || workspace.path == "/"
+    let needsReselection = workspace.isUngranted || workspace.path == "/"
     let isUnavailable = !needsReselection && !workspace.hasStablePath
     HStack(spacing: 8) {
       Image(systemName: needsReselection || isUnavailable ? "exclamationmark.triangle" : "folder").foregroundColor(

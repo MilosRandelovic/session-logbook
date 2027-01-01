@@ -30,11 +30,11 @@ final class WorktreeAncestryTests: XCTestCase {
       let branch = try query(["symbolic-ref", "--quiet", "--short", "HEAD"])
       let common = try query(["rev-parse", "--path-format=absolute", "--git-common-dir"])
       let workspace = WorkspaceRoot(id: "root", path: root.path, name: "root", addedAt: fixtureRuntime.now())
-      var discovery = folderDiscovery(runtime: fixtureRuntime)
+      var discovery = GitDiscovery(runtime: fixtureRuntime)
       discovery.enumerateDirectory = { directory in
         try directory.entries().filter { !inventoryOnly || directory.url.path != root.path || $0 != "a-parent" }
       }
-      let control = discovery.scan(in: [workspace])
+      let control = discovery.scanFolders(in: [workspace])
       let positive = try XCTUnwrap(control.items.first { $0.branch == "feature/linked" })
       XCTAssertEqual(positive.worktreePath, linked.path)
       XCTAssertTrue(positive.isDirty)
@@ -47,7 +47,7 @@ final class WorktreeAncestryTests: XCTestCase {
           try FileManager.default.moveItem(at: moved.appendingPathComponent("linked"), to: linked)
         } catch { XCTFail("Could not replace parent: \(error)") }
       }
-      let scan = discovery.scan(in: [workspace])
+      let scan = discovery.scanFolders(in: [workspace])
       XCTAssertTrue(leaf.hasSameIdentity(as: try OwnedDirectory.open(path: linked.path)))
       XCTAssertFalse(originalParent.hasSameIdentity(as: try OwnedDirectory.open(path: parent.path)))
       XCTAssertEqual(try query(["rev-parse", "HEAD"]), head)

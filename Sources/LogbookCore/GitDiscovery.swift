@@ -2,11 +2,7 @@ import Darwin
 import Foundation
 
 public struct GitDiscovery: Sendable {
-  /// Where a scan gets its repositories: the list in the configuration, or a walk through the folders.
-  enum RepositorySource: Sendable { case listed, folders }
-
   public let maximumDepth: Int
-  var repositorySource = RepositorySource.listed
   var now: @Sendable () -> Date
   var workspaceWillOpen: (@Sendable (_ workspace: URL) -> Void)?
   var workingTreeWillOpen: (@Sendable (_ workingTree: URL) -> Void)?
@@ -101,11 +97,7 @@ public struct GitDiscovery: Sendable {
         }
         return items
       }
-      let repositories =
-        switch repositorySource {
-        case .listed: visitListed(workspace.repositories, in: root, ancestors: ancestors, diagnostics: diagnostics, body: visit)
-        case .folders: visitRepositories(in: root, ancestors: ancestors, depth: 0, diagnostics: diagnostics, body: visit)
-        }
+      let repositories = visitListed(workspace.repositories, in: root, ancestors: ancestors, diagnostics: diagnostics, body: visit)
       guard root.matchesCurrentPath, !Task.isCancelled else {
         diagnostics.record("Workspace changed during scan: \(workspace.path)")
         continue
@@ -182,89 +174,65 @@ public struct GitDiscovery: Sendable {
     return left.id < right.id
   }
 
-  /// Every repository below a folder, for offering them when the user adds a workspace or repositories to one.
+  /// Every repository below a folder, for offering them when the user adds a workspace or repositories to one. What can’t be read is left out.
   public func repositories(below folder: URL) throws -> [String] {
     let root = try OwnedDirectory.open(path: folder.resolvingSymlinksInPath().path)
-    let found = visitRepositories(in: root, ancestors: [], depth: 0, diagnostics: ScanDiagnostics()) { _ in [] }
+    let found = repositories(in: root, named: [])
     try Task.checkCancellation()
-    let prefix = root.url.path + "/"
-    return found.compactMap { $0.ancestors.last?.url.path }.filter { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) }
-      .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    return found.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+  }
+
+  private func repositories(in directory: OwnedDirectory, named path: [String]) -> [String] {
+    guard !Task.isCancelled else { return [] }
+    if !path.isEmpty, let marker = try? directory.information(named: ".git") {
+      return marker.st_mode & S_IFMT == S_IFLNK ? [] : [path.joined(separator: "/")]
+    }
+    guard path.count < maximumDepth, let names = try? enumerateDirectory?(directory) ?? directory.entries() else { return [] }
+    let ignoredNames: Set<String> = ["node_modules", "DerivedData", ".build", "build", "dist", "Pods", "vendor"]
+    let found = names.flatMap { name -> [String] in
+      guard !Task.isCancelled, !ignoredNames.contains(name) else { return [] }
+      let entry = directory.url.appendingPathComponent(name)
+      entryWillInspect?(entry)
+      guard let information = try? directory.information(named: name), isScanDirectory(name: name, information: information) else {
+        return []
+      }
+      childClassified?(entry)
+      guard let child = try? directory.child(named: name), (try? child.isPackageOrBundle(operations: finderMetadata)) == false else {
+        return []
+      }
+      return repositories(in: child, named: path + [name])
+    }
+    return directory.matchesCurrentPath ? found : []
   }
 
   private func visitListed(
     _ paths: [String], in root: OwnedDirectory, ancestors: [OwnedDirectory], diagnostics: ScanDiagnostics,
     body: (_ repository: OwnedDirectory) -> [StagedWork]
   ) -> [StagedRepository] {
-    paths.flatMap { path -> [StagedRepository] in
-      guard !Task.isCancelled else { return [] }
+    paths.compactMap { path -> StagedRepository? in
+      guard !Task.isCancelled else { return nil }
       // A listed repository that isn’t on this Mac has no local work, so its absence leaves nothing out of the scan.
-      guard FileManager.default.fileExists(atPath: path) else { return [] }
+      // Anything else that keeps it from being opened does, and is reported below.
+      var information = stat()
+      if lstat(path, &information) != 0, errno == ENOENT || errno == ENOTDIR { return nil }
       do {
         let ancestry = try root.descendantAncestry(to: path)
-        guard let repository = ancestry.last else { return [] }
-        guard try (markerInformation?(repository) ?? repository.information(named: ".git")) != nil else {
+        guard let repository = ancestry.last else { return nil }
+        directoryOpened?(repository.url)
+        guard let marker = try (markerInformation?(repository) ?? repository.information(named: ".git")) else {
           diagnostics.record("\(path) is listed in the configuration but isn’t a Git repository.", scope: .repository(path))
-          return []
+          return nil
         }
-        return visitRepositories(
-          in: repository, ancestors: ancestors + ancestry.dropLast(), depth: maximumDepth, diagnostics: diagnostics, body: body)
+        guard marker.st_mode & S_IFMT != S_IFLNK else {
+          diagnostics.record("Skipped symlinked Git marker in \(repository.url.path)", scope: .repository(path))
+          return nil
+        }
+        return StagedRepository(ancestors: ancestors + ancestry, work: body(repository))
       } catch {
         diagnostics.record("Could not open repository \(path): \(error.localizedDescription)", scope: .repository(path))
-        return []
+        return nil
       }
     }
-  }
-
-  private func visitRepositories(
-    in directory: OwnedDirectory, ancestors: [OwnedDirectory], depth: Int, diagnostics: ScanDiagnostics,
-    body: (_ repository: OwnedDirectory) -> [StagedWork]
-  ) -> [StagedRepository] {
-    let previousScope = diagnostics.scope
-    diagnostics.scope = .workspace(directory.url.path)
-    defer { diagnostics.scope = previousScope }
-    guard !Task.isCancelled else { return [] }
-    directoryOpened?(directory.url)
-    do {
-      if let marker = try (markerInformation?(directory) ?? directory.information(named: ".git")) {
-        guard marker.st_mode & S_IFMT != S_IFLNK else {
-          diagnostics.record("Skipped symlinked Git marker in \(directory.url.path)")
-          return []
-        }
-        return [StagedRepository(ancestors: ancestors + [directory], work: body(directory))]
-      }
-    } catch { diagnostics.record("Could not inspect Git marker in \(directory.url.path): \(error.localizedDescription)") }
-    guard depth < maximumDepth else { return [] }
-    var items: [StagedRepository] = []
-    let ignoredNames: Set<String> = ["node_modules", "DerivedData", ".build", "build", "dist", "Pods", "vendor"]
-    do {
-      for name in try (enumerateDirectory?(directory) ?? directory.entries()) {
-        try Task.checkCancellation()
-        guard !ignoredNames.contains(name) else { continue }
-        let entry = directory.url.appendingPathComponent(name)
-        entryWillInspect?(entry)
-        do {
-          guard let information = try directory.information(named: name) else {
-            diagnostics.record("Entry changed during workspace scan: \(entry.path)")
-            continue
-          }
-          guard isScanDirectory(name: name, information: information) else { continue }
-          childClassified?(entry)
-          let child = try directory.child(named: name)
-          guard !(try child.isPackageOrBundle(operations: finderMetadata)) else { continue }
-          items.append(
-            contentsOf: visitRepositories(
-              in: child, ancestors: ancestors + [directory], depth: depth + 1, diagnostics: diagnostics, body: body))
-        } catch {
-          diagnostics.record("Could not inspect \(directory.url.appendingPathComponent(name).path): \(error.localizedDescription)")
-        }
-      }
-    } catch { diagnostics.record("Could not enumerate workspace directory \(directory.url.path): \(error.localizedDescription)") }
-    guard depth == 0 || directory.matchesCurrentPath else {
-      diagnostics.record("Directory changed during workspace scan: \(directory.url.path)")
-      return []
-    }
-    return items
   }
 
   private func inspect(

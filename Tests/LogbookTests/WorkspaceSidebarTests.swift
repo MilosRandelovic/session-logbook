@@ -153,11 +153,10 @@ private struct CountSidebarDiscovery: WorkDiscovering {
     let outside = directory.appendingPathComponent("outside")
     try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
     try FileManager.default.createSymbolicLink(at: redirected, withDestinationURL: outside)
-    for (path, requiresReselection) in [
+    for (path, isUngranted) in [
       ("/", false), (directory.path, true), (directory.path, false), (missing.path, false), (redirected.path, false),
     ] {
-      let workspace = WorkspaceRoot(
-        id: "fixture", path: path, name: "Project", addedAt: .distantPast, requiresReselection: requiresReselection)
+      let workspace = WorkspaceRoot(id: "fixture", path: path, name: "Project", addedAt: .distantPast, isUngranted: isUngranted)
       let row = WorkspaceSidebarButton(
         workspace: workspace, count: 0, selected: false, workspaceIDs: [workspace.id], draggedWorkspaceID: .constant(nil), action: {},
         remove: {}, move: { _, _ in false })
@@ -196,7 +195,7 @@ private struct CountSidebarDiscovery: WorkDiscovering {
       if path == "/" {
         XCTAssertTrue(label.contains("Not on This Mac"), label)
         XCTAssertEqual(help, "This legacy workspace resolves to the filesystem root. Remove it and add a narrower folder.")
-      } else if requiresReselection {
+      } else if isUngranted {
         XCTAssertTrue(label.contains("Not on This Mac"), label)
         XCTAssertEqual(help, "This folder isn’t on this Mac. Logbook uses it as soon as it appears.")
       } else if path == missing.path || path == redirected.path {

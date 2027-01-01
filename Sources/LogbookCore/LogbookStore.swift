@@ -290,7 +290,8 @@ public final class LogbookStore: Sendable {
     }
   }
 
-  @discardableResult func addWorkspace(path: String) throws -> WorkspaceRoot {
+  /// Grants one folder outside any configuration. Only tests use it; the app and the server go through `apply`.
+  @discardableResult func grantWorkspace(path: String) throws -> WorkspaceRoot {
     try withDatabase { database in try withImmediateTransaction(database) { try selectWorkspace(database, path: path) } }
   }
 
@@ -305,10 +306,8 @@ public final class LogbookStore: Sendable {
       throw LogbookError.invalid("Workspace must be an existing directory")
     }
     if let existing = try fetchWorkspace(database, path: canonicalPath) {
-      if existing.requiresReselection {
-        try execute(database, sql: "DELETE FROM workspace_aliases WHERE workspace_id = ?", values: [existing.id])
-      }
-      if let prior = try fetchWorkspace(database, path: lexicalPath), prior.requiresReselection, prior.id != existing.id {
+      if existing.isUngranted { try execute(database, sql: "DELETE FROM workspace_aliases WHERE workspace_id = ?", values: [existing.id]) }
+      if let prior = try fetchWorkspace(database, path: lexicalPath), prior.isUngranted, prior.id != existing.id {
         try execute(
           database,
           sql:
@@ -321,12 +320,12 @@ public final class LogbookStore: Sendable {
         values: [existing.id])
       try recordWorkspaceAlias(database, lexicalPath: lexicalPath, workspace: existing)
       var workspace = try fetchWorkspace(database, path: canonicalPath) ?? existing
-      workspace.requiresReselection = false
+      workspace.isUngranted = false
       workspace.aliases = try workspaceAliases(database, id: existing.id)
       try canonicalizeStoredClaims(database)
       return workspace
     }
-    if let prior = try fetchWorkspace(database, path: lexicalPath), prior.requiresReselection {
+    if let prior = try fetchWorkspace(database, path: lexicalPath), prior.isUngranted {
       try execute(database, sql: "DELETE FROM workspace_aliases WHERE workspace_id = ?", values: [prior.id])
       try execute(
         database, sql: "UPDATE workspaces SET path = ?, requires_reselection = 0, last_scanned_at = NULL WHERE id = ?",
@@ -360,7 +359,7 @@ public final class LogbookStore: Sendable {
         var kept: Set<String> = []
         for (order, workspace) in configuration.workspaces.enumerated() {
           let root = LogbookConfiguration.expandedPath(workspace.root)
-          let granted = try fetchWorkspaces(database).first { !$0.requiresReselection && Self.isGrant($0, for: root) }
+          let granted = try fetchWorkspaces(database).first { !$0.isUngranted && Self.isGrant($0, for: root) }
           let stored = try granted ?? grantIfPresent(database, root: root, name: workspace.name)
           guard kept.insert(stored.id).inserted else {
             throw ConfigurationError(line: nil, message: "“\(workspace.name)” uses the same folder as another workspace.")
@@ -396,14 +395,14 @@ public final class LogbookStore: Sendable {
       let root = LogbookConfiguration.expandedPath(configured.root)
       return workspace.name == configured.name && isGrant(workspace, for: root)
         && workspace.repositories == configured.repositories.map { workspace.path + "/" + $0.name }
-        && !(workspace.requiresReselection && isFolder(root))
+        && !(workspace.isUngranted && isFolder(root))
     }
   }
 
   private func grantIfPresent(_ database: OpaquePointer, root: String, name: String) throws -> WorkspaceRoot {
     if Self.isFolder(root) { return try selectWorkspace(database, path: root) }
     if let waiting = try fetchWorkspaces(database).first(where: { Self.isGrant($0, for: root) }) { return waiting }
-    let workspace = WorkspaceRoot(id: UUID().uuidString.lowercased(), path: root, name: name, addedAt: now(), requiresReselection: true)
+    let workspace = WorkspaceRoot(id: UUID().uuidString.lowercased(), path: root, name: name, addedAt: now(), isUngranted: true)
     try execute(
       database,
       sql: "INSERT INTO workspaces (id, path, name, added_at, last_scanned_at, requires_reselection) VALUES (?, ?, ?, ?, NULL, 1)",
@@ -1158,7 +1157,7 @@ public final class LogbookStore: Sendable {
     return WorkspaceRoot(
       id: string(statement, column: 0) ?? "", path: string(statement, column: 1) ?? "", name: string(statement, column: 2) ?? "Workspace",
       addedAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, 3)), lastScannedAt: lastScannedAt,
-      requiresReselection: sqlite3_column_int(statement, 5) != 0)
+      isUngranted: sqlite3_column_int(statement, 5) != 0)
   }
 
   private func string(_ statement: OpaquePointer, column: Int32) -> String? {

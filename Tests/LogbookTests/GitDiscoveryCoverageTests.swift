@@ -49,10 +49,10 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     try Data("dirty".utf8).write(to: parent.appendingPathComponent("file.swift"))
     try runGit(["add", "sources/file.swift"], at: repository)
     let workspace = try store.addWorkspace(path: directory.path)
-    let control = folderDiscovery(runtime: fixtureRuntime).scan(in: [workspace])
+    let control = GitDiscovery(runtime: fixtureRuntime).scanFolders(in: [workspace])
     XCTAssertTrue(control.items.contains { $0.isDetachedCheckout && $0.isDirty && $0.workingTreeActivityAt != nil })
     XCTAssertTrue(control.issues.isEmpty)
-    var discovery = folderDiscovery(runtime: fixtureRuntime)
+    var discovery = GitDiscovery(runtime: fixtureRuntime)
     discovery.enumerateDirectory = { try $0.entries().sorted() }
     if changedAncestry {
       let capture = discovery.capture
@@ -68,7 +68,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
         return -1
       })
     }
-    let scan = discovery.scan(in: [workspace])
+    let scan = discovery.scanFolders(in: [workspace])
     XCTAssertFalse(scan.items.contains { $0.isDetachedCheckout }, "Unproven detached metadata must remain omitted")
     let prefix =
       changedAncestry ? "Dirty path ancestry changed before scan publication:" : "Dirty path proof unavailable before scan publication:"
@@ -91,7 +91,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     try initializeRepository(at: first)
     try initializeRepository(at: second)
     let inspected = DispatchSemaphore(value: 0)
-    var discovery = folderDiscovery(runtime: fixtureRuntime)
+    var discovery = GitDiscovery(runtime: fixtureRuntime)
     discovery.enumerateDirectory = { try $0.entries().sorted() }
     discovery.dirtyRecordWillInspect = { _ in inspected.signal() }
     let capture = discovery.capture
@@ -106,7 +106,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
       return try capture(query)
     }
     let workspace = WorkspaceRoot(id: "root", path: directory.path, name: "root", addedAt: fixtureRuntime.now())
-    let scan = discovery.scan(in: [workspace])
+    let scan = discovery.scanFolders(in: [workspace])
     let activity = try XCTUnwrap(scan.issues.first { $0.message.contains("Could not read modification dates") })
     XCTAssertEqual(activity.kind, .activity)
     XCTAssertEqual(activity.scope, .repository(canonicalPath(first)))
@@ -139,13 +139,13 @@ final class GitDiscoveryCoverageTests: XCTestCase {
       try Data("dirty\n".utf8).write(to: file)
       try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: file.path)
     }
-    let rawCommit = try XCTUnwrap(folderDiscovery(runtime: fixtureRuntime).scan(in: [root]).items.first?.lastCommitAt)
+    let rawCommit = try XCTUnwrap(GitDiscovery(runtime: fixtureRuntime).scanFolders(in: [root]).items.first?.lastCommitAt)
     XCTAssertEqual(rawCommit, Date(timeIntervalSince1970: 946_684_800), "Raw Git timestamp must use the fixture's explicit commit date")
     XCTAssertLessThan(rawCommit, evaluatedAt.addingTimeInterval(-WorkItem.staleInterval))
     XCTAssertEqual(claim.activityState(at: evaluatedAt), .stale)
-    var discovery = folderDiscovery(runtime: fixtureRuntime)
+    var discovery = GitDiscovery(runtime: fixtureRuntime)
     discovery.now = { evaluatedAt }
-    let scan = discovery.scan(in: [root])
+    let scan = discovery.scanFolders(in: [root])
     let item = try XCTUnwrap(scan.items.first)
     XCTAssertEqual(item.lastCommitAt, rawCommit, "Raw displayed commit date must survive scan evaluation")
     XCTAssertEqual(item.workingTreeActivityAt, recent, "Valid dirty date survives a future candidate before max")
@@ -156,7 +156,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     XCTAssertEqual(merged.activityState(at: evaluatedAt), .drifted)
     XCTAssertEqual(merged.heartbeatAt, claim.heartbeatAt)
     discovery.now = { Date(timeIntervalSince1970: 50) }
-    XCTAssertEqual(discovery.scan(in: [root]).items.first?.lastCommitAt, rawCommit, "Even future commit dates remain displayed raw")
+    XCTAssertEqual(discovery.scanFolders(in: [root]).items.first?.lastCommitAt, rawCommit, "Even future commit dates remain displayed raw")
   }
 
   func testLaterSiblingRetargetsSameDirectoryBranchHeadOrCommonDirectoryBeforeFinalPublication() throws {
@@ -178,14 +178,14 @@ final class GitDiscoveryCoverageTests: XCTestCase {
       try createCommittedFeature(in: sibling, name: "feature/sibling")
       try Data("dirty\n".utf8).write(to: sibling.appendingPathComponent("README.md"))
       let workspace = WorkspaceRoot(id: "root", path: directory.path, name: "root", addedAt: fixtureRuntime.now())
-      let control = folderDiscovery(runtime: fixtureRuntime).scan(in: [workspace])
+      let control = GitDiscovery(runtime: fixtureRuntime).scanFolders(in: [workspace])
       let original = try XCTUnwrap(control.items.first { $0.branch == "feature/target" })
       XCTAssertTrue(original.isDirty)
       XCTAssertNotNil(original.workingTreeActivityAt)
       let ownedWorktree = try OwnedDirectory.open(path: worktree.path)
       let ownedAdministration = try OwnedDirectory.open(path: repository.appendingPathComponent(".git").path)
       let queries = GitQueryCount()
-      var discovery = folderDiscovery(runtime: fixtureRuntime)
+      var discovery = GitDiscovery(runtime: fixtureRuntime)
       let capture = discovery.capture
       discovery.capture = { query in
         let output = try capture(query)
@@ -198,7 +198,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
         }
         return output
       }
-      let scan = discovery.scan(in: [workspace])
+      let scan = discovery.scanFolders(in: [workspace])
       let target = try XCTUnwrap(scan.items.first { $0.branch == "feature/target" && $0.repositoryPath == canonicalPath(repository) })
       XCTAssertNil(target.worktreePath, "late \(change) path withheld")
       XCTAssertFalse(target.isDirty, "late \(change) dirty withheld")
@@ -231,7 +231,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     let evaluatedAt = Date(timeIntervalSince1970: 200)
     let workspace = WorkspaceRoot(id: "root", path: directory.path, name: "root", addedAt: evaluatedAt)
     for (name, inventory) in cases {
-      var discovery = folderDiscovery(runtime: fixtureRuntime)
+      var discovery = GitDiscovery(runtime: fixtureRuntime)
       discovery.now = { evaluatedAt }
       let nativeCapture = discovery.capture
       discovery.capture = { query in
@@ -243,7 +243,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
         }
         return try nativeCapture(query)
       }
-      let scan = discovery.scan(in: [workspace])
+      let scan = discovery.scanFolders(in: [workspace])
       XCTAssertEqual(scan.diagnostics, ["Git returned an empty or malformed worktree inventory in \(directory.path)."], name)
       XCTAssertEqual(scan.items.count, 1, name)
       let item = try XCTUnwrap(scan.items.first, name)
@@ -269,10 +269,10 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     try Data("dirty\n".utf8).write(to: repository.appendingPathComponent("README.md"))
     try Data("dirty\n".utf8).write(to: sibling.appendingPathComponent("README.md"))
     let workspace = WorkspaceRoot(id: "root", path: directory.path, name: "root", addedAt: fixtureRuntime.now())
-    let control = folderDiscovery(runtime: fixtureRuntime).scan(in: [workspace])
+    let control = GitDiscovery(runtime: fixtureRuntime).scanFolders(in: [workspace])
     XCTAssertTrue(control.items.contains { $0.branch == "feature/target" && $0.isDirty })
     XCTAssertTrue(control.items.contains { $0.branch == "feature/sibling" && $0.isDirty })
-    var discovery = folderDiscovery(runtime: fixtureRuntime)
+    var discovery = GitDiscovery(runtime: fixtureRuntime)
     let capture = discovery.capture
     discovery.capture = { query in
       let output = try capture(query)
@@ -281,7 +281,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
       }
       return output
     }
-    let scan = discovery.scan(in: [workspace])
+    let scan = discovery.scanFolders(in: [workspace])
     let target = try XCTUnwrap(scan.items.first { $0.branch == "feature/target" })
     XCTAssertNil(target.worktreePath)
     XCTAssertFalse(target.isDirty)
@@ -306,7 +306,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     try Data("dirty\n".utf8).write(to: alternate.appendingPathComponent("README.md"))
     try Data("dirty\n".utf8).write(to: sibling.appendingPathComponent("README.md"))
     let workspace = WorkspaceRoot(id: "root", path: directory.path, name: "root", addedAt: fixtureRuntime.now())
-    var discovery = folderDiscovery(runtime: fixtureRuntime, maximumDepth: 1)
+    var discovery = GitDiscovery(runtime: fixtureRuntime, maximumDepth: 1)
     let capture = discovery.capture
     discovery.capture = { query in
       let output = try capture(query)
@@ -319,7 +319,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
           inventory.replacingOccurrences(of: "worktree \(canonicalPath(repository))\n", with: "worktree \(canonicalPath(alternate))\n").utf8
         ), standardError: output.standardError)
     }
-    let scan = discovery.scan(in: [workspace])
+    let scan = discovery.scanFolders(in: [workspace])
     let target = try XCTUnwrap(scan.items.first { $0.branch == "feature/target" })
     XCTAssertNil(target.worktreePath)
     XCTAssertFalse(target.isDirty)
@@ -344,10 +344,10 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     try createCommittedFeature(in: sibling, name: "feature/sibling")
     try Data("dirty\n".utf8).write(to: sibling.appendingPathComponent("README.md"))
     let workspace = WorkspaceRoot(id: "root", path: directory.path, name: "root", addedAt: fixtureRuntime.now())
-    let control = folderDiscovery(runtime: fixtureRuntime).scan(in: [workspace])
+    let control = GitDiscovery(runtime: fixtureRuntime).scanFolders(in: [workspace])
     XCTAssertTrue(control.items.contains { $0.branch == "feature/target" && $0.isDirty })
     let queries = GitQueryCount()
-    var discovery = folderDiscovery(runtime: fixtureRuntime)
+    var discovery = GitDiscovery(runtime: fixtureRuntime)
     let capture = discovery.capture
     discovery.capture = { query in
       let output = try capture(query)
@@ -357,7 +357,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
       }
       return output
     }
-    let scan = discovery.scan(in: [workspace])
+    let scan = discovery.scanFolders(in: [workspace])
     let target = try XCTUnwrap(
       scan.items.first { $0.branch == "feature/target" && $0.repositoryPath == canonicalPath(repository) },
       "items=\(scan.items.map { "\($0.repositoryPath):\($0.branch)" }); diagnostics=\(scan.diagnostics)")
@@ -383,15 +383,15 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     try Data("dirty\n".utf8).write(to: repository.appendingPathComponent("README.md"))
     try Data("dirty\n".utf8).write(to: sibling.appendingPathComponent("README.md"))
     let workspace = WorkspaceRoot(id: "root", path: directory.path, name: "root", addedAt: fixtureRuntime.now())
-    let control = folderDiscovery(runtime: fixtureRuntime).scan(in: [workspace])
+    let control = GitDiscovery(runtime: fixtureRuntime).scanFolders(in: [workspace])
     XCTAssertTrue(control.items.contains { $0.branch == "feature/target" && $0.isDirty })
-    var discovery = folderDiscovery(runtime: fixtureRuntime)
+    var discovery = GitDiscovery(runtime: fixtureRuntime)
     discovery.directoryOpened = { opened in
       guard opened.path == sibling.path else { return }
       try? FileManager.default.moveItem(at: ancestor, to: moved)
       try? FileManager.default.createDirectory(at: ancestor, withIntermediateDirectories: true)
     }
-    let scan = discovery.scan(in: [workspace])
+    let scan = discovery.scanFolders(in: [workspace])
     XCTAssertFalse(scan.items.contains { $0.branch == "feature/target" })
     XCTAssertTrue(scan.items.contains { $0.branch == "feature/sibling" && $0.isDirty })
     XCTAssertTrue(scan.diagnostics.contains { $0.contains("Directory changed before scan publication: \(repository.path)") })
@@ -406,7 +406,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     let owned = try OwnedDirectory.open(path: checkout.path)
     try FileManager.default.moveItem(at: checkout, to: moved)
     try initializeRepository(at: checkout, branch: "replacement")
-    let output = try folderDiscovery(runtime: fixtureRuntime).capture(
+    let output = try GitDiscovery(runtime: fixtureRuntime).capture(
       GitDiscoveryQuery(directory: owned, arguments: ["symbolic-ref", "--quiet", "--short", "HEAD"]))
     XCTAssertEqual(output.status, 0)
     XCTAssertEqual(String(decoding: output.standardOutput, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines), "original")
@@ -434,7 +434,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     XCTAssertEqual(try owned.modificationDate(relativePath: "inside.txt"), insideDate)
     for dirtyPath in [outside.path, "../outside.txt"] {
       XCTAssertNil(try owned.modificationDate(relativePath: dirtyPath))
-      var discovery = folderDiscovery(runtime: fixtureRuntime)
+      var discovery = GitDiscovery(runtime: fixtureRuntime)
       let defaultCapture = discovery.capture
       discovery.capture = { query in
         if query.arguments.first == "status" {
@@ -442,7 +442,9 @@ final class GitDiscoveryCoverageTests: XCTestCase {
         }
         return try defaultCapture(query)
       }
-      let scan = discovery.scan(in: [WorkspaceRoot(id: "root", path: workspace.path, name: "workspace", addedAt: fixtureRuntime.now())])
+      let scan = discovery.scanFolders(in: [
+        WorkspaceRoot(id: "root", path: workspace.path, name: "workspace", addedAt: fixtureRuntime.now())
+      ])
       let item = try XCTUnwrap(scan.items.first { $0.branch == "main" })
       XCTAssertTrue(item.isDirty)
       XCTAssertNil(item.workingTreeActivityAt)
@@ -467,7 +469,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
       XCTAssertEqual(eligible, name == "control", name)
       try initializeRepository(at: child.appendingPathComponent("repo"), branch: "feature/\(name)")
     }
-    let scan = folderDiscovery(runtime: fixtureRuntime).scan(in: [workspace])
+    let scan = GitDiscovery(runtime: fixtureRuntime).scanFolders(in: [workspace])
     XCTAssertEqual(scan.items.map(\.branch), ["feature/control"])
   }
   func testOwnedDirectoryRefusesRedirectedAncestorAndChildIndependently() throws {
@@ -522,19 +524,13 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     let outside = directory.appendingPathComponent("outside")
     try FileManager.default.createDirectory(at: child, withIntermediateDirectories: true)
     try initializeRepository(at: outside)
-    var discovery = folderDiscovery(runtime: fixtureRuntime)
+    var discovery = GitDiscovery(runtime: fixtureRuntime)
     discovery.childClassified = { candidate in
       guard candidate.path == child.path else { return }
       try? FileManager.default.moveItem(at: child, to: directory.appendingPathComponent("moved"))
       try? FileManager.default.createSymbolicLink(at: child, withDestinationURL: outside)
     }
-    discovery.capture = { _ in
-      XCTFail("Git queried a replaced child");
-      return SubprocessOutput(status: 1, standardOutput: Data(), standardError: Data())
-    }
-    let scan = discovery.scan(in: [WorkspaceRoot(id: "root", path: root.path, name: "root", addedAt: fixtureRuntime.now())])
-    XCTAssertTrue(scan.items.isEmpty)
-    XCTAssertTrue(scan.diagnostics.contains { $0.contains("Could not inspect") }, "\(scan.diagnostics)")
+    XCTAssertEqual(try discovery.repositories(below: root), [])
   }
 
   func testRenamedCheckoutDescriptorKeepsGitAnchoredAndRejectsRootPublication() throws {
@@ -558,13 +554,13 @@ final class GitDiscoveryCoverageTests: XCTestCase {
 
     try FileManager.default.removeItem(at: root)
     try FileManager.default.moveItem(at: moved, to: root)
-    var discovery = folderDiscovery(runtime: fixtureRuntime)
+    var discovery = GitDiscovery(runtime: fixtureRuntime)
     discovery.directoryOpened = { opened in
-      guard opened.path == root.path else { return }
+      guard opened.path == repository.path else { return }
       try? FileManager.default.moveItem(at: root, to: moved)
       try? FileManager.default.createSymbolicLink(at: root, withDestinationURL: outside)
     }
-    let scan = discovery.scan(in: [WorkspaceRoot(id: "root", path: root.path, name: "root", addedAt: fixtureRuntime.now())])
+    let scan = discovery.scanFolders(in: [WorkspaceRoot(id: "root", path: root.path, name: "root", addedAt: fixtureRuntime.now())])
     XCTAssertTrue(scan.items.isEmpty)
     XCTAssertTrue(scan.diagnostics.contains { $0.contains("Workspace changed during scan") })
   }
@@ -579,13 +575,13 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     try initializeRepository(at: child)
     try createCommittedFeature(in: child, name: "feature/inside")
     try initializeRepository(at: outside)
-    var discovery = folderDiscovery(runtime: fixtureRuntime)
+    var discovery = GitDiscovery(runtime: fixtureRuntime)
     discovery.directoryOpened = { opened in
       guard opened.path == child.path else { return }
       try? FileManager.default.moveItem(at: child, to: moved)
       try? FileManager.default.createSymbolicLink(at: child, withDestinationURL: outside)
     }
-    let scan = discovery.scan(in: [WorkspaceRoot(id: "root", path: root.path, name: "root", addedAt: fixtureRuntime.now())])
+    let scan = discovery.scanFolders(in: [WorkspaceRoot(id: "root", path: root.path, name: "root", addedAt: fixtureRuntime.now())])
     XCTAssertTrue(scan.items.isEmpty)
     XCTAssertTrue(scan.diagnostics.contains { $0.contains("Repository changed during scan") }, "\(scan.diagnostics)")
   }
@@ -600,14 +596,14 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     try initializeRepository(at: repository)
     try createCommittedFeature(in: repository, name: "feature/outside")
     let root = WorkspaceRoot(id: "selected", path: selected.path, name: "selected", addedAt: fixtureRuntime.now())
-    XCTAssertTrue(folderDiscovery(runtime: fixtureRuntime).scan(in: [root]).diagnostics.isEmpty)
+    XCTAssertTrue(GitDiscovery(runtime: fixtureRuntime).scanFolders(in: [root]).diagnostics.isEmpty)
     try FileManager.default.removeItem(at: selected)
     try FileManager.default.createSymbolicLink(at: selected, withDestinationURL: outside)
-    let redirected = folderDiscovery(runtime: fixtureRuntime).scan(in: [root])
+    let redirected = GitDiscovery(runtime: fixtureRuntime).scanFolders(in: [root])
     XCTAssertTrue(redirected.items.isEmpty)
     XCTAssertTrue(redirected.diagnostics.contains { $0.contains("unavailable or redirected") })
     try FileManager.default.removeItem(at: selected)
-    let missing = folderDiscovery(runtime: fixtureRuntime).scan(in: [root])
+    let missing = GitDiscovery(runtime: fixtureRuntime).scanFolders(in: [root])
     XCTAssertTrue(missing.items.isEmpty)
     XCTAssertTrue(missing.diagnostics.contains { $0.contains("unavailable or redirected") })
   }
@@ -626,7 +622,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     let root = WorkspaceRoot(id: "selected", path: selected.path, name: "selected", addedAt: fixtureRuntime.now())
     try FileManager.default.removeItem(at: parent)
     try FileManager.default.createSymbolicLink(at: parent, withDestinationURL: outsideParent)
-    let scan = folderDiscovery(runtime: fixtureRuntime).scan(in: [root])
+    let scan = GitDiscovery(runtime: fixtureRuntime).scanFolders(in: [root])
     XCTAssertTrue(scan.items.isEmpty)
     XCTAssertTrue(scan.diagnostics.contains { $0.contains("unavailable or redirected") })
   }
@@ -640,7 +636,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
 
   func testLegacyRootWorkspaceIsRejectedBeforeEnumeration() {
     let root = WorkspaceRoot(id: "legacy", path: "/", name: "root", addedAt: fixtureRuntime.now())
-    let scan = folderDiscovery(runtime: fixtureRuntime).scan(in: [root])
+    let scan = GitDiscovery(runtime: fixtureRuntime).scanFolders(in: [root])
     XCTAssertTrue(scan.items.isEmpty)
     XCTAssertTrue(scan.diagnostics.contains { $0.contains("filesystem root") })
   }
@@ -652,7 +648,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     let externalAlias = directory.appendingPathComponent("external-alias")
     try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
     try FileManager.default.createSymbolicLink(at: externalAlias, withDestinationURL: workspace)
-    XCTAssertFalse(folderDiscovery(runtime: fixtureRuntime).isInsideAnyWorkspace(externalAlias.path, workspaces: [workspace.path]))
+    XCTAssertFalse(GitDiscovery(runtime: fixtureRuntime).isInsideAnyWorkspace(externalAlias.path, workspaces: [workspace.path]))
   }
 
   func testInRootSymlinkEscapingWorkspaceIsExternal() throws {
@@ -664,7 +660,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
     try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
     try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: outside)
-    XCTAssertFalse(folderDiscovery(runtime: fixtureRuntime).isInsideAnyWorkspace(alias.path, workspaces: [canonicalPath(workspace)]))
+    XCTAssertFalse(GitDiscovery(runtime: fixtureRuntime).isInsideAnyWorkspace(alias.path, workspaces: [canonicalPath(workspace)]))
   }
 
   func testSelectedWorkspaceAliasRequiresResolvedContainment() throws {
@@ -679,7 +675,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     try FileManager.default.createSymbolicLink(at: selectedAlias, withDestinationURL: workspace)
     try FileManager.default.createSymbolicLink(at: workspace.appendingPathComponent("escape"), withDestinationURL: outside)
 
-    let discovery = folderDiscovery(runtime: fixtureRuntime)
+    let discovery = GitDiscovery(runtime: fixtureRuntime)
     let aliases = [macOSRootAlias(selectedAlias.path): canonicalPath(workspace)]
     XCTAssertFalse(discovery.isInsideAnyWorkspace(selectedAlias.path, workspaces: [canonicalPath(workspace)]))
     XCTAssertTrue(discovery.isInsideAnyWorkspace(selectedAlias.path, workspaces: [canonicalPath(workspace)], aliases: aliases))
@@ -701,7 +697,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     try Data("dirty\n".utf8).write(to: worktree.appendingPathComponent("dirty.txt"))
 
     let root = WorkspaceRoot(id: "workspace", path: workspace.path, name: "workspace", addedAt: fixtureRuntime.now(), aliases: [alias.path])
-    let item = try XCTUnwrap(folderDiscovery(runtime: fixtureRuntime).scan(in: [root]).items.first { $0.branch == "feature/alias" })
+    let item = try XCTUnwrap(GitDiscovery(runtime: fixtureRuntime).scanFolders(in: [root]).items.first { $0.branch == "feature/alias" })
     XCTAssertEqual(item.repositoryPath, canonicalPath(repository))
     XCTAssertEqual(item.worktreePath, canonicalPath(worktree))
     XCTAssertFalse(item.isOutsideWorkspace)
@@ -715,7 +711,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
       let malformedRoot = WorkspaceRoot(
         id: "workspace", path: workspace.path, name: "workspace", addedAt: fixtureRuntime.now(), aliases: [malformedAlias])
       let rejected = try XCTUnwrap(
-        folderDiscovery(runtime: fixtureRuntime).scan(in: [malformedRoot]).items.first { $0.branch == "feature/alias" })
+        GitDiscovery(runtime: fixtureRuntime).scanFolders(in: [malformedRoot]).items.first { $0.branch == "feature/alias" })
       XCTAssertTrue(rejected.isOutsideWorkspace, malformedAlias)
       XCTAssertNil(rejected.workingTreeActivityAt, malformedAlias)
     }
@@ -732,7 +728,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: valid.path)
     let invalidRecords = ["    valid\nname", "XM  valid\nname", " Mx valid\nname", "?? ", "R   valid\nname\0", "C   valid\nname\0"]
     for invalid in invalidRecords {
-      var discovery = folderDiscovery(runtime: fixtureRuntime)
+      var discovery = GitDiscovery(runtime: fixtureRuntime)
       discovery.dirtyPathWillInspect = { path in
         XCTAssertFalse(path.isEmpty, "Malformed status record must not reach path inspection")
         XCTAssertEqual(path, " valid\nname")
@@ -744,7 +740,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
         }
         return try capture(query)
       }
-      let scan = discovery.scan(in: [WorkspaceRoot(id: "root", path: directory.path, name: "root", addedAt: fixtureRuntime.now())])
+      let scan = discovery.scanFolders(in: [WorkspaceRoot(id: "root", path: directory.path, name: "root", addedAt: fixtureRuntime.now())])
       let item = try XCTUnwrap(scan.items.first { $0.branch == "main" })
       XCTAssertEqual(item.workingTreeActivityAt, date, invalid)
       XCTAssertTrue(scan.diagnostics.contains { $0.contains("Could not read modification dates") }, invalid)
@@ -764,7 +760,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     }
 
     let root = WorkspaceRoot(id: "workspace", path: directory.path, name: "workspace", addedAt: fixtureRuntime.now())
-    let scan = folderDiscovery(runtime: fixtureRuntime).scan(in: [root])
+    let scan = GitDiscovery(runtime: fixtureRuntime).scanFolders(in: [root])
     let items = scan.items
     XCTAssertEqual(items.map(\.repositoryName), ["alpha", "zeta"])
     XCTAssertFalse(items.contains { $0.repositoryName == "invalid" })
@@ -782,7 +778,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     try runGit(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk"], at: directory)
 
     let root = WorkspaceRoot(id: "workspace", path: directory.path, name: "workspace", addedAt: fixtureRuntime.now())
-    XCTAssertFalse(folderDiscovery(runtime: fixtureRuntime).discover(in: [root]).contains { $0.branch == "feature/merged" })
+    XCTAssertFalse(GitDiscovery(runtime: fixtureRuntime).discoverFolders(in: [root]).contains { $0.branch == "feature/merged" })
   }
 
   func testMissingOriginHeadIsExpectedFallbackWithoutDiagnostic() throws {
@@ -792,7 +788,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     try createCommittedFeature(in: directory, name: "feature/work")
 
     let root = WorkspaceRoot(id: "workspace", path: directory.path, name: "workspace", addedAt: fixtureRuntime.now())
-    let scan = folderDiscovery(runtime: fixtureRuntime).scan(in: [root])
+    let scan = GitDiscovery(runtime: fixtureRuntime).scanFolders(in: [root])
     XCTAssertTrue(scan.diagnostics.isEmpty)
     XCTAssertEqual(scan.items.map(\.branch), ["feature/work"])
   }
@@ -808,11 +804,11 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     try createCommittedFeature(in: unaffected, name: "feature/control")
     try Data("dirty\n".utf8).write(to: repository.appendingPathComponent("README.md"))
     let workspace = WorkspaceRoot(id: "root", path: directory.path, name: "root", addedAt: fixtureRuntime.now())
-    let control = folderDiscovery(runtime: fixtureRuntime).scan(in: [workspace])
+    let control = GitDiscovery(runtime: fixtureRuntime).scanFolders(in: [workspace])
     XCTAssertTrue(control.diagnostics.isEmpty)
     XCTAssertTrue(control.items.contains { $0.branch == "feature/kept" })
     for (command, malformed) in [("worktree", false), ("for-each-ref", false), ("worktree", true), ("for-each-ref", true)] {
-      var discovery = folderDiscovery(runtime: fixtureRuntime)
+      var discovery = GitDiscovery(runtime: fixtureRuntime)
       let capture = discovery.capture
       discovery.capture = { query in
         if query.directory.url.path == repository.path && query.arguments.first == command {
@@ -820,7 +816,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
         }
         return try capture(query)
       }
-      let scan = discovery.scan(in: [workspace])
+      let scan = discovery.scanFolders(in: [workspace])
       let diagnostic =
         malformed
         ? "Git \(command) returned unreadable output in \(repository.path)" : "Git \(command) failed in \(repository.path) (exit 19)"
@@ -839,7 +835,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     try Data("ref: refs/heads/bad ref\n".utf8).write(to: remoteRefs.appendingPathComponent("HEAD"))
 
     let root = WorkspaceRoot(id: "workspace", path: directory.path, name: "workspace", addedAt: fixtureRuntime.now())
-    let scan = folderDiscovery(runtime: fixtureRuntime).scan(in: [root])
+    let scan = GitDiscovery(runtime: fixtureRuntime).scanFolders(in: [root])
     XCTAssertTrue(scan.diagnostics.contains { $0.contains("Git symbolic-ref failed") })
     XCTAssertTrue(scan.items.contains { $0.branch == "feature/work" })
   }
@@ -874,7 +870,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     try FileManager.default.createSymbolicLink(at: workspace.appendingPathComponent("linked"), withDestinationURL: outside)
 
     let root = WorkspaceRoot(id: "workspace", path: workspace.path, name: "workspace", addedAt: fixtureRuntime.now())
-    let items = folderDiscovery(runtime: fixtureRuntime, maximumDepth: 1).discover(in: [root])
+    let items = GitDiscovery(runtime: fixtureRuntime, maximumDepth: 1).discoverFolders(in: [root])
     XCTAssertEqual(Set(items.map(\.repositoryName)), Set(["included"]))
     XCTAssertEqual(items.map(\.branch), ["feature/included"])
   }
@@ -893,7 +889,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     try Data("dirty\n".utf8).write(to: repository.appendingPathComponent("README.md"))
 
     let root = WorkspaceRoot(id: "workspace", path: directory.path, name: "workspace", addedAt: fixtureRuntime.now())
-    let items = folderDiscovery(runtime: fixtureRuntime).discover(in: [root])
+    let items = GitDiscovery(runtime: fixtureRuntime).discoverFolders(in: [root])
     let dirtyMain = try XCTUnwrap(items.first { $0.branch == "main" && $0.isDirty })
     XCTAssertNotNil(dirtyMain.workingTreeActivityAt)
     XCTAssertTrue(items.contains { $0.branch == "feature/open" && $0.worktreePath == nil })
@@ -907,7 +903,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     try FileManager.default.removeItem(at: directory.appendingPathComponent("README.md"))
 
     let root = WorkspaceRoot(id: "workspace", path: directory.path, name: "workspace", addedAt: fixtureRuntime.now())
-    let scan = folderDiscovery(runtime: fixtureRuntime).scan(in: [root])
+    let scan = GitDiscovery(runtime: fixtureRuntime).scanFolders(in: [root])
     XCTAssertTrue(scan.items.contains { $0.branch == "main" && $0.isDirty })
     XCTAssertTrue(scan.diagnostics.isEmpty)
     XCTAssertNil(scan.items.first { $0.branch == "main" }?.workingTreeActivityAt)
@@ -924,7 +920,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     try FileManager.default.createSymbolicLink(at: repository.appendingPathComponent("escape"), withDestinationURL: outside)
 
     let root = WorkspaceRoot(id: "workspace", path: workspace.path, name: "workspace", addedAt: fixtureRuntime.now())
-    let scan = folderDiscovery(runtime: fixtureRuntime).scan(in: [root])
+    let scan = GitDiscovery(runtime: fixtureRuntime).scanFolders(in: [root])
     let item = try XCTUnwrap(scan.items.first { $0.branch == "main" })
     XCTAssertTrue(item.isDirty)
     XCTAssertNil(item.workingTreeActivityAt)
@@ -942,7 +938,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     try Data("untracked\n".utf8).write(to: detached.appendingPathComponent("outside.txt"))
 
     let root = WorkspaceRoot(id: "workspace", path: workspace.path, name: "workspace", addedAt: fixtureRuntime.now())
-    let item = try XCTUnwrap(folderDiscovery(runtime: fixtureRuntime).discover(in: [root]).first { $0.branch.hasPrefix("detached@") })
+    let item = try XCTUnwrap(GitDiscovery(runtime: fixtureRuntime).discoverFolders(in: [root]).first { $0.branch.hasPrefix("detached@") })
     XCTAssertEqual(item.worktreePath, detached.standardizedFileURL.path)
     XCTAssertEqual(item.lastCommitSubject, "Detached worktree")
     XCTAssertTrue(item.isOutsideWorkspace)
@@ -963,7 +959,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     try Data("untracked\n".utf8).write(to: outside.appendingPathComponent("outside.txt"))
 
     let root = WorkspaceRoot(id: "workspace", path: workspace.path, name: "workspace", addedAt: fixtureRuntime.now())
-    let item = try XCTUnwrap(folderDiscovery(runtime: fixtureRuntime).discover(in: [root]).first { $0.branch == "feature/outside" })
+    let item = try XCTUnwrap(GitDiscovery(runtime: fixtureRuntime).discoverFolders(in: [root]).first { $0.branch == "feature/outside" })
     XCTAssertTrue(item.isOutsideWorkspace)
     XCTAssertFalse(item.isDirty)
     XCTAssertNil(item.workingTreeActivityAt)
@@ -985,7 +981,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
       WorkspaceRoot(id: "first", path: firstWorkspace.path, name: "first", addedAt: fixtureRuntime.now()),
       WorkspaceRoot(id: "second", path: secondWorkspace.path, name: "second", addedAt: fixtureRuntime.now()),
     ]
-    let item = try XCTUnwrap(folderDiscovery(runtime: fixtureRuntime).discover(in: roots).first { $0.branch == "feature/shared" })
+    let item = try XCTUnwrap(GitDiscovery(runtime: fixtureRuntime).discoverFolders(in: roots).first { $0.branch == "feature/shared" })
     XCTAssertEqual(item.worktreePath, canonicalPath(worktree))
     XCTAssertFalse(item.isOutsideWorkspace)
     XCTAssertNotNil(item.lastCommitAt)
@@ -998,7 +994,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     try createCommittedFeature(in: directory, name: "feature/metadata", subject: "Metadata subject")
 
     let root = WorkspaceRoot(id: "root", path: directory.path, name: "root", addedAt: fixtureRuntime.now())
-    let item = try XCTUnwrap(folderDiscovery(runtime: fixtureRuntime).discover(in: [root]).first { $0.branch == "feature/metadata" })
+    let item = try XCTUnwrap(GitDiscovery(runtime: fixtureRuntime).discoverFolders(in: [root]).first { $0.branch == "feature/metadata" })
     XCTAssertEqual(item.repositoryPath, canonicalPath(directory))
     XCTAssertEqual(item.repositoryName, directory.lastPathComponent)
     XCTAssertEqual(item.lastCommitSubject, "Metadata subject")
