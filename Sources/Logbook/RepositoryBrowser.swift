@@ -167,10 +167,10 @@ extension RepositoryBrowser {
     let (reader, base) = (reader, contents.value?.base)
     await difference.load(FileSubject(source: source, file: file.id)) {
       switch source {
-      case .commit(let commit, let path): try reader.difference(of: file, in: commit, at: path, workspaces: workspaces)
+      case .commit(let commit, let path): try reader.difference(of: file, fromCommit: commit, at: path, in: workspaces)
       case .workingTree(let path): try reader.difference(of: file, at: path, in: workspaces)
       case .comparison(let head, _, let path): try reader.difference(of: file, from: base ?? head, to: head, at: path, in: workspaces)
-      case .stash(let stash, let path): try reader.difference(of: file, in: stash, at: path, workspaces: workspaces)
+      case .stash(let stash, let path): try reader.difference(of: file, fromStash: stash, at: path, in: workspaces)
       }
     }
   }

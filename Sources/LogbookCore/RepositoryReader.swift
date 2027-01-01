@@ -42,7 +42,9 @@ public struct RepositoryReader: Sendable {
     }
   }
 
-  public func difference(of file: ChangedFile, in commit: String, at path: String, workspaces: [WorkspaceRoot]) throws -> FileDifference {
+  public func difference(of file: ChangedFile, fromCommit commit: String, at path: String, in workspaces: [WorkspaceRoot]) throws
+    -> FileDifference
+  {
     try validate(commit)
     return try read(path, in: workspaces) { directory in
       try difference(
@@ -167,9 +169,11 @@ public struct RepositoryReader: Sendable {
     return tracked.filter { !paths.contains($0.path) } + untracked
   }
 
-  public func difference(of file: ChangedFile, in stash: Stash, at path: String, workspaces: [WorkspaceRoot]) throws -> FileDifference {
+  public func difference(of file: ChangedFile, fromStash stash: Stash, at path: String, in workspaces: [WorkspaceRoot]) throws
+    -> FileDifference
+  {
     let commit = file.kind == .untracked ? stash.untrackedCommit ?? stash.id : stash.id
-    return try difference(of: file, in: commit, at: path, workspaces: workspaces)
+    return try difference(of: file, fromCommit: commit, at: path, in: workspaces)
   }
 
   /// The newest first.

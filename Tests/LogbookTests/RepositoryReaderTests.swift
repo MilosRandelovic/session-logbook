@@ -42,7 +42,7 @@ private struct ReaderFixture {
 
   func difference(_ path: String, from previousPath: String? = nil, in commit: String) throws -> FileDifference {
     let file = ChangedFile(path: path, previousPath: previousPath, kind: .modified)
-    return try reader.difference(of: file, in: commit, at: repository.path, workspaces: [workspace])
+    return try reader.difference(of: file, fromCommit: commit, at: repository.path, in: [workspace])
   }
 
   func changes() throws -> [ChangedFile] { try reader.changes(at: repository.path, in: [workspace]) }
@@ -434,7 +434,7 @@ final class RepositoryReaderTests: XCTestCase {
       try fixture.reader.files(of: $0, at: fixture.repository.path, in: [fixture.workspace])
     }
     let difference: (_ file: ChangedFile, _ stash: Stash) throws -> [String] = {
-      numbered(try fixture.reader.difference(of: $0, in: $1, at: fixture.repository.path, workspaces: [fixture.workspace]))
+      numbered(try fixture.reader.difference(of: $0, fromStash: $1, at: fixture.repository.path, in: [fixture.workspace]))
     }
     XCTAssertEqual(
       try files(stashes[1]),
@@ -613,7 +613,7 @@ final class RepositoryReaderTests: XCTestCase {
       XCTAssertThrowsError(try reader.details(of: commit, at: fixture.repository.path, in: [fixture.workspace]), commit)
       XCTAssertThrowsError(
         try reader.difference(
-          of: ChangedFile(path: "README.md", kind: .modified), in: commit, at: fixture.repository.path, workspaces: [fixture.workspace]),
+          of: ChangedFile(path: "README.md", kind: .modified), fromCommit: commit, at: fixture.repository.path, in: [fixture.workspace]),
         commit)
     }
     XCTAssertEqual(queries.values, [])
