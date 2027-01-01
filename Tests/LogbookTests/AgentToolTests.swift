@@ -101,6 +101,24 @@ final class AgentToolTests: XCTestCase {
     XCTAssertFalse(try isStale(), "A commit is a sign of life")
   }
 
+  func testDoesNotCountCommitsAgainstAnUpstreamThatIsGone() throws {
+    try runGit(["switch", "-q", "-c", "side"], at: fixture.repository)
+    try fixture.commit("Only here")
+    let checkout = { [self] in try XCTUnwrap((repositories()[0]["checkouts"] as? [[String: Any]])?.first) }
+    XCTAssertEqual(try checkout()["aheadOfDefault"] as? Int, 1)
+    XCTAssertNil(try checkout()["ahead"])
+    try runGit(["config", "remote.origin.url", "/nowhere"], at: fixture.repository)
+    try runGit(["config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"], at: fixture.repository)
+    try runGit(["update-ref", "refs/remotes/origin/side", "main"], at: fixture.repository)
+    try runGit(["branch", "--set-upstream-to", "origin/side"], at: fixture.repository)
+    XCTAssertEqual(try checkout()["ahead"] as? Int, 1)
+    XCTAssertEqual(try checkout()["upstreamGone"] as? Bool, false)
+    try runGit(["update-ref", "-d", "refs/remotes/origin/side"], at: fixture.repository)
+    XCTAssertEqual(try checkout()["upstream"] as? String, "origin/side")
+    XCTAssertEqual(try checkout()["upstreamGone"] as? Bool, true)
+    XCTAssertNil(try checkout()["ahead"], "Zero would read as pushed")
+  }
+
   func testRefusesAPathThatIsNotAWholeOne() throws {
     for path in ["app", "/work/a\0b"] {
       for (tool, arguments) in [
@@ -184,7 +202,11 @@ final class AgentToolTests: XCTestCase {
     try Data("version: [".utf8).write(to: store.fixtureConfiguration.fileURL)
     XCTAssertTrue(try call("create_worktree", ["repositoryPath": fixture.repository.path, "branch": "a"]).isError)
     XCTAssertEqual(try fixtureGit(["worktree", "list"], at: fixture.repository).split(separator: UInt8(ascii: "\n")).count, 1)
-    XCTAssertEqual(try call("list_repositories").payload["scanComplete"] as? Bool, false)
+    let listed = try call("list_repositories")
+    XCTAssertEqual(listed.payload["scanComplete"] as? Bool, false)
+    let repository = try XCTUnwrap((listed.payload["repositories"] as? [[String: Any]])?.first)
+    XCTAssertEqual(repository["name"] as? String, "app")
+    for rule in ["protectedBranches", "worktreeFolder", "checks", "remote"] { XCTAssertNil(repository[rule], rule) }
   }
 
   func testWithoutWorkspacesNothingIsComplete() throws {

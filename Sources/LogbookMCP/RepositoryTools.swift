@@ -39,8 +39,10 @@ private struct RepositoryPayload: Encodable {
     let branch: String?
     let head: String
     let upstream: String?
+    let upstreamGone: Bool
     let ahead: Int?
     let behind: Int?
+    let aheadOfDefault: Int?
     let merged: Bool
     let changedFiles: Int?
     let conflictedFiles: Int?
@@ -53,9 +55,9 @@ private struct RepositoryPayload: Encodable {
   let state: String
   let defaultBranch: String?
   let remote: String?
-  let protectedBranches: [String]
-  let worktreeFolder: String
-  let checks: [String]
+  let protectedBranches: [String]?
+  let worktreeFolder: String?
+  let checks: [String]?
   let checkouts: [Checkout]
 }
 
@@ -89,7 +91,7 @@ extension MCPServer {
           ([repository.path] + repository.checkouts.map(\.path)).contains { canonicalWorkspacePath($0) == path }
         } ?? true
       }.map {
-        payload(of: $0, claims: claims, workspaces: scan.workspaces, evaluatedAt: evaluatedAt)
+        payload(of: $0, claims: claims, workspaces: scan.workspaces, areRulesKnown: configurationProblem == nil, evaluatedAt: evaluatedAt)
       }
       respond(
         id: id,
@@ -118,19 +120,22 @@ extension MCPServer {
   }
 
   private func payload(
-    of repository: RepositoryStatus, claims: [WorkItem], workspaces: [WorkspaceRoot], evaluatedAt: Date
+    of repository: RepositoryStatus, claims: [WorkItem], workspaces: [WorkspaceRoot], areRulesKnown: Bool, evaluatedAt: Date
   ) -> RepositoryPayload {
-    let settings = settings(of: repository, workspaces)
+    // Without the file nobody knows what the user decided, and an agent must not take the defaults for it.
+    let settings = areRulesKnown ? settings(of: repository, workspaces) : nil
     return RepositoryPayload(
       name: repository.name, path: repository.path, workspace: workspaces.first { $0.id == repository.workspaceID }?.name ?? "",
       state: repository.condition.name, defaultBranch: repository.defaultBranch,
-      remote: settings.remote.map(RemoteAddress.withoutCredentials), protectedBranches: settings.protectedBranches,
-      worktreeFolder: settings.worktrees ?? LogbookConfiguration.defaultWorktrees, checks: settings.checks,
+      remote: settings?.remote.map(RemoteAddress.withoutCredentials), protectedBranches: settings?.protectedBranches,
+      worktreeFolder: settings.map { $0.worktrees ?? LogbookConfiguration.defaultWorktrees }, checks: settings?.checks,
       checkouts: repository.checkouts.map { checkout in
-        .init(
+        // Nothing says how far a branch is from an upstream that was deleted, and a zero would read as pushed.
+        let upstream = checkout.upstream.flatMap { $0.isGone ? nil : $0 }
+        return .init(
           path: checkout.path, isMain: checkout.path == repository.path, state: checkout.location.name, branch: checkout.branch,
-          head: checkout.head, upstream: checkout.upstream?.name, ahead: checkout.upstream?.ahead ?? checkout.aheadOfDefault,
-          behind: checkout.upstream?.behind, merged: checkout.isMerged,
+          head: checkout.head, upstream: checkout.upstream?.name, upstreamGone: checkout.upstream?.isGone ?? false, ahead: upstream?.ahead,
+          behind: upstream?.behind, aheadOfDefault: checkout.aheadOfDefault, merged: checkout.isMerged,
           changedFiles: checkout.changes?.count, conflictedFiles: checkout.changes?.conflictCount,
           claims: claims.filter { ActivityReconciler().claimMatches($0, checkout: checkout, of: repository, workspaces: workspaces) }.map {
             .init(
