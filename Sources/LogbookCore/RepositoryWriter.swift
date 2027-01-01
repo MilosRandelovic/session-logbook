@@ -248,9 +248,7 @@ public struct RepositoryWriter: Sendable {
       case .squashed(let tree, let head): try unsquash(tree, onto: head, in: directory)
       case .solved(let change): try unsolve(change, in: directory)
       case .chosen(let file, let folder, let changes): try unchoose(file, from: folder, changes, in: directory)
-      case .stashed(let stash):
-        try git(["stash", "apply", "--quiet", "--index", stash], at: directory)
-        try drop(stash, at: directory)
+      case .stashed(let stash): try takeBack(stash, in: directory)
       case .remote(let change): try setBack(change, in: directory)
       case .deletedStash(let stash, let message): try git(["stash", "store", "--message", message, stash], at: directory)
       case .commit(let created, let previous, let branch):
@@ -282,7 +280,7 @@ public struct RepositoryWriter: Sendable {
     for file in files {
       let isAsLeft =
         file.isReplaced
-        ? index[file.path] == file.staged && !changed.contains(Data(file.path.utf8)) : isNothing(at: file.path, in: directory)
+        ? index[file.path] == file.staged && !changed.contains(Data(file.path.utf8)) : isNothing(at: Data(file.path.utf8), in: directory)
       guard isAsLeft else { throw LogbookError.invalid("\(file.path) has changed since, so this can’t be undone.") }
     }
     let store = DiscardedFiles(checkout: directory, gitDirectory: try reader.gitDirectory(of: directory), name: folder)
@@ -296,9 +294,9 @@ public struct RepositoryWriter: Sendable {
     store.remove()
   }
 
-  private func isNothing(at path: String, in directory: OwnedDirectory) -> Bool {
+  func isNothing(at path: Data, in directory: OwnedDirectory) -> Bool {
     // It throws when something that isn’t a folder is on the way there by now.
-    do { return try directory.information(at: path) == nil } catch { return false }
+    do { return try directory.information(at: String(decoding: path, as: UTF8.self)) == nil } catch { return false }
   }
 
   // MARK: Git

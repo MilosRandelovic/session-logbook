@@ -7,10 +7,7 @@ extension RepositoryWriter {
   /// For when the folder goes from what is checked out to another commit. That it doesn’t exist is for Git to say.
   func refuseFilesInTheWay(ofMovingTo revision: String, at directory: OwnedDirectory) throws {
     guard let tip = try resolve(revision, at: directory) else { return }
-    guard let head = try head(of: directory) else {
-      let paths = try git(["ls-tree", "-r", "-z", "--name-only", tip], at: directory)
-      return try refuseFilesInTheWay(of: Set(paths.split(separator: 0).map { Data($0) }), at: directory)
-    }
+    guard let head = try head(of: directory) else { return try refuseFilesInTheWay(of: files(of: tip, at: directory), at: directory) }
     try refuseFilesInTheWay(ofChangesIn: [head, tip], at: directory)
   }
 
@@ -24,7 +21,7 @@ extension RepositoryWriter {
     guard !paths.isEmpty else { return }
     let known = Set(try git(["ls-files", "-z"], at: directory).split(separator: 0).map { Data($0) })
     let spellings = Dictionary(known.map { (Self.folded($0), $0) }, uniquingKeysWith: { first, _ in first })
-    for path in paths.subtracting(known) {
+    for path in paths.subtracting(known).sorted(by: { $0.lexicographicallyPrecedes($1) }) {
       guard let found = try directory.first(onTheWayTo: String(decoding: path, as: UTF8.self)) else { continue }
       // Most volumes don’t tell apart names that differ only in case, such as the old and the new one of a file.
       if let other = spellings[Self.folded(Data(found.path.utf8))],
@@ -38,6 +35,10 @@ extension RepositoryWriter {
       }
       throw LogbookError.invalid("\(found.path) isn’t in Git here and would be replaced. Move it away first.")
     }
+  }
+
+  func files(of commit: String, at directory: OwnedDirectory) throws -> Set<Data> {
+    Set(try git(["ls-tree", "-r", "-z", "--name-only", commit], at: directory).split(separator: 0).map { Data($0) })
   }
 
   private static func folded(_ path: Data) -> String {

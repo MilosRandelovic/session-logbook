@@ -139,9 +139,20 @@ extension RepositoryWriter {
 
   public func apply(_ stash: Stash, deleting: Bool, at path: String, in workspaces: [WorkspaceRoot]) throws -> StashOutcome {
     try write(path, in: workspaces) { directory in
-      // What was staged is staged again where that is possible. Git changes nothing when it isn’t.
-      var result = try run(["stash", "apply", "--quiet", "--index", stash.id], at: directory)
-      if result.status != 0, try !reader.hasUnmergedFiles(at: directory) {
+      guard try position(of: stash.id, at: directory) != nil else { throw Self.noStash }
+      // Git would only find out about these after it has put back some of the files.
+      let contents = try contents(of: stash.id, at: directory)
+      if let file = try contents.changed.intersection(reader.changedPaths([], at: directory)).firstPath {
+        throw LogbookError.invalid("\(file) has changes that aren’t staged. Commit them or put them aside first.")
+      }
+      if let file = contents.new.filter({ !isNothing(at: $0, in: directory) }).firstPath {
+        throw LogbookError.invalid("\(file) is there already. Move it away first.")
+      }
+      try refuseFilesInTheWay(ofChangesIn: [stash.id + "^1", stash.id], at: directory)
+      // What was staged is staged again where that is possible. Git first unstages everything else for that, so only when there is nothing.
+      let isNothingStaged = try reader.changedPaths(["--cached"], at: directory).isEmpty
+      var result = try run(["stash", "apply", "--quiet"] + (isNothingStaged ? ["--index"] : []) + [stash.id], at: directory)
+      if isNothingStaged, result.status != 0, try !reader.hasUnmergedFiles(at: directory) {
         result = try run(["stash", "apply", "--quiet", stash.id], at: directory)
       }
       guard try !reader.hasUnmergedFiles(at: directory) else { return .conflicts }
@@ -155,10 +166,42 @@ extension RepositoryWriter {
     try write(path, in: workspaces) { directory in UndoableChange(.deletedStash(stash.id, message: try drop(stash.id, at: directory))) }
   }
 
+  /// Puts everything back as it was, what was staged included, and refuses when that isn’t possible any more.
+  func takeBack(_ stash: String, in directory: OwnedDirectory) throws {
+    guard try position(of: stash, at: directory) != nil else { throw Self.noStash }
+    guard try reader.changedPaths(["--cached"], at: directory).isEmpty else {
+      throw LogbookError.invalid("Something else is staged by now, so this can’t be undone. The stash can still be applied.")
+    }
+    let contents = try contents(of: stash, at: directory)
+    let changed = try reader.changedPaths(["\(stash)^1", "HEAD"], at: directory).union(reader.changedPaths([], at: directory))
+    let isThere = contents.new.filter { !isNothing(at: $0, in: directory) }
+    if let file = contents.changed.intersection(changed).union(isThere).firstPath {
+      throw LogbookError.invalid("\(file) has changed since, so this can’t be undone.")
+    }
+    try refuseFilesInTheWay(ofChangesIn: [stash + "^1", stash], at: directory)
+    try git(["stash", "apply", "--quiet", "--index", stash], at: directory)
+    try drop(stash, at: directory)
+  }
+
+  /// The files it has changes of, staged or not, and those that were new to Git.
+  private func contents(of stash: String, at directory: OwnedDirectory) throws -> (changed: Set<Data>, new: Set<Data>) {
+    let base = stash + "^1"
+    let changed = try reader.changedPaths([base, stash], at: directory).union(reader.changedPaths([base, stash + "^2"], at: directory))
+    guard let new = try resolve(stash + "^3", at: directory) else { return (changed, []) }
+    return (changed, try files(of: new, at: directory))
+  }
+
+  private static var noStash: LogbookError { .invalid("This stash no longer exists.") }
+
+  /// Where it is in the list that all worktrees share, and what Git calls it there.
+  private func position(of stash: String, at directory: OwnedDirectory) throws -> (index: Int, name: String)? {
+    let listed = String(decoding: try git(["stash", "list", "-z", "--format=%H %gs"], at: directory), as: UTF8.self).split(separator: "\0")
+    return listed.firstIndex { $0.hasPrefix(stash) }.map { ($0, String(listed[$0].dropFirst(stash.count + 1))) }
+  }
+
   /// Returns what Git called it in its list.
   @discardableResult func drop(_ stash: String, at directory: OwnedDirectory) throws -> String {
-    let listed = String(decoding: try git(["stash", "list", "-z", "--format=%H %gs"], at: directory), as: UTF8.self).split(separator: "\0")
-    guard let index = listed.firstIndex(where: { $0.hasPrefix(stash) }) else { throw LogbookError.invalid("This stash no longer exists.") }
+    guard let (index, name) = try position(of: stash, at: directory) else { throw Self.noStash }
     let output = String(decoding: try git(["stash", "drop", "stash@{\(index)}"], at: directory), as: UTF8.self)
     // All worktrees share the list, and Git only takes a place in it. Another program can have changed that in between.
     guard output.contains(stash) else {
@@ -167,6 +210,6 @@ extension RepositoryWriter {
       }
       throw LogbookError.invalid("Another program is changing the stashes. Try again in a moment.")
     }
-    return String(listed[index].dropFirst(stash.count + 1))
+    return name
   }
 }

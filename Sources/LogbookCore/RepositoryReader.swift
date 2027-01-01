@@ -1,6 +1,11 @@
 import Darwin
 import Foundation
 
+extension Set<Data> {
+  /// The first of these paths in the order that Git has them.
+  var firstPath: String? { self.min { $0.lexicographicallyPrecedes($1) }.map { String(decoding: $0, as: UTF8.self) } }
+}
+
 /// Reads the history and changes of one checkout for the window. It never changes a repository, and reads only a folder that a configured
 /// workspace grants.
 public struct RepositoryReader: Sendable {

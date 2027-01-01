@@ -787,6 +787,78 @@ final class RepositorySyncTests: XCTestCase {
     XCTAssertEqual(try stashes(), [])
   }
 
+  @discardableResult private func apply(_ stash: Stash, deleting: Bool = false) throws -> StashOutcome {
+    try writer.apply(stash, deleting: deleting, at: place.path, in: place.workspaces)
+  }
+
+  func testApplyingAStashKeepsWhatIsStaged() throws {
+    for name in ["aside", "mine"] { try fixture.write("old\n", to: name) }
+    try fixture.commit("Before")
+    try fixture.write("aside\n", to: "aside")
+    try git("add", "aside")
+    _ = try stash()
+    try fixture.write("staged\n", to: "mine")
+    try git("add", "mine")
+    try fixture.write("later\n", to: "mine")
+    XCTAssertEqual(try apply(stashes()[0]), .applied)
+    XCTAssertEqual(text("aside"), "aside\n")
+    XCTAssertEqual(try git("show", ":mine"), "staged")
+    XCTAssertEqual(text("mine"), "later\n")
+  }
+
+  func testAStashThatDoesNotFitIsNotAppliedByHalves() throws {
+    try fixture.write("aside\n", to: "README.md")
+    for name in ["a", "b"] { try fixture.write("aside\n", to: name) }
+    let change = try stash()
+    try fixture.write("mine\n", to: "b")
+    assertRefuses("b is there already", try apply(stashes()[0]))
+    assertRefuses("b has changed since", try undo(change))
+    XCTAssertEqual(try status(), ["?? b"])
+    XCTAssertEqual(text("b"), "mine\n")
+    try git("add", "b")
+    assertRefuses("b is there already", try apply(stashes()[0]))
+  }
+
+  func testAFileThatGitIgnoresIsNotReplacedByAStash() throws {
+    try fixture.write("aside\n", to: "secret")
+    try git("add", "secret")
+    let change = try stash()
+    try fixture.write("/secret\n", to: ".git/info/exclude")
+    try fixture.write("mine\n", to: "secret")
+    assertRefuses("secret isn’t in Git", try apply(stashes()[0]))
+    assertRefuses("secret isn’t in Git", try undo(change))
+    XCTAssertEqual(text("secret"), "mine\n")
+  }
+
+  func testAStashIsOnlyTakenBackWhereNothingChangedSince() throws {
+    try fixture.write("old\n", to: "other")
+    try fixture.commit("Before")
+    try fixture.write("aside\n", to: "README.md")
+    try git("add", "README.md")
+    try fixture.write("later\n", to: "README.md")
+    let change = try stash()
+    try fixture.write("staged\n", to: "other")
+    try git("add", "other")
+    assertRefuses("Something else is staged by now", try undo(change))
+    XCTAssertEqual(try git("show", ":other"), "staged")
+    try git("reset", "--quiet")
+    try fixture.write("theirs\n", to: "README.md")
+    assertRefuses("README.md has changed since", try undo(change))
+    try git("commit", "--quiet", "-m", "Theirs", "README.md")
+    assertRefuses("README.md has changed since", try undo(change))
+    XCTAssertEqual(try status(), [" M other"])
+    try git("reset", "--quiet", "--keep", "HEAD~1")
+    try undo(change)
+    XCTAssertEqual(try status(), ["MM README.md", " M other"])
+    XCTAssertEqual(try git("show", ":README.md"), "aside")
+    XCTAssertEqual(try stashes(), [])
+
+    let again = try stash()
+    _ = try writer.delete(stashes()[0], at: place.path, in: place.workspaces)
+    assertRefuses("no longer exists", try undo(again))
+    XCTAssertEqual(try status(), [])
+  }
+
   func testAStashIsAppliedAndDeleted() throws {
     for name in ["first", "second", "third"] {
       try fixture.write("\(name)\n", to: "README.md")
@@ -795,7 +867,7 @@ final class RepositorySyncTests: XCTestCase {
     let second = try stashes()[1]
     XCTAssertEqual(try writer.apply(second, deleting: false, at: place.path, in: place.workspaces), .applied)
     XCTAssertEqual(text("README.md"), "second\n")
-    assertRefuses("would be overwritten", try writer.apply(stashes()[0], deleting: true, at: place.path, in: place.workspaces))
+    assertRefuses("README.md has changes that aren’t staged", try apply(stashes()[0], deleting: true))
     XCTAssertEqual(try stashes().count, 3)
     try git("checkout", "--quiet", "README.md")
     XCTAssertEqual(try writer.apply(second, deleting: true, at: place.path, in: place.workspaces), .applied)

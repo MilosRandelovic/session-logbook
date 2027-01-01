@@ -181,7 +181,7 @@ extension RepositoryReader {
       // It can also wait between two commits.
       changed.subtract((try? paths("REBASE_HEAD")) ?? [])
     }
-    return changed.min { $0.lexicographicallyPrecedes($1) }.map { String(decoding: $0, as: UTF8.self) }
+    return changed.firstPath
   }
 
   /// The files of an unfinished merge whose conflicts are solved.
