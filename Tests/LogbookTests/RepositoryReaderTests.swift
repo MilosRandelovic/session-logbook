@@ -378,6 +378,14 @@ final class RepositoryReaderTests: XCTestCase {
       return try capture(GitDiscoveryQuery(directory: query.directory, arguments: ["for-each-ref", "--format=%(unknown)"]))
     }
     XCTAssertEqual(try read(older, "main"), uncompared)
+    var forgetful = fixture.reader
+    forgetful.capture = { query in
+      guard query.arguments.first == "reflog" else { return try capture(query) }
+      return SubprocessOutput(status: 128, standardOutput: Data(), standardError: Data("fatal: bad reflog".utf8))
+    }
+    XCTAssertEqual(
+      try read(forgetful, "main"), ["ahead 2", "fresh 2", "main -", "merged 1", "merged-remotely 0", "published -"],
+      "The branches are worth showing without their own history")
   }
 
   func testStashesSayWhatTheyAreForAndKeepUntrackedFilesApart() throws {

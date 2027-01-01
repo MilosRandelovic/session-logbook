@@ -53,17 +53,20 @@ struct CheckoutStatusReader {
     return git(["rev-list", "--count", "\(defaultBranch.reference)..refs/heads/\(branch.name)"]).flatMap { Int(GitOutput.line(from: $0)) }
   }
 
-  /// Git also counts a new branch as merged, because it has nothing the default branch lacks. What tells them apart is a branch of its own on
-  /// the remote, or a commit in its history here.
   private func isMerged(_ branch: BranchRecord) -> Bool {
-    guard !isDefault(branch), integratedBranches.contains(Data(branch.name.utf8)) else { return false }
-    if hasOwnUpstream(branch) { return true }
-    return git(Self.ownHistory(of: branch.name)).map(Self.hasCommits) ?? false
+    Self.isMerged(
+      branch.name, isOnDefault: !isDefault(branch) && integratedBranches.contains(Data(branch.name.utf8)),
+      hasOwnUpstream: hasOwnUpstream(branch), readHistory: git)
   }
 
-  static func ownHistory(of branch: String) -> [String] { ["reflog", "show", "--format=%gs", "refs/heads/" + branch, "--"] }
-  static func hasCommits(inHistory history: String) -> Bool {
-    history.split(separator: "\n").contains { entry in
+  /// Git also counts a new branch as merged, because it has nothing the default branch lacks. What tells them apart is a branch of its own on
+  /// the remote, which counts even when it was pushed before its first commit, or a commit in its history here. A history that can’t be read
+  /// shows no commit.
+  static func isMerged(_ branch: String, isOnDefault: Bool, hasOwnUpstream: Bool, readHistory: (_ arguments: [String]) -> String?) -> Bool {
+    guard isOnDefault else { return false }
+    if hasOwnUpstream { return true }
+    let history = readHistory(["reflog", "show", "--format=%gs", "refs/heads/" + branch, "--"]) ?? ""
+    return history.split(separator: "\n").contains { entry in
       ["commit", "cherry-pick", "revert", "am"].contains { entry.utf8.starts(with: $0.utf8) }
     }
   }

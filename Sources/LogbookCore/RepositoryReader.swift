@@ -132,16 +132,14 @@ public struct RepositoryReader: Sendable {
     // Git before 2.41 can’t count this way, and the branches are worth showing without it.
     guard counts.status == 0 else { return branches }
     let ahead = try RepositoryContentsParser.commitsAhead(counts.standardOutput, baseCount: bases.count)
-    return try branches.map { branch in
+    return branches.map { branch in
       guard !branch.isRemote, !ActivityReconciler.sameIdentity(branch.name, as: defaultBranch), let counts = ahead[Data(branch.name.utf8)],
         let commits = counts.first
       else { return branch }
       let hasOwnUpstream = RepositoryStatus.hasOwnUpstream(branch.name, following: branch.upstream?.name, defaultBranch: defaultBranch)
-      let isMerged =
-        try counts.contains(0)
-        && (hasOwnUpstream
-          || CheckoutStatusReader.hasCommits(
-            inHistory: String(decoding: git(CheckoutStatusReader.ownHistory(of: branch.name), at: directory), as: UTF8.self)))
+      let isMerged = CheckoutStatusReader.isMerged(branch.name, isOnDefault: counts.contains(0), hasOwnUpstream: hasOwnUpstream) {
+        (try? git($0, at: directory)).map { String(decoding: $0, as: UTF8.self) }
+      }
       return Branch(
         name: branch.name, head: branch.head, upstream: branch.upstream, lastCommitSubject: branch.lastCommitSubject,
         lastCommitAt: branch.lastCommitAt, aheadOfDefault: hasOwnUpstream ? nil : commits, isMerged: isMerged)

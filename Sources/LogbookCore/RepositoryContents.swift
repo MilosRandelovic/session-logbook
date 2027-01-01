@@ -132,12 +132,13 @@ public struct Branch: Identifiable, Equatable, Sendable {
   public let name: String
   public let isRemote: Bool
   public let head: String
+  /// Whatever Git says the branch follows, which can be the default branch.
   public let upstream: CheckoutStatus.Upstream?
   public let lastCommitSubject: String
   public let lastCommitAt: Date?
-  /// As for `CheckoutStatus`: commits that are not on the default branch, for a local branch that follows nothing.
+  /// As for `CheckoutStatus`: commits that are not on the default branch, for a local branch without an upstream of its own.
   public let aheadOfDefault: Int?
-  /// The default branch has all of this branch’s commits, and it had some of its own.
+  /// The default branch has all of this branch’s commits, and it had some of its own. A branch with its own upstream counts as having had some.
   public let isMerged: Bool
 
   public var id: String { Self.id(name, isRemote: isRemote) }

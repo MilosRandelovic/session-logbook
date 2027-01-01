@@ -90,11 +90,12 @@ public struct CheckoutStatus: Identifiable, Equatable, Sendable {
   /// Nil when no branch is checked out.
   public let branch: String?
   public let head: String
+  /// Only the branch’s own, as `RepositoryStatus.hasOwnUpstream` tells it from the default branch.
   public let upstream: Upstream?
-  /// Commits that are not on the default branch, for a branch that follows nothing. Nil when it follows one, is the default, or Git couldn’t
-  /// say.
+  /// Commits that are not on the default branch, for a branch without an upstream of its own. Nil when it has one, is the default, or Git
+  /// couldn’t say.
   public let aheadOfDefault: Int?
-  /// The default branch has all of this branch’s commits, and it had some of its own.
+  /// The default branch has all of this branch’s commits, and it had some of its own. A branch with its own upstream counts as having had some.
   public let isMerged: Bool
   /// Nil when the folder wasn’t or couldn’t be looked at, which is different from having no changes.
   public let changes: Changes?
