@@ -372,11 +372,9 @@ struct CleanupPresentation: Identifiable {
     }
   }
 
-  package func refresh(recheckClaims: Bool = false) async {
-    if selectedAttention == .readyToClose
-      && (recheckClaims || (!checkingClaims && lastClaimReview.map { now().timeIntervalSince($0) >= 300 } == true))
-    {
-      lastClaimReview = nil
+  package func refresh() async {
+    if selectedAttention == .readyToClose, !checkingClaims, let lastClaimReview, now().timeIntervalSince(lastClaimReview) >= 300 {
+      self.lastClaimReview = nil
       reviewRevision += 1
     }
     guard !isRefreshing else { return }
@@ -505,7 +503,8 @@ struct CleanupPresentation: Identifiable {
     }
   }
 
-  func reloadScan() {
+  /// Scans the workspaces now, and checks claims again when those ready to close are shown.
+  package func reloadScan() {
     reviewRevision += 1
     startAction { [self] in await rescan() }
   }

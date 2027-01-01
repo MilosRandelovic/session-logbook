@@ -2106,10 +2106,10 @@ extension NativeControlAccessibilityTests {
       let checkedAgainCalls = await api.calls
       XCTAssertGreaterThan(checkedAgainCalls, editedCalls, "The rendered Check Again button rechecks GitHub")
       await api.set(VerifiedMerge(branch: "feature/finished", head: head, mergedAt: fixtureRuntime.now()))
-      await model.refresh(recheckClaims: true)
+      model.reloadScan()
       try await waitUntil { !model.checkingClaims && model.readyCount == 4 }
       let manualCalls = await api.calls
-      XCTAssertGreaterThan(manualCalls, checkedAgainCalls, "The explicit model refresh path must reach GitHub again")
+      XCTAssertGreaterThan(manualCalls, checkedAgainCalls, "Rescan Workspaces must reach GitHub again")
       await api.set(nil)
       date.set(date().addingTimeInterval(300))
       await model.refresh()

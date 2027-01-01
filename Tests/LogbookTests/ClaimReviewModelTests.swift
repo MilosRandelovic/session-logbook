@@ -813,7 +813,7 @@ extension XCTestCase {
     }
   }
 
-  func testRefreshInvalidatesOnExplicitRefreshAndPeriodicIntervalOnlyInReadyFilter() async throws {
+  func testClaimsAreCheckedAgainOnARescanAndPeriodicallyOnlyInReadyFilter() async throws {
     let f = try MaintenanceFixture()
     defer { f.clean() }
     let date = TestDateProvider(fixtureRuntime.now())
@@ -831,11 +831,12 @@ extension XCTestCase {
     await model.refresh()
     XCTAssertEqual(model.reviewRevision, initial + 1)
     await model.checkReadyClaims()
-    await model.refresh(recheckClaims: true)
+    model.reloadScan()
     XCTAssertEqual(model.reviewRevision, initial + 2)
+    await model.checkReadyClaims()
     model.toggleAttention(.readyToClose)
     date.set(date().addingTimeInterval(600))
-    await model.refresh(recheckClaims: true)
+    await model.refresh()
     XCTAssertEqual(model.reviewRevision, initial + 2)
   }
 

@@ -95,7 +95,7 @@ private struct LogbookCommands: Commands {
       Divider()
       Button("Remove Selected Workspace") { model.removeSelectedWorkspace() }.disabled(model.selectedWorkspace == nil)
       Divider()
-      Button("Refresh Logbook") { Task { await model.refresh(recheckClaims: true) } }.keyboardShortcut("r", modifiers: .command)
+      Button("Rescan Workspaces") { model.reloadScan() }.keyboardShortcut("r", modifiers: .command)
     }
   }
 }
