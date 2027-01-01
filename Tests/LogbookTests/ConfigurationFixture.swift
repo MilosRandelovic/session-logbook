@@ -66,6 +66,9 @@ extension LogbookModel {
       configuration: store.fixtureConfiguration, findRepositories: { try GitDiscovery(runtime: runtime).repositories(below: $0) },
       reviewService: reviewService)
   }
+
+  /// Every change from the sidebar loads the file afterwards, and adding nothing changes nothing else.
+  func loadConfigurationAgain() { addWorkspaces([]) }
 }
 
 extension MCPServer {
@@ -100,6 +103,7 @@ extension GitDiscovery {
     let names = try? listing.repositories(below: folder)
     var listed = workspace
     listed.repositories = (names ?? []).map { workspace.path + "/" + $0 }
+    // A configuration can’t list the workspace folder itself, so this shape exists only in tests.
     if FileManager.default.fileExists(atPath: folder.appendingPathComponent(".git").path) { listed.repositories = [workspace.path] }
     return listed
   }

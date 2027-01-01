@@ -255,22 +255,42 @@ final class ConfigurationTests: XCTestCase {
       (.setRepository("y", in: "a", .checks(["one"])), repository("y") { $0.checks = ["one"] }),
       (.setRepository("y", in: "a", .checks(["one", "- 2: #"])), repository("y") { $0.checks = ["one", "- 2: #"] }),
     ]
+    // The first edit of a pair can remove or rename what the second one names.
+    func namesExist(_ edit: ConfigurationEdit, in configuration: LogbookConfiguration) -> Bool {
+      func has(_ workspace: String, _ repository: String? = nil) -> Bool {
+        configuration.workspaces.contains { found in
+          found.name == workspace && (repository.map { name in found.repositories.contains { $0.name == name } } ?? true)
+        }
+      }
+      return switch edit {
+      case .addWorkspace: true
+      case .removeWorkspace(let name), .moveWorkspace(let name, _), .setWorkspace(let name, _), .addRepositories(_, let name): has(name)
+      case .removeRepository(let name, let workspace), .setRepository(let name, let workspace, _): has(workspace, name)
+      case .moveRepository(let name, let source, let destination): has(source, name) && has(destination)
+      }
+    }
+    func hasDuplicate(_ configuration: LogbookConfiguration) -> Bool {
+      let workspaces = configuration.workspaces
+      let lists = [workspaces.map(\.name), workspaces.map(\.root)] + workspaces.map { $0.repositories.map(\.name) }
+      return lists.contains { Set($0).count != $0.count }
+    }
     for layout in layouts {
       for first in edits {
         var expected = try LogbookConfiguration(text: layout)
         first.change(&expected)
         let result = try LogbookConfiguration.editing(layout, with: first.edit)
         XCTAssertEqual(try LogbookConfiguration(text: result.text), expected, "\(first.edit)\n\(result.text)")
-        for second in edits where (try? result.configuration.applying(second.edit)) != nil {
-          do {
-            let text = try LogbookConfiguration.editing(result.text, with: second.edit).text
-            var both = expected
-            second.change(&both)
-            XCTAssertEqual(try LogbookConfiguration(text: text), both, "\(first.edit)\n\(second.edit)\n\(text)")
-          } catch let error as ConfigurationError {
-            XCTAssertNotNil(
-              error.message.range(of: "listed twice|are named|use the folder", options: .regularExpression),
-              "\(first.edit)\n\(second.edit)\n\(error)\n\(result.text)")
+        for second in edits where namesExist(second.edit, in: expected) {
+          var both = expected
+          second.change(&both)
+          let pair = "\(first.edit)\n\(second.edit)\n\(result.text)"
+          if hasDuplicate(both) {
+            XCTAssertThrowsError(try LogbookConfiguration.editing(result.text, with: second.edit), pair) {
+              XCTAssertNotNil(
+                $0.localizedDescription.range(of: "listed twice|are named|use the folder", options: .regularExpression), "\(pair)\n\($0)")
+            }
+          } else {
+            XCTAssertEqual(try LogbookConfiguration(text: LogbookConfiguration.editing(result.text, with: second.edit).text), both, pair)
           }
         }
       }
@@ -516,6 +536,8 @@ final class ConfigurationStoreTests: XCTestCase {
       try makeRepository(root + "/" + name)
     }
     _ = try folder("root/plain")
+    _ = try folder("root/linked")
+    try FileManager.default.createSymbolicLink(atPath: root + "/linked/.git", withDestinationPath: root + "/listed/.git")
     let store = store()
     let names = ["listed", "group/nested", "absent", "plain"]
     try store.apply(LogbookConfiguration(workspaces: [.init(name: "root", root: root, repositories: names.map { .init(name: $0) })]))

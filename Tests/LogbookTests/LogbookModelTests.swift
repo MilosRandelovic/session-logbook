@@ -614,7 +614,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     XCTAssertEqual(Set(model.items.map(\.id)), Set([canonical.id, aliased.id]))
     XCTAssertEqual(model.currentCount, 1)
     try store.changeFixtureRoot(to: alias)
-    model.addWorkspaces([])
+    model.loadConfigurationAgain()
     try await waitUntil { discovery.count == 2 }
     XCTAssertTrue(model.isDiscovering)
     XCTAssertEqual(model.workspaces.map(\.id), [workspace.id])
@@ -1823,7 +1823,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     do {
       try await waitUntil { gate.didEnter }
       try store.changeFixtureRoot(to: alias)
-      model.addWorkspaces([])
+      model.loadConfigurationAgain()
       try await waitUntil { model.workspaces.first?.aliases.contains(alias.path) == true }
       XCTAssertEqual(model.visibleDiscoveries, [])
       XCTAssertEqual(model.allWorkspaceWorkCount, 0)
@@ -1975,7 +1975,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     do {
       try await waitUntil { discovery.roots.count == 1 }
       try store.changeFixtureRoot(to: alias)
-      model.addWorkspaces([])
+      model.loadConfigurationAgain()
       try await waitUntil { model.workspaces.first?.aliases.contains(alias.path) == true }
       discovery.resume.signal()
       try await waitUntil { discovery.roots.count == 2 }
@@ -2345,7 +2345,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     do {
       try await waitUntil { gate.didEnter }
       try store.changeFixtureRoot(to: alias)
-      model.addWorkspaces([])
+      model.loadConfigurationAgain()
       try await waitUntil { model.workspaces.first?.aliases.contains(alias.path) == true }
       let replacementWorkspaces = model.workspaces
       XCTAssertEqual(replacementWorkspaces.map(\.id), [workspace.id])
@@ -2404,7 +2404,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     do {
       try await waitUntil { gate.didEnter }
       try store.changeFixtureRoot(to: alias)
-      model.addWorkspaces([])
+      model.loadConfigurationAgain()
       try await waitUntil { model.workspaces.first?.aliases.contains(alias.path) == true }
       gate.resume.signal()
       try await waitUntil { discovery.count == 3 }

@@ -97,6 +97,7 @@ final class ScanCheckpointTests: XCTestCase {
       }
       return SubprocessOutput(status: 0, standardOutput: Data(output.utf8), standardError: Data())
     }
+    // A configuration can’t list the workspace folder itself, so this shape exists only in tests.
     let workspace = WorkspaceRoot(
       id: "root", path: directory.path, name: "root", addedAt: fixtureRuntime.now(), repositories: [directory.path])
     return (directory, workspace, discovery)
