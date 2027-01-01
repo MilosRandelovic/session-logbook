@@ -18,6 +18,8 @@ import Observation
   private(set) var running: Set<String> = []
   @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
   private let store: LogbookStore
+  /// Reads how they went last in a checkout.
+  @ObservationIgnored var stored: @Sendable (_ checkout: String) throws -> CheckRun?
   private let reader: RepositoryReader
   private let runner: CheckRunner
   private let now: @Sendable () -> Date
@@ -29,6 +31,7 @@ import Observation
     notify: @escaping @Sendable (_ message: SessionMessage) throws -> Void
   ) {
     self.store = store
+    stored = { try store.checkRun(in: $0) }
     self.reader = reader
     self.runner = runner
     self.now = now
@@ -40,7 +43,7 @@ import Observation
     guard !running.contains(checkout) else { return }
     let known = runs[checkout]
     do {
-      var run = try await ownedBackgroundTask(priority: .userInitiated) { [store] in try store.checkRun(in: checkout) }
+      var run = try await ownedBackgroundTask(priority: .userInitiated) { [stored] in try stored(checkout) }
       // They can have been started since, and be over already.
       guard runs[checkout] == known else { return }
       let unfinished = run?.results.indices.filter { run?.results[$0].outcome == nil } ?? []

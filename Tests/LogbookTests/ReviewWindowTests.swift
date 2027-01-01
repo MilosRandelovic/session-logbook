@@ -473,13 +473,21 @@ final class ReviewWindowTests: RepositoryWindowTestCase {
     preferences.set([entry("app").id: ["true"]], forKey: CheckModel.approvalKey)
     let checkout = try XCTUnwrap(model.repositories.first { $0.path == app }?.checkouts.first { $0.id == work })
     try store.save(CheckRun(checkout: work, head: "0123456789", startedAt: fixtureRuntime.now(), commands: ["old"]))
-    let loading = Task { await model.checks.load(work) }
-    // It has asked the database by then, and has no answer yet.
-    let running = Task {
-      model.checks.request(["true"], in: checkout, of: entry("app"), workspaces: model.workspaces, preferences: preferences)
+    // The answer comes once the checks that were started after the question are over.
+    let (asked, areOver) = (expectation(description: "It was asked"), DispatchSemaphore(value: 0))
+    defer { areOver.signal() }
+    let stored = model.checks.stored
+    model.checks.stored = { checkout in
+      let run = try stored(checkout)
+      asked.fulfill()
+      areOver.wait()
+      return run
     }
+    let loading = Task { await model.checks.load(work) }
+    await fulfillment(of: [asked], timeout: 60)
+    await model.checks.request(["true"], in: checkout, of: entry("app"), workspaces: model.workspaces, preferences: preferences)?.value
+    areOver.signal()
     await loading.value
-    await running.value?.value
     XCTAssertEqual(model.checks.runs[work]?.results.map(\.command), ["true"])
     XCTAssertEqual(try store.checkRun(in: work)?.results.map(\.outcome), [.ended(0)])
   }
