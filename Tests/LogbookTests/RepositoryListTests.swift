@@ -470,6 +470,7 @@ final class RepositoryInventoryTests: XCTestCase {
       claim("by-worktree-path", repository: work, branch: "other"), claim("deleted", repository: root + "/deleted"),
       claim("plain", repository: root + "/plain"), claim("worktree", repository: root + "/new-work"),
       claim("worktree-of-listed", repository: root + "/unread-work"), claim("relative", repository: upwards + root + "/new"),
+      claim("relative-worktree", repository: root + "/new", worktree: "new-work"),
     ]
     let sessions = [session(at: work, age: 50), session("grok", at: work, age: 20), session("cursor", at: work, age: -20)]
     let read: (_ workspace: WorkspaceRoot, _ statuses: [RepositoryStatus]) -> WorkspaceInventory = {
@@ -488,7 +489,7 @@ final class RepositoryInventoryTests: XCTestCase {
     XCTAssertEqual(inventory.repositories[1], RepositoryEntry(workspaceID: "personal", path: gone.path, status: gone))
     XCTAssertEqual(inventory.unlisted.map(\.path), [root + "/inner/deep", root + "/new"])
     XCTAssertEqual(inventory.unlisted.map(\.workspaceID), ["inner", "personal"])
-    XCTAssertEqual(inventory.unlisted.map { $0.claims.map(\.id) }, [["inner"], ["unlisted", "worktree"]])
+    XCTAssertEqual(inventory.unlisted.map { $0.claims.map(\.id) }, [["inner"], ["unlisted", "worktree", "relative-worktree"]])
 
     let partial = read(workspace, [status])
     XCTAssertEqual(partial.repositories[1], RepositoryEntry(workspaceID: "personal", path: gone.path))

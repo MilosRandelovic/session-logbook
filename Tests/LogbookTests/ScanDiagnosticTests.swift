@@ -182,6 +182,11 @@ final class GitScanDiagnosticTests: XCTestCase {
     try FileManager.default.createDirectory(at: innerFolder, withIntermediateDirectories: false)
     let workspace = try store.addWorkspace(path: fixture.directory.path)
     let inner = try store.addWorkspace(path: innerFolder.path)
+    try store.fixtureConfiguration.update(for: store) { _ in
+      [.addRepositories(["inner/both", "inner/outer"], to: workspace.name), .addRepositories(["both"], to: inner.name)]
+    }
+    let listedByBoth = ScanDiagnostic(message: "Broken", scope: .repository(inner.path + "/both"))
+    let listedByOuter = ScanDiagnostic(message: "Broken", scope: .repository(inner.path + "/outer"))
     let inside = [
       ScanDiagnostic(message: "Unavailable", scope: .workspace(workspace.path)),
       ScanDiagnostic(message: "Broken", scope: .repository(workspace.path + "/app")),
@@ -193,11 +198,12 @@ final class GitScanDiagnosticTests: XCTestCase {
       ScanDiagnostic(message: "Session", scope: .harnessStore(workspace.path)),
     ]
     let model = LogbookModel(
-      runtime: fixtureRuntime, store: store, discovery: DiagnosticWorkDiscovery(issues: inside + insideInner + others),
+      runtime: fixtureRuntime, store: store,
+      discovery: DiagnosticWorkDiscovery(issues: inside + insideInner + [listedByBoth, listedByOuter] + others),
       harnessActivityDiscovery: DiagnosticHarnessDiscovery(issues: []))
     await model.refresh()
-    XCTAssertEqual(model.unreadParts(of: workspace), inside)
-    XCTAssertEqual(model.unreadParts(of: inner), insideInner)
+    XCTAssertEqual(model.unreadParts(of: workspace), inside + [listedByBoth, listedByOuter])
+    XCTAssertEqual(model.unreadParts(of: inner), insideInner + [listedByBoth])
   }
 
   func testAProblemConcernsTheWorkspacesThatListTheRepositoryOrElseTheInnermostOne() {
