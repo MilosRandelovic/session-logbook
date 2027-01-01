@@ -122,7 +122,7 @@ struct RepositorySidebar: View {
             WorkspaceHeader(
               section: section, isExpanded: !isCollapsed, unread: model.unreadParts(of: section.workspace), isScanning: model.isDiscovering,
               date: model.activityEvaluationDate, round: editor.rounds[section.id], toggle: { state.toggle(workspace: section.workspace) },
-              rescan: model.reloadScan, perform: { editor.perform($0, inAll: $1, of: section.workspace, workspaces: model.workspaces) },
+              rescan: model.reloadScan, perform: { editor.perform($0, in: $1, of: section.workspace, workspaces: model.workspaces) },
               cleanUp: { model.showCleanup(.merged($0, in: section.workspace.name)) })
             if let round = editor.rounds[section.id], round.isOver {
               FailureNote(text: round.explanation(among: model.repositories)) { editor.dismissRound(in: section.workspace) }.padding(
@@ -258,7 +258,7 @@ private struct WorkspaceHeader: View {
   let round: CheckoutEditor.Round?
   let toggle: () -> Void
   let rescan: () -> Void
-  let perform: (_ action: CheckoutEditor.SharedAction, _ repositories: [[String]]) -> Void
+  let perform: (_ action: CheckoutEditor.SharedAction, _ turns: [CheckoutEditor.Round.Turn]) -> Void
   let cleanUp: (_ worktrees: [CleanupTarget]) -> Void
   @State private var showsUnread = false
 
@@ -299,10 +299,10 @@ private struct WorkspaceHeader: View {
         button(
           section.isPart ? "Fetch the \(fetched.count) shown in \(name)" : "Fetch all in \(name)", "arrow.triangle.2.circlepath",
           .secondary, starts: .fetch, identifier: "fetch-all"
-        ) { perform(.fetch, fetched.map { [$0] }) }
+        ) { perform(.fetch, fetched) }
       }
       if !behind.isEmpty {
-        let pulledCount = pulled.joined().count
+        let pulledCount = pulled.map(\.checkouts.count).reduce(0, +)
         button(
           pulledCount == behind.count
             ? "Pull \(behind.count) behind in \(name)"

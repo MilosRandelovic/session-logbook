@@ -619,14 +619,19 @@ final class CheckoutToolsTests: XCTestCase {
     await model.rescan()
     open()
     let workspace = try XCTUnwrap(model.workspaces.first)
-    let round = editor.perform(.pull, inAll: [[app]], of: workspace, workspaces: model.workspaces)
-    XCTAssertNil(editor.perform(.fetch, inAll: [[app]], of: workspace, workspaces: model.workspaces), "One at a time")
+    let round = editor.perform(.pull, in: turns([app]), of: workspace, workspaces: model.workspaces)
+    XCTAssertNil(editor.perform(.fetch, in: turns([app]), of: workspace, workspaces: model.workspaces), "One at a time")
     await round?.value
     XCTAssertNil(editor[app].merge, "No sheet appears by itself")
     XCTAssertEqual(editor[app].failure, "Both sides have new commits. Choose Pull to see how they can be merged.")
     XCTAssertEqual(editor.rounds[workspace.id]?.failed, [app])
     editor.dismissRound(in: workspace)
     XCTAssertEqual(editor.rounds, [:])
+  }
+
+  /// For checkouts that are all there is of each repository.
+  private func turns(_ repositories: [String]...) -> [CheckoutEditor.Round.Turn] {
+    repositories.map { .init(checkouts: $0, repository: $0) }
   }
 
   func testAPullOfManyTakesTurnsInARepository() async throws {
@@ -641,15 +646,19 @@ final class CheckoutToolsTests: XCTestCase {
       try commit("new on \(branch)\n", to: "new.txt", "New", at: other.path)
     }
     try git("push", "-q", "origin", "main", "work", at: other.path)
+    // Nothing is to be pulled in this one.
+    let third = root.path + "/third"
+    try git("worktree", "add", "-q", "--detach", third)
     let server = try holdServer()
     defer { server.letGo() }
     var isOther = false
-    let begun = editor.perform(.fetch, in: work, of: model.workspaces) { _ in isOther = true }
-    let round = editor.perform(.pull, inAll: [[app, work]], of: workspace, workspaces: model.workspaces)
+    let begun = editor.perform(.fetch, in: third, of: model.workspaces) { _ in isOther = true }
+    let turn = CheckoutEditor.Round.Turn(checkouts: [app, work], repository: [app, work, third])
+    let round = editor.perform(.pull, in: [turn], of: workspace, workspaces: model.workspaces)
     XCTAssertEqual(editor.rounds[workspace.id]?.count, 2)
     try await waitUntil { server.askedCount == 1 }
-    XCTAssertEqual([app, work].map { editor[$0].work }, [nil, .action(.fetch)], "Both would get the branches of the remote")
-    editor.cancelClone(to: work)
+    XCTAssertEqual([app, work, third].map { editor[$0].work }, [nil, nil, .action(.fetch)], "All would get the branches of the remote")
+    editor.cancelClone(to: third)
     server.letGo()
     await round?.value
     await begun?.value
@@ -666,9 +675,14 @@ final class CheckoutToolsTests: XCTestCase {
     let server = try holdServer()
     defer { server.letGo() }
     let paths = ["a", "b", "c", "d", "e", "f"].map { root.path + "/" + $0 }
-    for path in paths { try git("worktree", "add", "-q", "--detach", path) }
+    for path in paths where path != paths[1] {
+      try git("clone", "-q", remote.path, path)
+      try git("config", "remote.origin.uploadpack", root.path + "/server", at: path)
+    }
+    try git("worktree", "add", "-q", "--detach", paths[1], at: paths[0])
     let workspace = try XCTUnwrap(model.workspaces.first)
-    let round = editor.perform(.fetch, inAll: [Array(paths[...1])] + paths[2...].map { [$0] }, of: workspace, workspaces: model.workspaces)
+    let repositories = turns(Array(paths[...1])) + paths[2...].flatMap { turns([$0]) }
+    let round = editor.perform(.fetch, in: repositories, of: workspace, workspaces: model.workspaces)
     try await waitUntil { server.askedCount == 4 }
     XCTAssertEqual(
       paths.filter { editor[$0].isWorking }, [0, 2, 3, 4].map { paths[$0] }, "The second one waits for the first of its repository")
@@ -680,7 +694,7 @@ final class CheckoutToolsTests: XCTestCase {
   func testAPullOfManySaysWhereItDidNotWork() async throws {
     open()
     let workspace = try XCTUnwrap(model.workspaces.first)
-    await editor.perform(.pull, inAll: [[app, work], ["/gone"]], of: workspace, workspaces: model.workspaces)?.value
+    await editor.perform(.pull, in: turns([app, work], ["/gone"]), of: workspace, workspaces: model.workspaces)?.value
     let round = try XCTUnwrap(editor.rounds[workspace.id])
     XCTAssertEqual(
       round.explanation(among: model.repositories), "Pull didn’t work in 2 of 3: gone, work of app. Each says why when you select it.")

@@ -162,8 +162,9 @@ final class RepositoryListTests: XCTestCase {
       repository("local", main: checkout("/work/local"), remotes: []), RepositoryEntry(workspaceID: "personal", path: "/work/unread"),
     ]).sections[0]
     XCTAssertEqual(section.behind.map(\.id), ["/work/app", "/work/app-one", "/work/both", "/work/busy"])
-    XCTAssertEqual(section.pulled(at: now), [["/work/app", "/work/app-one"]])
-    XCTAssertEqual(section.fetched, ["/work/app", "/work/both", "/work/busy"])
+    XCTAssertEqual(
+      section.pulled(at: now), [.init(checkouts: ["/work/app", "/work/app-one"], repository: ["/work/app", "/work/app-one"])])
+    XCTAssertEqual(section.fetched.map(\.checkouts), [["/work/app"], ["/work/both"], ["/work/busy"]])
     XCTAssertFalse(section.isPart)
   }
 
@@ -177,11 +178,12 @@ final class RepositoryListTests: XCTestCase {
     ]
     let section = list(repositories, search: "two").sections[0]
     XCTAssertTrue(section.isPart)
-    XCTAssertEqual(section.fetched, ["/work/app"])
-    XCTAssertEqual(section.pulled(at: now), [["/work/app", "/work/app-two", "/work/app-twofold"]])
+    let all = ["/work/app", "/work/app-one", "/work/app-two", "/work/app-twofold"]
+    XCTAssertEqual(section.fetched, [.init(checkouts: ["/work/app"], repository: all)], "All of them are waited for")
+    XCTAssertEqual(section.pulled(at: now), [.init(checkouts: ["/work/app", "/work/app-two", "/work/app-twofold"], repository: all)])
     XCTAssertEqual(section.merged, [CleanupTarget(repositoryPath: "/work/app", branch: "two", worktreePath: "/work/app-two")])
     let withoutWorktrees = list(repositories, options: options { $0.showsWorktrees = false }).sections[0]
-    XCTAssertEqual(withoutWorktrees.pulled(at: now), [["/work/app"], ["/work/library"]])
+    XCTAssertEqual(withoutWorktrees.pulled(at: now).map(\.checkouts), [["/work/app"], ["/work/library"]])
     XCTAssertEqual(withoutWorktrees.merged, [])
   }
 

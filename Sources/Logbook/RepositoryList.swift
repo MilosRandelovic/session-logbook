@@ -132,8 +132,10 @@ struct RepositoryList: Equatable {
     var otherRemoteCount: Int { rows.count { $0.repository.remoteDifference != nil } }
 
     /// The main checkouts that have a remote to ask.
-    var fetched: [String] {
-      rows.map(\.repository).filter { $0.main?.status.location == .inWorkspace && $0.status?.remotes?.isEmpty == false }.map(\.path)
+    var fetched: [CheckoutEditor.Round.Turn] {
+      rows.map(\.repository).filter { $0.main?.status.location == .inWorkspace && $0.status?.remotes?.isEmpty == false }.map {
+        .init(checkouts: [$0.path], repository: $0.checkouts.map(\.id))
+      }
     }
 
     /// The checkouts that lack commits of their upstream.
@@ -141,11 +143,13 @@ struct RepositoryList: Equatable {
 
     /// Those of them that can have the commits without a question. One with commits of its own needs a merge, and files aren’t to change under
     /// a session at work.
-    /// By their repository.
-    func pulled(at date: Date) -> [[String]] {
-      rows.map { row in
-        behind(in: row).filter { $0.status.location == .inWorkspace && $0.status.upstream?.ahead == 0 && !$0.isActive(at: date) }.map(\.id)
-      }.filter { !$0.isEmpty }
+    func pulled(at date: Date) -> [CheckoutEditor.Round.Turn] {
+      rows.compactMap { row in
+        let checkouts = behind(in: row).filter {
+          $0.status.location == .inWorkspace && $0.status.upstream?.ahead == 0 && !$0.isActive(at: date)
+        }
+        return checkouts.isEmpty ? nil : .init(checkouts: checkouts.map(\.id), repository: row.repository.checkouts.map(\.id))
+      }
     }
 
     /// The worktrees that are of no more use.

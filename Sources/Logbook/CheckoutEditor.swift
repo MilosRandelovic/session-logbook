@@ -115,10 +115,16 @@ import Observation
 
   /// The same action in several checkouts of a workspace.
   struct Round: Equatable {
+    /// What it does in one repository, one checkout after another. Git refuses when two of them get the same branch of a remote at once.
+    struct Turn: Equatable {
+      let checkouts: [String]
+      /// All that the repository has. The user can have begun something in any of them.
+      let repository: [String]
+    }
+
     let action: SharedAction
     let count: Int
-    /// Those of one repository are together, and take turns. Git refuses when two of them get the same branch of a remote at once.
-    fileprivate var waiting: [[String]]
+    fileprivate var waiting: [Turn]
     /// Where it didn’t work. Each of them says why.
     fileprivate(set) var failed: [String] = []
     fileprivate(set) var isOver = false
@@ -192,12 +198,12 @@ import Observation
 
   /// Does the same in several checkouts, a few at a time, because a server only takes a few connections at once. What needs an answer is left to
   /// the user.
-  @discardableResult func perform(
-    _ action: SharedAction, inAll repositories: [[String]], of workspace: WorkspaceRoot, workspaces: [WorkspaceRoot]
-  ) -> Task<Void, Never>? {
+  @discardableResult func perform(_ action: SharedAction, in turns: [Round.Turn], of workspace: WorkspaceRoot, workspaces: [WorkspaceRoot])
+    -> Task<Void, Never>?
+  {
     let id = workspace.id
-    guard !repositories.isEmpty, rounds[id].map(\.isOver) ?? true else { return nil }
-    rounds[id] = Round(action: action, count: repositories.joined().count, waiting: repositories.reversed())
+    guard !turns.isEmpty, rounds[id].map(\.isOver) ?? true else { return nil }
+    rounds[id] = Round(action: action, count: turns.map(\.checkouts.count).reduce(0, +), waiting: turns.reversed())
     return Task {
       await withTaskGroup(of: Void.self) { group in for _ in 0..<4 { group.addTask { await self.continueRound(in: id, of: workspaces) } } }
       self.rounds[id]?.isOver = true
@@ -206,10 +212,9 @@ import Observation
   }
 
   private func continueRound(in workspace: String, of workspaces: [WorkspaceRoot]) async {
-    while let repository = rounds[workspace]?.waiting.popLast(), let action = rounds[workspace]?.action.checkoutAction {
-      for path in repository {
-        // The user can have begun something there, or in another one, and two can’t fetch into the same repository at once.
-        while let task = repository.lazy.compactMap({ self.tasks[$0] }).first { await task.value }
+    while let turn = rounds[workspace]?.waiting.popLast(), let action = rounds[workspace]?.action.checkoutAction {
+      for path in turn.checkouts {
+        while let task = turn.repository.lazy.compactMap({ self.tasks[$0] }).first { await task.value }
         await perform(action, in: path, of: workspaces) { outcome in
           // Nobody is looking at most of them.
           self[path].announcement = nil
