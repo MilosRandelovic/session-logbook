@@ -214,11 +214,11 @@ final class ConfigurationTests: XCTestCase {
     let repositories = try LogbookConfiguration(text: text).workspaces[0].repositories.dropFirst()
     XCTAssertEqual(repositories.map { Array($0.name.utf8) }, names.map { Array($0.utf8) })
     XCTAssertEqual(repositories.map { $0.checks.map { Array($0.utf8) } }, names.map { [Array($0.utf8)] })
-    XCTAssertEqual(
-      try LogbookConfiguration(text: try edit(text, .removeRepository(names[0], from: "a"))).workspaces[0].repositories.count, 7)
-    // Two spellings of the same letter have different lengths, so a change further along the line must keep the one that is there.
+    let left = try LogbookConfiguration(text: try edit(text, .removeRepository(names[0], from: "a"))).workspaces[0].repositories
+    XCTAssertEqual(left.map { Array($0.name.utf8) }, (["plain"] + names.dropFirst()).map { Array($0.utf8) })
+    // Two spellings of the same letter have different lengths. What comes after the list on its line keeps the one it has.
     let line =
-      "version: 1\nworkspaces:\n  - name: a\n    root: ~/a\n    repositories:\n      - name: app\n        checks: [cafe\u{301}, old]\n"
+      "version: 1\nworkspaces:\n  - name: a\n    root: ~/a\n    repositories:\n      - name: app\n        checks: [cafe\u{301}, old] # cafe\u{301}\n"
     XCTAssertEqual(
       Array(try edit(line, .setRepository("app", in: "a", .checks(["cafe\u{301}", "new"]))).utf8),
       Array(line.replacingOccurrences(of: "old", with: "new").utf8))
@@ -255,6 +255,12 @@ final class ConfigurationTests: XCTestCase {
       text.replacingOccurrences(
         of: "      - remote: none\n        # Short for application\n        name: app\n",
         with: "      # Short for application\n      - name: app\n"))
+    let accented = text.replacingOccurrences(of: "# The quick one", with: "#\u{FE0F}\u{20E3} The quick one")
+    XCTAssertEqual(
+      Array(try edit(accented, .setRepository("app", in: "a", .checks([]))).utf8),
+      Array(
+        accented.replacingOccurrences(of: "        checks:\n", with: "").replacingOccurrences(of: "          - make lint\n", with: "").utf8)
+    )
     let plain = text.replacingOccurrences(of: "      # SSH, because HTTPS asks for a password\n", with: "")
     XCTAssertEqual(
       try edit(plain, .setWorkspace("a", .remote(nil))),

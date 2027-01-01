@@ -313,8 +313,8 @@ private struct ConfigurationTextEditor {
     lines.insert(contentsOf: items.map { indent + "- " + YAMLWriter.scalar($0) }, at: entry.endLine)
   }
 
-  private func indent(_ line: Int) -> Int { lines[line].prefix { $0 == " " }.count }
-  private func isComment(_ line: Int) -> Bool { lines[line].drop { $0 == " " }.hasPrefix("#") }
+  private func indent(_ line: Int) -> Int { lines[line].unicodeScalars.prefix { $0 == " " }.count }
+  private func isComment(_ line: Int) -> Bool { lines[line].unicodeScalars.first { $0 != " " } == "#" }
 
   /// Comment lines directly above an item describe it, so they move and leave with it. One indented deeper than the item’s dash belongs to the
   /// item before it.
