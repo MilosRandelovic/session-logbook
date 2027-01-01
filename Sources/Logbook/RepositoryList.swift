@@ -68,7 +68,7 @@ struct RepositoryViewOptions: Codable, Equatable {
     var id: String { name }
   }
 
-  func includes(_ repository: RepositoryEntry) -> Bool {
+  func includes(_ repository: RepositoryEntry, at date: Date) -> Bool {
     let includesWorktrees =
       switch worktrees {
       case .all: true
@@ -77,7 +77,7 @@ struct RepositoryViewOptions: Codable, Equatable {
       }
     let isOnDefault = repository.main?.status.branch.map { $0 == repository.status?.defaultBranch } ?? false
     let isPublished = repository.main?.status.upstream.map { !$0.isGone } ?? false
-    let agents = Set(repository.checkouts.compactMap(\.harness).map(ActivityReconciler.canonicalHarness))
+    let agents = Set(repository.checkouts.compactMap { $0.harness(at: date) }.map(ActivityReconciler.canonicalHarness))
     let includesAgent =
       switch agent {
       case .any: true
@@ -139,7 +139,7 @@ struct RepositoryList: Equatable {
     // A repository nobody has listed has no status to filter by.
     let showsUnlisted = filter == .all && options.filters.allSatisfy { $0.name == "Some workspaces" }
     sections = workspaces.filter { !options.hiddenWorkspaces.contains($0.path) }.map { workspace in
-      let rows = (byWorkspace[workspace.id] ?? []).filter(options.includes).compactMap { repository -> Row? in
+      let rows = (byWorkspace[workspace.id] ?? []).filter { options.includes($0, at: date) }.compactMap { repository -> Row? in
         let isFound = found([repository.name, repository.main?.status.branch])
         let worktrees = repository.worktrees.filter {
           filter.includes($0, at: date) && (isFound || found([repository.name, $0.status.branch]))

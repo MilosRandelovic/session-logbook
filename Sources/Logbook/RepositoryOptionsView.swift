@@ -6,10 +6,11 @@ struct RepositoryOptionsView: View {
   @Binding var options: RepositoryViewOptions
   let workspaces: [WorkspaceRoot]
   let repositories: [RepositoryEntry]
+  let date: Date
 
   /// The agents that are there to choose, and the chosen one even when it is gone.
   private var agents: [String] {
-    var names = Set(repositories.flatMap(\.checkouts).compactMap(\.harness).map(ActivityReconciler.canonicalHarness))
+    var names = Set(repositories.flatMap(\.checkouts).compactMap { $0.harness(at: date) }.map(ActivityReconciler.canonicalHarness))
     if case .harness(let name) = options.agent { names.insert(name) }
     return names.sorted()
   }

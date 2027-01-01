@@ -72,7 +72,8 @@ struct RepositorySidebar: View {
       ).overlay { RoundedRectangle(cornerRadius: 7).stroke(Color(nsColor: .separatorColor)) }
     }.buttonStyle(.plain).help("View options").accessibilityLabel(count == 0 ? "View options" : "View options, \(count) in use")
       .accessibilityIdentifier("repository-options").popover(isPresented: $showsOptions, arrowEdge: .bottom) {
-        RepositoryOptionsView(options: $state.options, workspaces: model.workspaces, repositories: model.repositories)
+        RepositoryOptionsView(
+          options: $state.options, workspaces: model.workspaces, repositories: model.repositories, date: model.activityEvaluationDate)
       }
   }
 
@@ -136,7 +137,7 @@ struct RepositorySidebar: View {
     let repository = row.repository
     let isCollapsed = state.collapsedRepositories.contains(repository.id)
     RepositoryRow(
-      repository: repository, hasWorktrees: !row.worktrees.isEmpty, isExpanded: !isCollapsed,
+      repository: repository, date: model.activityEvaluationDate, hasWorktrees: !row.worktrees.isEmpty, isExpanded: !isCollapsed,
       isSelected: browser.subject == .init(repository: repository.id, checkout: repository.path),
       toggle: { state.toggle(repository: repository) }, select: { select(repository.path, of: repository) },
       open: { open(repository, repository.path) }
@@ -311,6 +312,7 @@ struct DisclosureMark: View {
 
 private struct RepositoryRow: View {
   let repository: RepositoryEntry
+  let date: Date
   let hasWorktrees: Bool
   let isExpanded: Bool
   let isSelected: Bool
@@ -326,7 +328,7 @@ private struct RepositoryRow: View {
         Image(systemName: isMissing ? "exclamationmark.triangle" : "folder").foregroundStyle(isMissing ? .orange : .secondary)
       } badges: {
         if let main = repository.main {
-          if let harness = main.harness { HarnessMark(harness: harness, size: 16).help(harness.displayHarnessName) }
+          if let harness = main.harness(at: date) { HarnessMark(harness: harness, size: 16).help(harness.displayHarnessName) }
           BadgeRow(badges: RepositoryBadge.badges(for: main, in: repository))
         }
       }
@@ -353,7 +355,7 @@ struct WorktreeRow: View {
   var body: some View {
     SelectableRow(isSelected: isSelected, indentation: indentation, identifier: "worktree-\(worktree.id)", select: select, open: open) {
       SidebarRow(title: worktree.branchName, detail: worktree.summary(at: date), showsBranch: false, isSelected: isSelected) {
-        if let harness = worktree.harness {
+        if let harness = worktree.harness(at: date) {
           HarnessMark(harness: harness, size: 18)
         } else {
           Image(systemName: "arrow.triangle.branch").foregroundStyle(.secondary)

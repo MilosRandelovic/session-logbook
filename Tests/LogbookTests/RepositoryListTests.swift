@@ -82,9 +82,18 @@ final class RepositoryListTests: XCTestCase {
       ("longer ago", checkout(detected: session(age: 60 * 60 + 1)), false), ("in the future", checkout(detected: session(age: -60)), false),
     ]
     for (name, checkout, isActive) in cases { XCTAssertEqual(checkout.isActive(at: now), isActive, name) }
-    XCTAssertEqual(checkout(claims: [claim(harness: "codex")], detected: session("grok")).harness, "codex")
-    XCTAssertEqual(checkout(detected: session("grok")).harness, "grok")
-    XCTAssertNil(checkout().harness)
+  }
+
+  func testNamesTheAgentThatWorksInACheckoutBeforeTheOnesThatDid() {
+    let waiting = claim(harness: "codex", status: .waiting)
+    let earlier = claim("earlier", harness: "claude-code", updated: -60)
+    let cases: [(CheckoutEntry, String?)] = [
+      (checkout(claims: [claim(harness: "codex")], detected: session("grok")), "codex"), (checkout(detected: session("grok")), "grok"),
+      (checkout(claims: [waiting, earlier]), "claude-code"), (checkout(claims: [waiting], detected: session("grok")), "grok"),
+      (checkout(claims: [waiting], detected: session("grok", age: 2 * 3_600)), "codex"),
+      (checkout(detected: session("grok", age: 2 * 3_600)), "grok"), (checkout(), nil),
+    ]
+    for (entry, harness) in cases { XCTAssertEqual(entry.harness(at: now), harness) }
   }
 
   func testBadgesSayWhatACheckoutNeeds() {
@@ -252,7 +261,7 @@ final class RepositoryDescriptionTests: XCTestCase {
     let cases: [(CheckoutEntry, String)] = [
       (checkout(claims: [claim(harness: "claude-code")]), "Claude Code, working"), (checkout(detected: session("codex")), "Codex, working"),
       (checkout(claims: [claim(status: .waiting)]), "Codex, waiting"),
-      (checkout(claims: [claim(status: .waiting)], detected: session()), "Codex, working"),
+      (checkout(claims: [claim(status: .waiting)], detected: session()), "Claude Code, working"),
       (checkout(claims: [claim(updated: -3 * 86_400)]), "Codex, quiet since 3 days ago"),
       (checkout(claims: [claim(status: .waiting, updated: -3 * 86_400)]), "Codex, quiet since 3 days ago"),
       (checkout(merged: true), "Ready to clean up"),

@@ -83,7 +83,7 @@ struct ChangesView: View {
 
   private var difference: some View {
     VStack(spacing: 0) {
-      if let checkout, let harness = checkout.harness, checkout.isActive(at: date) {
+      if let checkout, checkout.isActive(at: date), let harness = checkout.harness(at: date) {
         HStack(spacing: 8) {
           HarnessMark(harness: harness, size: 20).accessibilityHidden(true)
           Text("\(Text(harness.displayHarnessName).fontWeight(.semibold)) is working here")

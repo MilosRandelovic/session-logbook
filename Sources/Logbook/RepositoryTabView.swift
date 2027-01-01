@@ -176,7 +176,7 @@ private struct RepositoryTabSidebar: View {
         SidebarRow(title: row.title, detail: "Main checkout", showsBranch: false, isSelected: isSelected) {
           Image(systemName: "folder").foregroundStyle(.secondary)
         } badges: {
-          if let harness = checkout.harness { HarnessMark(harness: harness, size: 16).help(harness.displayHarnessName) }
+          if let harness = checkout.harness(at: date) { HarnessMark(harness: harness, size: 16).help(harness.displayHarnessName) }
           BadgeRow(badges: RepositoryBadge.badges(for: checkout, in: repository))
         }
       }.contextMenu { checkoutActions(checkout) }

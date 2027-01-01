@@ -11,9 +11,6 @@ struct CheckoutEntry: Identifiable, Equatable, Sendable {
 
   var id: String { status.path }
   var branchName: String { status.branch ?? "Detached at \(status.head.prefix(7))" }
-  /// The agent to name for this checkout.
-  var harness: String? { claims.first?.harness ?? detected?.harness }
-
   init(status: CheckoutStatus, claims: [WorkItem] = [], detected: DetectedHarnessActivity? = nil) {
     self.status = status
     self.claims = claims
@@ -28,8 +25,17 @@ struct CheckoutEntry: Identifiable, Equatable, Sendable {
     detected.map { $0.activityAt <= date && date.timeIntervalSince($0.activityAt) <= WorkItem.logUpdateGraceInterval } ?? false
   }
 
+  /// The claim of a session that says it is working here.
+  func workingClaim(at date: Date) -> WorkItem? { claims.first { $0.status == .active && !$0.isStale(at: date) } }
+
   /// A session says that it is working here, or a harness recorded one that was a short while ago.
-  func isActive(at date: Date) -> Bool { claims.contains { $0.status == .active && !$0.isStale(at: date) } || hasRecentSession(at: date) }
+  func isActive(at date: Date) -> Bool { workingClaim(at: date) != nil || hasRecentSession(at: date) }
+
+  /// The agent to name for this checkout: the one that is working here, or the last one that had something to do with it.
+  func harness(at date: Date) -> String? {
+    if let claim = workingClaim(at: date) { return claim.harness }
+    return hasRecentSession(at: date) ? detected?.harness : claims.first?.harness ?? detected?.harness
+  }
 }
 
 extension CheckoutEntry {
@@ -40,7 +46,7 @@ extension CheckoutEntry {
     case .unreachable: return "Its folder is gone"
     case .inWorkspace: break
     }
-    if isActive(at: date), let harness { return "\(harness.displayHarnessName), working" }
+    if isActive(at: date), let harness = harness(at: date) { return "\(harness.displayHarnessName), working" }
     if let claim = claims.first {
       let state = claim.isStale(at: date) ? "quiet since \(claim.lastActivityAt.briefly(at: date))" : claim.status.rawValue
       return "\(claim.harness.displayHarnessName), \(state)"

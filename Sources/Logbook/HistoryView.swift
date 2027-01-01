@@ -148,7 +148,11 @@ private struct HistoryRows: View {
   private func checkouts(_ places: [CheckoutEntry]) -> some View {
     HStack(spacing: 5) {
       if let first = places.first {
-        if let harness = first.harness { HarnessMark(harness: harness, size: 16) } else { Image(systemName: "folder").imageScale(.small) }
+        if let harness = first.harness(at: date) {
+          HarnessMark(harness: harness, size: 16)
+        } else {
+          Image(systemName: "folder").imageScale(.small)
+        }
         Text(first.branchName).fontWeight(.semibold).truncationMode(.middle)
         if places.count > 1 { Text("+\(places.count - 1)").foregroundStyle(.secondary) }
       }

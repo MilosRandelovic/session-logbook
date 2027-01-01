@@ -109,7 +109,7 @@ struct SearchResults: Equatable {
       (
         Item(
           id: "checkout-\(repository.id)-\(checkout.id)", title: checkout.branchName,
-          detail: "\(repository.name), \(checkout.summary(at: date))", harness: checkout.harness, symbol: "arrow.triangle.branch",
+          detail: "\(repository.name), \(checkout.summary(at: date))", harness: checkout.harness(at: date), symbol: "arrow.triangle.branch",
           target: .repository(repository, .checkout(checkout.id))), repository.name, checkout.lastActivityAt
       )
     }
