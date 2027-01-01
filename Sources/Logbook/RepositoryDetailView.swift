@@ -138,7 +138,7 @@ struct PlaceView: View {
         if let review { reviewBar(review) }
       }
       content.feedback(of: actingOn, in: repository, model: model, browser: browser, editor: editor)
-      if let contents, let checkout = place.checkout, contents.canCommit {
+      if let contents, let checkout = place.checkout, contents.canCommit(in: checkout.status) {
         Divider()
         CommitArea(
           editor: editor, checkout: checkout, contents: contents,

@@ -492,6 +492,24 @@ import XCTest
     XCTAssertEqual(try subjects(), ["First", "Initial commit"])
   }
 
+  func testTheMessageOfTheLastCommitCanBeAmendedWithoutAChange() async throws {
+    await perform(.discard([try file("notes.txt")]))
+    await model.rescan()
+    try await openFileStatus()
+    try await window.waitFor("Nothing to Commit")
+    XCTAssertNil(window.element("commit"), "The last commit is on main as well")
+    try write("own\n", to: "README.md")
+    try runGit(["commit", "-q", "-am", "Own commit"], at: URL(fileURLWithPath: work))
+    await model.rescan()
+    try await window.press("amend")
+    try await waitUntil { self.editor[self.work].message == "Own commit" }
+    editor[work].message = "Better"
+    try await waitUntil { self.window.isEnabled("commit") }
+    try await window.press("commit")
+    try await window.waitFor("Changed the last commit")
+    XCTAssertEqual(try subjects(), ["Better", "Initial commit"])
+  }
+
   func testSaysWhyACommitCannotBeUndoneWhenNothingIsLeftToCommit() async throws {
     await perform(.stage([try file("notes.txt")]))
     editor[work].message = "Add notes"
