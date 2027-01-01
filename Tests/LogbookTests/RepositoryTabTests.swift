@@ -42,6 +42,16 @@ final class RepositoryOutlineTests: XCTestCase {
     outline.sections.map { "\($0.title): \($0.rows.map(\.title).joined(separator: " "))" }
   }
 
+  func testABranchHasTheOpenClaimsThatNameItWhereverTheyWork() throws {
+    let open = [claim("side", title: "Scan"), claim("other", title: "List")]
+    var finished = claim("side", title: "Scan")
+    finished.status = .completed
+    let sessions = try (open + [finished]).map { try XCTUnwrap(RepositorySession([.init(item: $0, checkout: nil)])) }
+    let repository = repository("app", sessions: sessions)
+    XCTAssertEqual(repository.openClaims(on: "side").map(\.status), [.active])
+    XCTAssertEqual(repository.openClaims(on: "other").map(\.branch), ["other"])
+  }
+
   func testListsTheMainCheckoutFirstAndLeavesOutWhatIsEmpty() throws {
     let session = try XCTUnwrap(RepositorySession([.init(item: claim("side", title: "Scan"), checkout: nil)]))
     let branches = [branch("main"), branch("side"), branch("origin/main", isRemote: true)]

@@ -214,6 +214,7 @@ final class CodeReviewTests: XCTestCase {
           """)
     }
     assertMailboxError(try comment("One more"), "This branch has too many comments. Delete some that are solved.")
+    XCTAssertNoThrow(try comment("Here", of: .init(repositoryPath: subject.repositoryPath, branch: "other")))
   }
 
   func testTellsBranchesApartByTheirBytes() {

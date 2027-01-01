@@ -145,11 +145,18 @@ final class ReviewWindowTests: RepositoryWindowTestCase {
     let saving = reviews.save(editor)
     XCTAssertNil(reviews.save(editor))
     reviews.edit(editor, text: "Why? It would be lost")
+    XCTAssertEqual(reviews.texts[editor], "Why?")
     await saving?.value
     XCTAssertEqual(try store.reviews().comments.map(\.text), ["Why?"])
     XCTAssertTrue(reviews.openEditors.isEmpty)
     reviews.edit(editor, text: "And")
     XCTAssertEqual(reviews.texts[editor], "And", "It can be used again")
+    reviews.edit(editor, text: " ")
+    let existing = ReviewModel.Editor.existing(try XCTUnwrap(reviews.snapshot.comments.first).id)
+    for (text, count) in [("Why?", 0), ("Why not?", 1)] {
+      reviews.edit(existing, text: text)
+      XCTAssertEqual(reviews.unfinishedCount(on: subject), count, text)
+    }
   }
 
   func testARequestIsSeenWhereverTheSessionWorks() async throws {
