@@ -55,11 +55,15 @@ struct YAMLNode {
 /// Reads the part of YAML the configuration file uses: block mappings and sequences, one-line lists, plain and quoted text, and comments.
 /// Every scalar is text. Anything else YAML allows is refused by line, because reading it differently from another YAML tool would be worse than
 /// not reading it.
+///
+/// It reads Unicode scalars, as YAML defines them. A combining mark at the start of a name makes one character with the space or quote before it.
 struct YAMLReader {
   private struct Line {
     let number: Int
     var indent: Int
-    let characters: [Character]
+    let characters: [Unicode.Scalar]
+
+    func text(_ columns: Range<Int>) -> String { String(String.UnicodeScalarView(characters[columns])) }
   }
 
   private var lines: [Line] = []
@@ -84,10 +88,10 @@ struct YAMLReader {
   private mutating func collectLines(_ text: String) throws {
     for (number, raw) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
       // Swift reads a carriage return and line feed as one character, so a Windows line ending never reaches the split above.
-      guard !raw.contains(where: { $0 == "\r\n" || $0 == "\r" }) else {
+      guard !raw.unicodeScalars.contains("\r") else {
         throw ConfigurationError(line: number + 1, message: "Save the file with Unix line endings.")
       }
-      let characters = Array(raw)
+      let characters = Array(raw.unicodeScalars)
       guard let indent = characters.firstIndex(where: { $0 != " " }) else { continue }
       guard characters[indent] != "\t" else { throw ConfigurationError(line: number + 1, message: "Indent with spaces, not tabs.") }
       guard characters[indent] != "#" else { continue }
@@ -170,12 +174,12 @@ struct YAMLReader {
       return (text, end + 1)
     }
     // An unquoted list or an unsupported token holds no key, whatever colons are inside it.
-    guard !"[{&*!|>%@`".contains(characters[line.indent]) else { return nil }
+    guard !"[{&*!|>%@`".unicodeScalars.contains(characters[line.indent]) else { return nil }
     for index in line.indent..<characters.count {
       if characters[index] == "#", index > line.indent, characters[index - 1] == " " { return nil }
       if characters[index] == ":", index + 1 == characters.count || characters[index + 1] == " " {
         guard index > line.indent else { throw failure(line, "This entry has no name.") }
-        return (String(characters[line.indent..<index]).trimmingCharacters(in: .whitespaces), index + 1)
+        return (line.text(line.indent..<index).trimmingCharacters(in: .whitespaces), index + 1)
       }
     }
     return nil
@@ -224,28 +228,28 @@ struct YAMLReader {
     let characters = line.characters
     let first = characters[start]
     if first == "\"" || first == "'" { return try quoted(line, from: start) }
-    let unsupported: [Character: String] = [
+    let unsupported: [Unicode.Scalar: String] = [
       "{": "Write these settings on their own lines instead of in braces.", "&": "Anchors aren’t supported.",
       "*": "Aliases aren’t supported.", "!": "Tags aren’t supported.", "|": "Text over several lines isn’t supported.",
       ">": "Text over several lines isn’t supported.",
     ]
     if let message = unsupported[first] { throw failure(line, message) }
-    guard !"%@`]}".contains(first), !("-?:".contains(first) && (start + 1 == characters.count || characters[start + 1] == " ")) else {
-      throw failure(line, "Put quotes around this value.")
-    }
+    guard !"%@`]}".unicodeScalars.contains(first),
+      !("-?:".unicodeScalars.contains(first) && (start + 1 == characters.count || characters[start + 1] == " "))
+    else { throw failure(line, "Put quotes around this value.") }
     var end = start
     for index in start..<characters.count {
       let character = characters[index]
       if character == "#", characters[index - 1] == " " { break }
       if insideList, character == "," || character == "]" { break }
       guard character != "\t" else { throw failure(line, "Remove the tab from this value, or put quotes around it.") }
-      if insideList, "[{}".contains(character) { throw failure(line, "Put quotes around this value.") }
+      if insideList, "[{}".unicodeScalars.contains(character) { throw failure(line, "Put quotes around this value.") }
       if character == ":", index + 1 == characters.count || characters[index + 1] == " " {
         throw failure(line, "Put quotes around a value that contains a colon and a space.")
       }
       if character != " " { end = index + 1 }
     }
-    let text = String(characters[start..<end])
+    let text = line.text(start..<end)
     guard text != "~", text != "null" else { throw failure(line, "This entry has no value. Remove it, or put quotes around the text.") }
     return (text, end)
   }
@@ -253,19 +257,20 @@ struct YAMLReader {
   private func quoted(_ line: Line, from start: Int) throws -> (String, Int) {
     let characters = line.characters
     let quote = characters[start]
-    var text = ""
+    var text = String.UnicodeScalarView()
     var index = start + 1
     while index < characters.count {
       let character = characters[index]
       if character == quote {
-        guard quote == "'", index + 1 < characters.count, characters[index + 1] == "'" else { return (text, index + 1) }
+        guard quote == "'", index + 1 < characters.count, characters[index + 1] == "'" else { return (String(text), index + 1) }
         index += 1
       } else if character == "\\", quote == "\"" {
         index += 1
-        guard index < characters.count, let escaped = ["\\": "\\", "\"": "\"", "n": "\n", "t": "\t"][characters[index]] else {
+        let escapes: [Unicode.Scalar: Unicode.Scalar] = ["\\": "\\", "\"": "\"", "n": "\n", "t": "\t"]
+        guard index < characters.count, let escaped = escapes[characters[index]] else {
           throw failure(line, "This escape isn’t supported. Use \\\\, \\\", \\n or \\t.")
         }
-        text += escaped
+        text.append(escaped)
         index += 1
         continue
       }
@@ -285,16 +290,18 @@ enum YAMLWriter {
   static func list(_ items: [String]) -> String { "[" + items.map { scalar($0, insideList: true) }.joined(separator: ", ") + "]" }
 
   private static func escaped(_ text: String) -> String {
-    text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"").replacingOccurrences(
-      of: "\n", with: "\\n"
-    ).replacingOccurrences(of: "\t", with: "\\t")
+    let escapes: [Unicode.Scalar: String] = ["\\": "\\\\", "\"": "\\\"", "\n": "\\n", "\t": "\\t"]
+    return text.unicodeScalars.reduce(into: "") { $0.unicodeScalars.append(contentsOf: (escapes[$1] ?? String($1)).unicodeScalars) }
   }
 
   private static func isPlain(_ text: String, insideList: Bool) -> Bool {
-    guard let first = text.first, let last = text.last, first != " ", last != " ", last != ":", !"-?:,[]{}#&*!|>'\"%@`".contains(first),
-      !text.contains(": "), !text.contains(" #"), !text.contains(where: { $0.isNewline || $0 == "\t" }), Double(text) == nil
+    let scalars = text.unicodeScalars
+    guard let first = scalars.first, let last = scalars.last, first != " ", last != " ", last != ":",
+      !"-?:,[]{}#&*!|>'\"%@`".unicodeScalars.contains(first),
+      !zip(scalars, scalars.dropFirst()).contains(where: { $0 == (":", " ") || $0 == (" ", "#") }),
+      !scalars.contains(where: { CharacterSet.newlines.contains($0) || $0 == "\t" }), Double(text) == nil
     else { return false }
-    if insideList, text.contains(where: { ",[]{}".contains($0) }) { return false }
+    if insideList, scalars.contains(where: { ",[]{}".unicodeScalars.contains($0) }) { return false }
     return !["true", "false", "null", "yes", "no", "on", "off", "~"].contains(text.lowercased())
   }
 }

@@ -206,6 +206,18 @@ final class ConfigurationTests: XCTestCase {
     XCTAssertEqual(try edit(text, .moveWorkspace("b", to: 0)), String(swapped))
   }
 
+  func testACombiningMarkBelongsToTheNameItStarts() throws {
+    let names = ["\u{301}a", "\"\u{301}b", "'\u{301}c", "d: \u{301}", "#\u{301}e", "[\u{301}", "f\\\u{301}"]
+    var text = "version: 1\nworkspaces:\n  - name: a\n    root: ~/a\n    repositories: [plain]\n"
+    text = try edit(text, .addRepositories(names, to: "a"))
+    for name in names { text = try edit(text, .setRepository(name, in: "a", .checks([name]))) }
+    let repositories = try LogbookConfiguration(text: text).workspaces[0].repositories.dropFirst()
+    XCTAssertEqual(repositories.map { Array($0.name.utf8) }, names.map { Array($0.utf8) })
+    XCTAssertEqual(repositories.map { $0.checks.map { Array($0.utf8) } }, names.map { [Array($0.utf8)] })
+    XCTAssertEqual(
+      try LogbookConfiguration(text: try edit(text, .removeRepository(names[0], from: "a"))).workspaces[0].repositories.count, 7)
+  }
+
   func testClearingASettingKeepsCommentsOnTheirOwnLines() throws {
     let text = """
       version: 1

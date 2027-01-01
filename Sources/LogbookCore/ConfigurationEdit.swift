@@ -185,7 +185,7 @@ private struct ConfigurationTextEditor {
       let node = try repositoryNode(repository, workspace: index)
       if case .scalar = node.content {
         guard value != nil else { return }
-        lines[node.line].insert(contentsOf: "name: ", at: lines[node.line].index(lines[node.line].startIndex, offsetBy: node.indent))
+        replace(node.indent..<node.indent, on: node.line, with: "name: ")
       }
       try set(key, value) { try $0.repositoryNode(repository, workspace: index) }
     }
@@ -279,9 +279,9 @@ private struct ConfigurationTextEditor {
   }
 
   private mutating func replace(_ columns: Range<Int>, on line: Int, with text: String) {
-    var characters = Array(lines[line])
-    characters.replaceSubrange(columns, with: Array(text))
-    lines[line] = String(characters)
+    var characters = Array(lines[line].unicodeScalars)
+    characters.replaceSubrange(columns, with: text.unicodeScalars)
+    lines[line] = String(String.UnicodeScalarView(characters))
   }
 
   private func dashIndent(_ key: String, in mapping: (Self) throws -> YAMLNode) throws -> Int {
