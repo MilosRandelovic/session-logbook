@@ -492,7 +492,7 @@ public struct GitDiscovery: Sendable {
     -> DefaultBranch?
   {
     let namespace = "refs/remotes/origin/"
-    var named: String?
+    var goneName: String?
     if let output = git(
       ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"], at: repositoryURL, diagnostics: diagnostics, expectedExitStatuses: [1]),
       !GitOutput.line(from: output).isEmpty
@@ -503,18 +503,18 @@ public struct GitDiscovery: Sendable {
         if git(query, at: repositoryURL, diagnostics: diagnostics, expectedExitStatuses: [1]) != nil {
           return DefaultBranch(name: name, isOnRemote: true)
         }
-        named = name
+        goneName = name
       } else {
         diagnostics.record("Default branch reference has an unexpected namespace in \(repositoryURL.url.path)")
       }
     }
-    // After the remote renames its default branch, the old name can stay here, as the one it names and as a branch. So what the remote has
-    // comes before what is only here.
+    // After the remote renames its default branch, `origin/HEAD` keeps naming the old one here, and a local branch of that name can be left.
+    // So what the remote has comes before what is only here.
     let usual = ["main", "master", "develop", "development"]
     let listed = git(["for-each-ref", "--format=%(refname)"] + usual.map { namespace + $0 }, at: repositoryURL, diagnostics: diagnostics)
     let onRemote = Set((listed ?? "").split(separator: "\n").compactMap { GitOutput.referenceName(String($0), under: namespace) })
     if let name = usual.first(where: onRemote.contains) { return DefaultBranch(name: name, isOnRemote: true) }
-    return ([named].compactMap { $0 } + usual).first { branchNames.contains(Data($0.utf8)) }.map {
+    return ([goneName].compactMap { $0 } + usual).first { branchNames.contains(Data($0.utf8)) }.map {
       DefaultBranch(name: $0, isOnRemote: false)
     }
   }

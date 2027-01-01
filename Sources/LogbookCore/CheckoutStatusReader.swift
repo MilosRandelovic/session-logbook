@@ -2,7 +2,7 @@ import Foundation
 
 struct DefaultBranch {
   let name: String
-  /// `origin` has a branch of this name, as last fetched.
+  /// There is a copy of `origin`’s branch here. Once the branch is gone there, its copy stays until a fetch prunes it.
   let isOnRemote: Bool
 
   var localReference: String { "refs/heads/" + name }
