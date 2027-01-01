@@ -182,10 +182,24 @@ public struct RepositoryWriter: Sendable {
       guard file.kind != .typeChanged, file.kind != .conflicted else {
         throw LogbookError.invalid("\(file.path) can only be changed as a whole.")
       }
+      try refuseUnknownFilter(of: file.path, at: directory)
       let isNew = target == .old && (file.kind == .untracked || file.kind == .added)
       let isExecutable = try directory.information(at: file.path).map { $0.st_mode & S_IXUSR != 0 } ?? false
       return try GitPatch.part(
         of: current, picking: lines, path: file.path, target: target, creatingWithMode: isNew ? (isExecutable ? "100755" : "100644") : nil)
+    }
+  }
+
+  /// The lines come from the reader, which doesn’t know the filters of the user’s own configuration, such as the one of Git LFS. Git would
+  /// put them into what the filter makes of the file.
+  private func refuseUnknownFilter(of path: String, at directory: OwnedDirectory) throws {
+    let attribute = RepositoryContentsParser.paths(try git(["check-attr", "-z", "filter", "--", path], at: directory)).last ?? ""
+    let settings = { (output: Data) in
+      Set(RepositoryContentsParser.paths(output).filter { $0.utf8.starts(with: "filter.\(attribute).".utf8) })
+    }
+    let list = ["config", "--null", "--list"]
+    guard try settings(git(list, at: directory)) == settings(reader.git(list, at: directory)) else {
+      throw LogbookError.invalid("\(path) goes through the filter “\(attribute)”, so it can only be changed as a whole.")
     }
   }
 

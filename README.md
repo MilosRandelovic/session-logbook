@@ -165,7 +165,7 @@ The search field above **History** finds commits by their message, author, paths
 
 ### Stage and commit
 
-**File Status** has the changed files in two lists: what the next commit takes, and what it leaves out. The checkbox of a file, or the space bar, moves it from one to the other. A file can be in both, when only a part of its changes is staged. The buttons above each hunk stage or discard that hunk. Click a changed line to stage or discard only that line; with Shift the lines up to it are picked as well, and with Command it is added to the picked ones.
+**File Status** has the changed files in two lists: what the next commit takes, and what it leaves out. The checkbox of a file, or the space bar, moves it from one to the other. A file can be in both, when only a part of its changes is staged. The buttons above each hunk stage or discard that hunk. Click a changed line to stage or discard only that line; with Shift the lines up to it are picked as well, and with Command it is added to the picked ones. A file that goes through a filter of your own Git configuration, such as one in Git LFS, can only be staged or discarded as a whole.
 
 Write the message in the field at the bottom and press **Commit** or ⌘Return. Git makes the commit with your own configuration, so your hooks, filters and signing key apply, and what a hook says when it refuses a commit appears above the message. **Amend Last Commit** puts what is staged into the last commit instead, until that commit is on a remote.
 
