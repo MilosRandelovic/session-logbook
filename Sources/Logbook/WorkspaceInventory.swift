@@ -23,7 +23,7 @@ struct WorkspaceInventory: Equatable, Sendable {
 
   init(
     items: [WorkItem], workspaces: [WorkspaceRoot], discoveries: [DiscoveredWork], repositories: [RepositoryStatus] = [],
-    harnessActivity: [DetectedHarnessActivity], at date: Date
+    harnessActivity: [DetectedHarnessActivity], configuration: LogbookConfiguration = .init(), at date: Date
   ) {
     let reconciler = ActivityReconciler()
     let effective = reconciler.merge(
@@ -60,8 +60,9 @@ struct WorkspaceInventory: Equatable, Sendable {
     let claimsByFolder = Self.claimsByFolder(listedClaims, folders: folders)
     let branches = Dictionary(grouping: discoveries.filter { $0.worktreePath == nil && !$0.isDetachedCheckout }, by: \.repositoryPath)
     self.repositories = workspaces.flatMap { workspace in
-      workspace.repositories.map { path in
-        let listed = RepositoryEntry(workspaceID: workspace.id, path: path)
+      let remotes = configuration.remotes(in: workspace)
+      return workspace.repositories.map { path in
+        let listed = RepositoryEntry(workspaceID: workspace.id, path: path, remoteDecision: remotes[path])
         guard let status = statuses[listed.id] else { return listed }
         return RepositoryEntry(
           workspaceID: workspace.id, path: path, status: status,
@@ -75,7 +76,8 @@ struct WorkspaceInventory: Equatable, Sendable {
           },
           sessions: Self.sessions(of: status, claimsByFolder: claimsByFolder) { claim, checkout in
             reconciler.claimMatches(claim, checkout: checkout, of: status, workspaces: workspaces)
-          }, unfinishedBranches: Self.branches(Self.folders(of: status).flatMap { branches[$0] ?? [] }, of: status))
+          }, unfinishedBranches: Self.branches(Self.folders(of: status).flatMap { branches[$0] ?? [] }, of: status),
+          remoteDecision: listed.remoteDecision)
       }
     }
     unlisted = Self.unlisted(effective.filter(\.status.isOpen), in: workspaces, repositories: self.repositories)

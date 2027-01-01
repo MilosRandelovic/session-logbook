@@ -13,6 +13,7 @@ Notable changes to Logbook are recorded here. It was called Session Logbook up t
 - New branches get a worktree of their own, in the folder that the configuration names for it. Changes can be stashed, and stashes applied and deleted.
 - Clean Up keeps the branches that the configuration protects, and committing on one or pushing it asks first.
 - What an agent did on a branch can be reviewed: comment on its lines, send the comments to its session, see its answers, and tick the files you have looked at.
+- A repository whose remote isn't the one in the configuration file is marked, and either the file or the repository can be changed to match. A listed repository that isn't on this Mac can be cloned.
 - The checks that the configuration lists for a repository run in any of its checkouts, after asking, and their output is shown and can be sent to the session there.
 - **History** can be searched by message, author, path and contents. **Blame** shows which commit each line of a file comes from and what it was before, and a file has a history of its own. Keywords, strings and comments in code have colours.
 - The MCP server tells agents which repositories there are and which rules you set for them, makes worktrees where the configuration wants them, and lets agents ask for a review, read and answer your comments and read the results of your checks.

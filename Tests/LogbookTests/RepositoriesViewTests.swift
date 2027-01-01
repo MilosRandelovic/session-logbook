@@ -372,12 +372,12 @@ import XCTest
     XCTAssertNil(window.element("message-worker"))
   }
 
-  func testSaysWhyARepositoryHasNothingToShow() async throws {
+  func testSaysThatARepositoryIsMissing() async throws {
     try FileManager.default.removeItem(at: root.appendingPathComponent("library"))
     await model.rescan()
     open()
     try await window.press(row("library"))
-    try await window.waitFor("Not on this Mac")
+    try await window.waitFor("missing-repository")
     XCTAssertNil(window.element("repository-section"))
   }
 }

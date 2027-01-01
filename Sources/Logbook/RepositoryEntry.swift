@@ -89,6 +89,8 @@ struct RepositoryEntry: Identifiable, Equatable, Sendable {
   let sessions: [RepositorySession]
   /// Local branches that aren’t checked out and have commits the default branch doesn’t.
   let unfinishedBranches: [DiscoveredWork]
+  /// What the configuration says about its remote.
+  let remoteDecision: LogbookConfiguration.RemoteDecision?
 
   var id: String { RepositoryStatus.id(workspaceID: workspaceID, path: path) }
   var name: String { URL(fileURLWithPath: path).lastPathComponent }
@@ -110,7 +112,7 @@ struct RepositoryEntry: Identifiable, Equatable, Sendable {
 
   init(
     workspaceID: String, path: String, status: RepositoryStatus? = nil, checkouts: [CheckoutEntry] = [], sessions: [RepositorySession] = [],
-    unfinishedBranches: [DiscoveredWork] = []
+    unfinishedBranches: [DiscoveredWork] = [], remoteDecision: LogbookConfiguration.RemoteDecision? = nil
   ) {
     self.workspaceID = workspaceID
     self.path = path
@@ -118,6 +120,34 @@ struct RepositoryEntry: Identifiable, Equatable, Sendable {
     self.checkouts = checkouts
     self.sessions = sessions
     self.unfinishedBranches = unfinishedBranches
+    self.remoteDecision = remoteDecision
+  }
+}
+
+extension RepositoryEntry {
+  /// The repository has another remote than the configuration says.
+  struct RemoteDifference: Equatable {
+    /// Nil when it has none.
+    let current: String?
+    let decision: LogbookConfiguration.RemoteDecision
+  }
+
+  /// Nil also when nothing is written down, or Git couldn’t say.
+  var remoteDifference: RemoteDifference? {
+    guard let remoteDecision, let status, status.condition == .read, let remotes = status.remotes,
+      remotes.isEmpty || status.remoteAddress != nil
+    else { return nil }
+    switch (status.remoteAddress, remoteDecision.remote) {
+    case (nil, .noRemote): return nil
+    case (let current?, .address(let address)) where RemoteAddress.areSame(current, address): return nil
+    default: return RemoteDifference(current: status.remoteAddress, decision: remoteDecision)
+    }
+  }
+
+  /// Where it can be had from, when it isn’t on this Mac.
+  var cloneAddress: String? {
+    guard status?.condition == .absent, case .address(let address)? = remoteDecision?.remote else { return nil }
+    return address
   }
 }
 
@@ -141,10 +171,12 @@ enum RepositoryBadge: Equatable, Hashable {
   case upstreamGone(String)
   case unpublished
   case noRemote
+  case otherRemote
 
   static func badges(for checkout: CheckoutEntry, in repository: RepositoryEntry) -> [Self] {
     let status = checkout.status
-    var badges: [Self] = []
+    let hasOtherRemote = checkout.id == repository.path && repository.remoteDifference != nil
+    var badges: [Self] = hasOtherRemote ? [.otherRemote] : []
     if let changes = status.changes, changes.conflictCount > 0 { badges.append(.conflicts(changes.conflictCount)) }
     if let changes = status.changes, changes.count > 0 { badges.append(.changes(changes.count)) }
     if status.isMerged { return badges + [.merged] }
@@ -152,7 +184,7 @@ enum RepositoryBadge: Equatable, Hashable {
     if let ahead = status.aheadOfDefault, ahead > 0, let name = repository.status?.defaultBranch { badges.append(.ahead(ahead, of: name)) }
     // Said once, on the repository itself: a worktree without an upstream shows what it is ahead by.
     if checkout.id == repository.path, status.branch != nil, let remotes = repository.status?.remotes {
-      badges.append(remotes.isEmpty ? .noRemote : .unpublished)
+      if !remotes.isEmpty { badges.append(.unpublished) } else if !hasOtherRemote { badges.append(.noRemote) }
     }
     return badges
   }
@@ -180,6 +212,7 @@ enum RepositoryBadge: Equatable, Hashable {
     case .upstreamGone(let name): "\(name) no longer exists on the remote"
     case .unpublished: "This branch has no upstream of its own"
     case .noRemote: "This repository has no remote"
+    case .otherRemote: "Its remote isn’t the one in config.yml"
     }
   }
 }

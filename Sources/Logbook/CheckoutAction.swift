@@ -1,3 +1,4 @@
+import Foundation
 import LogbookCore
 
 /// Something the user does to a checkout, or through it to its repository.
@@ -25,6 +26,10 @@ enum CheckoutAction: Equatable, Sendable {
   case delete(Stash)
   case createBranch(String, from: Branch.Reference, BranchDestination)
   case checkOut(String, BranchDestination)
+
+  case setRemote(String)
+  /// Gets the repository that belongs at this path.
+  case clone(String)
 }
 
 extension CheckoutAction {
@@ -63,6 +68,8 @@ extension CheckoutAction {
     case .delete: "Delete Stash"
     case .createBranch: "Create Branch"
     case .checkOut: "Check Out"
+    case .setRemote: "Change Remote"
+    case .clone: "Clone"
     }
   }
 
@@ -135,6 +142,11 @@ extension CheckoutAction {
     case .checkOut(let name, let destination):
       try writer.checkOut(name, destination, at: path, in: workspaces)
       return Outcome(text: "Checked out \(name)", endsSteps: destination == .here)
+    case .setRemote(let address):
+      return Outcome(change: try writer.setRemote(address, at: path, in: workspaces), text: "Changed the remote")
+    case .clone(let address):
+      try writer.clone(address, to: path, in: workspaces)
+      return Outcome(text: "Cloned \(URL(fileURLWithPath: path).lastPathComponent)")
     }
   }
 }

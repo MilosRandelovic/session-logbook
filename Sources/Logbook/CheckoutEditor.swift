@@ -57,6 +57,7 @@ import Observation
   private let reader: RepositoryReader
   private let writer: RepositoryWriter
   @ObservationIgnored private var nextStep = 0
+  @ObservationIgnored private var clones: [String: Task<Void, Never>] = [:]
   @ObservationIgnored private var shown: (path: String, workspaces: [WorkspaceRoot])?
   /// The view that shows it. Another one can appear before the last one is gone.
   @ObservationIgnored private var viewer: UUID?
@@ -113,6 +114,15 @@ import Observation
       succeeded(outcome)
     }
   }
+
+  @discardableResult func clone(_ address: String, to path: String, of workspaces: [WorkspaceRoot]) -> Task<Void, Never>? {
+    let clone = perform(.clone(address), in: path, of: workspaces)
+    if let clone { clones[path] = clone }
+    return clone
+  }
+
+  /// A clone can take long, and leaves nothing behind when it is stopped. Everything else goes on.
+  func cancelClone(to path: String) { clones[path]?.cancel() }
 
   /// Takes back what was done last. It stays there to try again when that fails.
   @discardableResult func undo(in path: String, of workspaces: [WorkspaceRoot]) -> Task<Void, Never>? {
@@ -185,7 +195,9 @@ import Observation
     self[path].work = name
     self[path].failure = nil
     return Task {
-      do { finish(try await ownedBackgroundTask(priority: .userInitiated, body)) } catch { self[path].failure = error.localizedDescription }
+      do { finish(try await ownedBackgroundTask(priority: .userInitiated, body)) } catch is CancellationError {} catch {
+        self[path].failure = error.localizedDescription
+      }
       self[path].work = nil
       self[path].revision += 1
     }

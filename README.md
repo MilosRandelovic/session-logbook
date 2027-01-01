@@ -15,6 +15,7 @@ A **workspace** is a folder and the repositories listed under it. A **theme** is
 - A `logbook` command that opens the repository or worktree you are in
 - Staging by file, hunk or line, and committing, pulling, pushing, merging and stashing, with undo for what you discard or commit
 - Reviews of what an agent did on a branch, with comments on its lines that go to the session and come back answered
+- Repositories that differ from the configuration: one with another remote is changed or noted as an exception, and one that is missing is cloned
 - The checks of a repository, such as its tests, run in any of its checkouts
 - A history search over messages, authors, paths and contents, and the commit each line of a file comes from
 - Conflicts shown before a merge starts, and solved side by side
@@ -111,7 +112,7 @@ workspaces:
         checks: [make test]
 ```
 
-A repository is named by its folder below `root`, and its own `remote` and `protected` replace the workspace's defaults; `checks` is set per repository only. In the workspace's `remote`, `{name}` stands for the repository's name. Logbook looks at the listed repositories and their worktrees only; it does not search folders for others. `worktrees` is the folder for [new worktrees](#branches-and-worktrees), inside each repository or starting with `/` or `~/`; without it that is `.worktrees`. Clean Up keeps the branches in `protected`, and committing on one or pushing it asks first. Logbook runs the [checks](#run-the-checks) only when you ask it to, and does not act on `remote` yet.
+A repository is named by its folder below `root`, and its own `remote` and `protected` replace the workspace's defaults; `checks` is set per repository only. In the workspace's `remote`, `{name}` stands for the repository's name. Logbook looks at the listed repositories and their worktrees only; it does not search folders for others. `worktrees` is the folder for [new worktrees](#branches-and-worktrees), inside each repository or starting with `/` or `~/`; without it that is `.worktrees`. Clean Up keeps the branches in `protected`, and committing on one or pushing it asks first. Logbook runs the [checks](#run-the-checks) only when you ask it to, and compares `remote` with the [remote each repository has](#when-a-repository-differs-from-the-configuration).
 
 **Logbook → Settings → Workspaces** edits the same file as a form, and **Edit as Code** shows its text. A change in the form touches only the lines it is about, so your order and comments stay. A comment belongs to the workspace or repository directly below it, or to the one above when it is indented under that one, and it moves and is removed with it. Renaming a repository entry needs **Edit as Code**. Adding a workspace, there or with the button beside **Workspaces**, lists the repositories found up to four levels below the folder you choose. A folder that is itself a repository isn't offered, so choose the folder above it. Edits made in another editor are picked up while Logbook runs.
 
@@ -149,6 +150,12 @@ The **Repositories** tab lists the repositories of the configuration file by wor
 Select a repository or a worktree for its details: **File Status** shows its uncommitted files and **History** the commits of all checkouts of the repository in one graph. The main checkout also has **Branches**, with the local and remote branches, and a worktree has **Against main**, which is named after the default branch. It shows every file the branch changed since it left the default branch, as far as it is committed, its commits, how many it is ahead and behind, and which files would conflict if the default branch were merged now. While a session with a claim works in a checkout, **Message…** above its files writes to it. Double-click a row, or press Return or **Open in Tab**, to [open the repository in a tab](#opened-repositories). The arrow keys move through the repositories, the commits and the files, and through the sidebar of an opened repository. Right-click a repository or a worktree and choose **Clean Up…** to remove branches and worktrees that are no longer needed.
 
 The **+** button adds a repository to the workspace whose folder it is in, or adds a workspace. A repository that a claim names but the file doesn't list appears under **Not in config**, with a button to add it. To take one off the list, right-click it and choose **Remove from Workspace**; its folder stays.
+
+### When a repository differs from the configuration
+
+**⚠ Remote** marks a repository whose remote isn't the one in the configuration file. The remote compared is `origin`, or the first one of a repository without an `origin`; a user name or password for a web server in the address is neither shown nor compared. Logbook shows both addresses: **Keep This** saves the one the repository has as an exception for it, and **Switch** gives the repository the one of the configuration file, which **Undo** takes back. Until you choose, both stay as they are. **Decide Later** hides the question until Logbook is started again, or you right-click the repository and pick **Choose Remote…**.
+
+A listed repository that isn't on this Mac has **Clone**, which gets it from that address with your own Git configuration. It appears in its place when it is complete. If you have it in another folder of the same workspace, **Find It on This Mac…** changes the entry to that folder and keeps its settings.
 
 ### Find a commit and where a line comes from
 

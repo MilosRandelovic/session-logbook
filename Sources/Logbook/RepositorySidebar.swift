@@ -17,6 +17,7 @@ struct RepositorySidebarState: Codable, Equatable {
 struct RepositorySidebar: View {
   @Bindable var model: LogbookModel
   let browser: RepositoryBrowser
+  let editor: CheckoutEditor
   @Binding var state: RepositorySidebarState
   /// Opens a repository in a tab of its own, at one of its checkouts.
   let open: (_ repository: RepositoryEntry, _ checkout: String) -> Void
@@ -146,6 +147,14 @@ struct RepositorySidebar: View {
     action(repository, checkout)
   }
 
+  private func clone(_ repository: RepositoryEntry) -> (() -> Void)? {
+    guard let address = repository.cloneAddress, !editor[repository.path].isWorking else { return nil }
+    return {
+      select(repository.path, of: repository)
+      editor.clone(address, to: repository.path, of: model.workspaces)
+    }
+  }
+
   @ViewBuilder private func repositoryRows(_ row: RepositoryList.Row, shown: RepositoryBrowser.Subject?) -> some View {
     let repository = row.repository
     let main = RepositoryBrowser.Subject(repository: repository.id, place: repository.path)
@@ -153,13 +162,19 @@ struct RepositorySidebar: View {
     RepositoryRow(
       repository: repository, date: model.activityEvaluationDate, hasWorktrees: !row.worktrees.isEmpty, isExpanded: !isCollapsed,
       isSelected: shown == main, isAskingForReview: model.reviews.openRequest(of: repository.main?.claims ?? []) != nil,
-      toggle: { state.toggle(repository: repository) }, select: { select(repository.path, of: repository) },
-      open: { open(repository, repository.path) }
+      isCloning: editor[repository.path].isWorking, clone: clone(repository), toggle: { state.toggle(repository: repository) },
+      select: { select(repository.path, of: repository) }, open: { open(repository, repository.path) }
     ).id(main).contextMenu {
       Button("Open in Tab") { open(repository, repository.path) }
       Divider()
       PathActions(path: repository.path)
       Divider()
+      if repository.remoteDifference != nil {
+        Button("Choose Remote…") {
+          model.postponedRemotes.remove(repository.id)
+          select(repository.path, of: repository)
+        }
+      }
       Button("Clean Up…") { model.showCleanup(.repository(repository.path)) }
       Button("Remove from Workspace") { model.removeRepository(repository) }
     }
@@ -261,6 +276,12 @@ private struct WorkspaceHeader: View {
           }
         }
       }
+      if section.otherRemoteCount > 0 {
+        Label("\(section.otherRemoteCount)", systemImage: "exclamationmark.triangle").foregroundStyle(.orange).help(
+          section.otherRemoteCount == 1
+            ? "1 repository has another remote than in config.yml"
+            : "\(section.otherRemoteCount) repositories have another remote than in config.yml")
+      }
       Button(action: rescan) { Image(systemName: "arrow.clockwise").foregroundStyle(.secondary) }.buttonStyle(.plain).disabled(isScanning)
         .help("Read the repositories again").accessibilityLabel("Read the repositories again")
       if section.behindCount > 0 {
@@ -300,11 +321,14 @@ private struct RepositoryRow: View {
   let isExpanded: Bool
   let isSelected: Bool
   let isAskingForReview: Bool
+  let isCloning: Bool
+  /// Nil when it is here, or nobody wrote down where it can be had.
+  let clone: (() -> Void)?
   let toggle: () -> Void
   let select: () -> Void
   let open: () -> Void
 
-  private var hasProblem: Bool { repository.status.map { $0.condition != .read } ?? false }
+  private var hasProblem: Bool { repository.status?.condition == .unreadable }
 
   var body: some View {
     SelectableRow(isSelected: isSelected, indentation: 25, identifier: "repository-\(repository.id)", select: select, open: open) {
@@ -317,6 +341,11 @@ private struct RepositoryRow: View {
         if let main = repository.main {
           if let harness = main.harness(at: date) { HarnessMark(harness: harness, size: 16).help(harness.displayHarnessName) }
           BadgeRow(badges: RepositoryBadge.badges(for: main, in: repository))
+        } else if clone != nil {
+          // Leaves room for the button, which can’t be inside the row because that is a button itself.
+          CloneBadge().hidden()
+        } else if isCloning {
+          ProgressView().controlSize(.small).accessibilityLabel("Cloning \(repository.name)")
         }
       }
     }.overlay(alignment: .leading) {
@@ -325,6 +354,11 @@ private struct RepositoryRow: View {
           DisclosureMark(isExpanded: isExpanded).padding(.leading, 6).frame(maxHeight: .infinity).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel(
           isExpanded ? "Hide worktrees of \(repository.name)" : "Show worktrees of \(repository.name)")
+      }
+    }.overlay(alignment: .trailing) {
+      if let clone {
+        Button(action: clone) { CloneBadge() }.buttonStyle(.plain).padding(.trailing, 8).help("Clone \(repository.name) to this Mac")
+          .accessibilityLabel("Clone \(repository.name)").accessibilityIdentifier("clone-\(repository.name)")
       }
     }
   }
@@ -421,15 +455,30 @@ private struct BadgeView: View {
       case .upstreamGone: Text("Remote gone").foregroundStyle(.secondary)
       case .unpublished: Text("Unpublished").foregroundStyle(.secondary)
       case .noRemote: Text("No remote").foregroundStyle(.secondary)
+      case .otherRemote: capsule("exclamationmark.triangle", "Remote", .orange)
       }
     }.font(.caption).lineLimit(1).help(badge.explanation).accessibilityElement().accessibilityLabel(badge.explanation)
   }
 
   private func capsule(_ symbol: String?, _ text: String, _ color: Color) -> some View {
+    BadgeCapsule(symbol: symbol, text: text, color: color)
+  }
+}
+
+private struct CloneBadge: View {
+  var body: some View { BadgeCapsule(symbol: "icloud.and.arrow.down", text: "Clone", color: .accentColor) }
+}
+
+private struct BadgeCapsule: View {
+  let symbol: String?
+  let text: String
+  let color: Color
+
+  var body: some View {
     HStack(spacing: 2) {
       if let symbol { Image(systemName: symbol).imageScale(.small) }
       Text(text)
-    }.fontWeight(.semibold).foregroundStyle(color).padding(.horizontal, 6).padding(.vertical, 2).background(
+    }.font(.caption).fontWeight(.semibold).foregroundStyle(color).padding(.horizontal, 6).padding(.vertical, 2).background(
       color.opacity(0.14), in: Capsule())
   }
 }

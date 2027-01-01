@@ -14,6 +14,14 @@ struct RepositoryDetailView: View {
   let open: () -> Void
 
   var body: some View {
+    if repository.status?.condition == .absent {
+      UnreadRepositoryView(model: model, editor: editor, repository: repository).background(Color.detailBackground)
+    } else {
+      details
+    }
+  }
+
+  private var details: some View {
     VStack(spacing: 0) {
       DetailHeader(
         title: repository.name, subtitle: checkout?.branchName ?? repository.summary,
@@ -28,7 +36,7 @@ struct RepositoryDetailView: View {
           model: model, browser: browser, editor: editor, preferences: preferences, repository: repository, place: .checkout(checkout),
           isInOwnTab: false, note: checkoutCount)
       } else {
-        UnreadRepositoryView(repository: repository)
+        UnreadRepositoryView(model: model, editor: editor, repository: repository)
       }
     }.background(Color.detailBackground)
   }
@@ -46,9 +54,19 @@ extension LogbookModel {
 
 /// Why there is nothing to show of a repository.
 struct UnreadRepositoryView: View {
+  let model: LogbookModel
+  let editor: CheckoutEditor
   let repository: RepositoryEntry
 
   var body: some View {
+    if repository.status?.condition == .absent, let workspace = model.workspaces.first(where: { $0.id == repository.workspaceID }) {
+      MissingRepositoryView(model: model, editor: editor, repository: repository, workspace: workspace)
+    } else {
+      reason
+    }
+  }
+
+  private var reason: some View {
     ContentUnavailableView(repository.summary, systemImage: "folder.badge.questionmark", description: Text(explanation)).frame(
       maxHeight: .infinity)
   }
@@ -56,8 +74,7 @@ struct UnreadRepositoryView: View {
   private var explanation: String {
     switch repository.status?.condition {
     case nil: "Logbook is reading \(repository.path.abbreviatedPath)."
-    case .absent: "\(repository.path.abbreviatedPath) is in the configuration, but there is no repository there."
-    case .unreadable, .read: "Git couldn’t read \(repository.path.abbreviatedPath). The scan details say why."
+    case .absent, .unreadable, .read: "Git couldn’t read \(repository.path.abbreviatedPath). The scan details say why."
     }
   }
 }
@@ -105,6 +122,7 @@ struct PlaceView: View {
         }
       }.padding(.horizontal, 16).frame(height: 44)
       Divider()
+      remoteQuestion
       if let upstream = repository.upstream(of: place), upstream.behind > 0 { newerCommits(upstream) }
       if let contents, let unfinished = contents.unfinished, let checkout = place.checkout {
         UnfinishedBar(unfinished: unfinished, conflictCount: contents.conflictCount, isBusy: editor[checkout.id].isWorking) {
@@ -123,6 +141,20 @@ struct PlaceView: View {
           protectedBranch: model.settings(of: repository).protectedBranch(of: checkout), workspaces: model.workspaces)
       }
     }.confirmsChecks(of: model.checks, in: place.checkout, workspaces: model.workspaces, preferences: preferences)
+  }
+
+  /// Asked once for all checkouts, with the main one.
+  @ViewBuilder private var remoteQuestion: some View {
+    if let checkout = place.checkout, checkout.id == repository.path, let difference = repository.remoteDifference,
+      !model.postponedRemotes.contains(repository.id)
+    {
+      RemoteQuestion(
+        repository: repository, difference: difference, workspace: model.settings(of: repository).workspace ?? "",
+        isBusy: editor[checkout.id].isWorking, keep: { model.keepRemote(of: repository) },
+        change: { editor.perform(.setRemote($0), in: checkout.id, of: model.workspaces) },
+        postpone: { model.postponedRemotes.insert(repository.id) })
+      Divider()
+    }
   }
 
   @ViewBuilder private func reviewBar(_ review: Review) -> some View {

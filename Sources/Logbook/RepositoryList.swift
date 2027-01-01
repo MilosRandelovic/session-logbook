@@ -127,6 +127,7 @@ struct RepositoryList: Equatable {
     let rows: [Row]
     let unlisted: [UnlistedRepository]
     var id: String { workspace.id }
+    var otherRemoteCount: Int { rows.count { $0.repository.remoteDifference != nil } }
     var behindCount: Int { rows.count { RepositoryStatusFilter.behind.includes($0.repository.checkouts, at: .distantPast) } }
     var mergedCount: Int { rows.reduce(0) { $0 + $1.repository.checkouts.count(where: \.status.isMerged) } }
   }

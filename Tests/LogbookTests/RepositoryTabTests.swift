@@ -447,12 +447,20 @@ final class SessionActivityTests: XCTestCase {
     try await window.waitFor("checkout-main")
   }
 
-  func testSaysWhyAnOpenedRepositoryHasNothingToShow() async throws {
+  func testSaysThatAnOpenedRepositoryIsMissing() async throws {
     try FileManager.default.removeItem(at: root.appendingPathComponent("library"))
     await model.rescan()
     open()
     tabs.open(try XCTUnwrap(model.repositories.last))
+    try await window.waitFor("missing-repository")
+  }
+
+  func testSaysThatAnOpenedRepositoryCannotBeRead() async throws {
+    try Data("[".utf8).write(to: root.appendingPathComponent("library/.git/config"))
+    await model.rescan()
+    open()
+    tabs.open(try XCTUnwrap(model.repositories.last))
     try await window.waitFor("Nothing to Show")
-    try await window.waitFor("Not on this Mac")
+    XCTAssertTrue(window.outline.contains("Git couldn’t read"))
   }
 }

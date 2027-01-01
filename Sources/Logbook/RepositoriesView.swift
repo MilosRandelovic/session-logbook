@@ -35,7 +35,7 @@ struct RepositoriesView: View {
     let shown = browser.shownSubject(in: model.repositories)
     let chosen = model.repositories.first { $0.id == shown?.repository }
     SidebarLayout(preferences: preferences) {
-      RepositorySidebar(model: model, browser: browser, state: sidebarState, open: open)
+      RepositorySidebar(model: model, browser: browser, editor: editor, state: sidebarState, open: open)
     } detail: {
       if let chosen {
         RepositoryDetailView(

@@ -174,6 +174,8 @@ struct CleanupPresentation: Identifiable {
   private(set) var configurationError: String?
   /// What the file said when it could last be read.
   private(set) var configured = LogbookConfiguration()
+  /// Repositories whose remote the user wants to decide about later, for as long as Logbook is running.
+  var postponedRemotes: Set<RepositoryEntry.ID> = []
   /// Why the last change from the sidebar was not saved. Separate from `configurationError`, which every refresh decides again, so the reason
   /// stays until the user dismisses it.
   var refusedChange: String?
@@ -339,11 +341,11 @@ struct CleanupPresentation: Identifiable {
       let discoveries = applicable ? discoveredWork : []
       let statuses = applicable ? repositoryStatuses : []
       let activity = applicable ? detectedHarnessActivity : []
-      let prepared = try await ownedBackgroundTask { [now, inventoryPrepared] in
+      let prepared = try await ownedBackgroundTask { [now, inventoryPrepared, configured] in
         defer { inventoryPrepared?(.store) }
         return WorkspaceInventory(
           items: snapshot.items, workspaces: snapshot.workspaces, discoveries: discoveries, repositories: statuses,
-          harnessActivity: activity, at: now())
+          harnessActivity: activity, configuration: configured, at: now())
       }
       guard request == storeRequest, orderID == nil || orderID == workspaceOrderID else { return }
       try Task.checkCancellation()
@@ -453,11 +455,11 @@ struct CleanupPresentation: Identifiable {
         let revision = storeRevision
         let candidate: WorkspaceInventory
         do {
-          candidate = try await ownedBackgroundTask { [items, now, inventoryPrepared] in
+          candidate = try await ownedBackgroundTask { [items, now, inventoryPrepared, configured] in
             defer { inventoryPrepared?(.scan) }
             return WorkspaceInventory(
               items: items, workspaces: roots, discoveries: scan.0.items, repositories: scan.0.repositories, harnessActivity: scan.1.items,
-              at: now())
+              configuration: configured, at: now())
           }
         } catch { return }
         guard !Task.isCancelled else { return }
@@ -757,9 +759,7 @@ struct CleanupPresentation: Identifiable {
         else {
           throw RefusedChange(reason: "\(path.abbreviatedPath) isn’t inside a workspace. Add a workspace for the folder it is in first.")
         }
-        guard FileManager.default.fileExists(atPath: path + "/.git") else {
-          throw RefusedChange(reason: "\(path.abbreviatedPath) isn’t a Git repository.")
-        }
+        try Self.requireRepository(at: path)
         guard !workspace.repositories.contains(where: { $0.name == name }) else { continue }
         if let index = added.firstIndex(where: { $0.workspace == owner.name }) {
           added[index].names.append(name)
@@ -771,10 +771,36 @@ struct CleanupPresentation: Identifiable {
     }
   }
 
+  /// The workspace of a repository, and the name that the configuration has for it there.
+  private func listing(of repository: RepositoryEntry) -> (workspace: WorkspaceRoot, name: String)? {
+    guard let workspace = workspaces.first(where: { $0.id == repository.workspaceID }) else { return nil }
+    return repository.path.path(below: workspace.path).map { (workspace, $0) }
+  }
+
+  /// Writes down the remote that a repository has, so that it is the one it should have.
+  @discardableResult func keepRemote(of repository: RepositoryEntry) -> Task<Void, Never>? {
+    guard let (workspace, name) = listing(of: repository), let difference = repository.remoteDifference else { return nil }
+    let remote = difference.current.map(LogbookConfiguration.Remote.address) ?? .noRemote
+    return changeConfiguration { _, _ in [.setRepository(name, in: workspace.name, .remote(remote))] }
+  }
+
+  /// Lists a repository by the folder it turned out to be in, and keeps its settings.
+  @discardableResult func relocate(_ repository: RepositoryEntry, to folder: URL) -> Task<Void, Never>? {
+    guard let (workspace, name) = listing(of: repository) else { return nil }
+    return changeConfiguration { _, _ in
+      let path = canonicalWorkspacePath(folder.path)
+      guard let newName = path.path(below: canonicalWorkspacePath(workspace.path)) else {
+        throw RefusedChange(
+          reason: "\(path.abbreviatedPath) isn’t inside \(workspace.path.abbreviatedPath), where the repositories of \(workspace.name) are."
+        )
+      }
+      try Self.requireRepository(at: path)
+      return [.renameRepository(name, in: workspace.name, to: newName)]
+    }
+  }
+
   func removeRepository(_ repository: RepositoryEntry) {
-    guard let workspace = workspaces.first(where: { $0.id == repository.workspaceID }),
-      let name = repository.path.path(below: workspace.path)
-    else { return }
+    guard let (workspace, name) = listing(of: repository) else { return }
     changeConfiguration { configuration, _ in
       let listed = configuration.workspaces.first { $0.name == workspace.name }?.repositories.contains { $0.name == name } ?? false
       return listed ? [.removeRepository(name, from: workspace.name)] : []
@@ -809,6 +835,12 @@ struct CleanupPresentation: Identifiable {
   private struct RefusedChange: LocalizedError {
     let reason: String
     var errorDescription: String? { reason }
+  }
+
+  private nonisolated static func requireRepository(at path: String) throws {
+    guard FileManager.default.fileExists(atPath: path + "/.git") else {
+      throw RefusedChange(reason: "\(path.abbreviatedPath) isn’t a Git repository.")
+    }
   }
 
   private func reportConfigurationChange(_ error: any Error) {

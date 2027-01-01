@@ -100,7 +100,7 @@ struct RepositoryTabView: View {
       case nil:
         DetailHeader(title: repository.name, subtitle: repository.path.abbreviatedPath) {}
         Divider()
-        UnreadRepositoryView(repository: repository)
+        UnreadRepositoryView(model: model, editor: editor, repository: repository)
       }
     }
   }
