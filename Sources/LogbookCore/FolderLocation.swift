@@ -26,12 +26,15 @@ public enum FolderLocation: Equatable, Sendable {
       return
     }
     let checkoutPath = canonicalWorkspacePath(checkout.url.path)
-    let main = Self.mainCheckout(ofWorktree: checkout).map { workspacePathResolution($0, grants: grants) }
-    guard let main, main.authorization == .inside || main.authorization == .unresolved else {
+    guard let main = Self.mainCheckout(ofWorktree: checkout),
+      workspaces.contains(where: { pathIsAssociatedWithWorkspace(main, workspace: $0) })
+    else {
       self = .checkout(checkoutPath)
       return
     }
-    guard let mainFolders = Self.folders(to: main), let last = mainFolders.last, Self.kindOfGit(in: last) == S_IFDIR else {
+    guard let mainFolders = Self.folders(to: workspacePathResolution(main, grants: grants)), let last = mainFolders.last,
+      Self.kindOfGit(in: last) == S_IFDIR
+    else {
       self = .workspace
       return
     }

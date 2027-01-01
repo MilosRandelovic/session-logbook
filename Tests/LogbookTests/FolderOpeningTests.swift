@@ -20,7 +20,7 @@ final class FolderLocationTests: XCTestCase {
       ("foreign", root.path + "/other/app/.git/worktrees"), ("submodule", "../app/.git/modules"),
       // What is left when a main checkout was deleted and its worktree took its place.
       ("itself", ".git/worktrees"), ("of-workspace", "../.git/worktrees"), ("of-moved", "../moved/.git/worktrees"),
-      ("of-emptied", "../app/emptied/.git/worktrees"),
+      ("of-emptied", "../app/emptied/.git/worktrees"), ("of-disconnected", root.path + "/disconnected/app/.git/worktrees"),
     ] {
       try ScriptFixture.makeDirectory(workspace.appendingPathComponent(name))
       try Data("gitdir: \(main)/\(name)\n".utf8).write(to: workspace.appendingPathComponent(name + "/.git"))
@@ -29,7 +29,9 @@ final class FolderLocationTests: XCTestCase {
       try FileManager.default.createSymbolicLink(
         at: workspace.appendingPathComponent(name), withDestinationURL: root.appendingPathComponent(target))
     }
-    let workspaces = [WorkspaceRoot(id: "work", path: workspace.path, name: "work", addedAt: Date(timeIntervalSince1970: 0))]
+    let workspaces = ["work", "disconnected"].map {
+      WorkspaceRoot(id: $0, path: root.appendingPathComponent($0).path, name: $0, addedAt: Date(timeIntervalSince1970: 0))
+    }
     let app = workspace.appendingPathComponent("app").path
     for (folder, expected) in [
       ("work/app", .checkout(app)), ("work/app/Sources/Deep", .checkout(app)), ("work/linked", .checkout(app)),
@@ -38,7 +40,7 @@ final class FolderLocationTests: XCTestCase {
       ("work/relative", .checkout(workspace.path + "/relative", main: app)), ("work/foreign", .checkout(workspace.path + "/foreign")),
       ("work/itself", .workspace), ("work/of-workspace", .checkout(workspace.path + "/of-workspace")),
       ("work/submodule", .checkout(workspace.path + "/submodule")), ("work/of-moved", .workspace), ("work/of-emptied", .workspace),
-      ("work/escape", .outside), ("work/missing", .outside), ("work/../other/app", .outside),
+      ("work/of-disconnected", .workspace), ("work/escape", .outside), ("work/missing", .outside), ("work/../other/app", .outside),
     ] as [(String, FolderLocation)] {
       XCTAssertEqual(FolderLocation(root.appendingPathComponent(folder).path, workspaces: workspaces), expected, folder)
     }
