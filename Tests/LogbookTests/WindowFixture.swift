@@ -40,22 +40,28 @@ import XCTest
   }
 
   /// The first element with this identifier, label, title or text.
-  func element(_ name: String) -> NSObject? {
+  func element(_ name: String) -> NSObject? { element(name, in: panel) }
+  private func element(_ name: String, in window: NSWindow) -> NSObject? {
     let names = [
       #selector(NSAccessibilityProtocol.accessibilityIdentifier), #selector(NSAccessibilityProtocol.accessibilityLabel),
       #selector(NSAccessibilityProtocol.accessibilityTitle), #selector(NSAccessibilityProtocol.accessibilityValue),
     ]
-    return elements(panel).first { element in names.contains { string(element, $0) == name } }
+    return elements(window).first { element in names.contains { string(element, $0) == name } }
   }
 
   /// Everything an element and those inside it say, in reading order.
-  func text(of name: String) -> [String] {
-    guard let element = element(name) else { return [] }
-    return elements(element).flatMap { part in
+  func text(of name: String) -> [String] { element(name).map { text(in: $0) } ?? [] }
+  func text(in element: NSObject) -> [String] {
+    elements(element).flatMap { part in
       [#selector(NSAccessibilityProtocol.accessibilityLabel), #selector(NSAccessibilityProtocol.accessibilityValue)].compactMap {
         string(part, $0)
       }
     }.filter { !$0.isEmpty }
+  }
+
+  /// A popover is a window of its own. This is the one with an element of this name in it.
+  func popover(with name: String) -> NSWindow? {
+    NSApplication.shared.windows.first { $0 !== panel && $0.isVisible && element(name, in: $0) != nil }
   }
 
   func press(_ name: String, file: StaticString = #filePath, line: UInt = #line) async throws {

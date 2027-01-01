@@ -259,14 +259,11 @@ import XCTest
     try await window.press(row("library"))
     try await window.waitFor("Couldn’t be read")
     XCTAssertTrue(window.text(of: "sidebar-scan-status").contains("Scan incomplete"), window.outline)
-    let windows = Set(NSApplication.shared.windows.map(ObjectIdentifier.init))
     try await window.press("Show what couldn’t be read")
-    var details: NSWindow?
-    try await waitUntil {
-      details = NSApplication.shared.windows.first { !windows.contains(ObjectIdentifier($0)) && $0.isVisible }
-      return details != nil
-    }
-    details?.close()
+    try await waitUntil { self.window.popover(with: "scan-diagnostics-reload") != nil }
+    let details = try XCTUnwrap(window.popover(with: "scan-diagnostics-reload"))
+    defer { details.close() }
+    XCTAssertTrue(window.text(in: details).contains("personal · library"), "\(window.text(in: details))")
   }
 
   func testAClaimInActivityOpensTheCheckoutItWorksIn() async throws {
