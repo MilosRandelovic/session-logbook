@@ -161,6 +161,35 @@ final class DescriptorProcessReaperTests: XCTestCase {
     XCTAssertEqual(recorder.sleeps, [0.2, 0.2])
   }
 
+  func testTheLeaderOfAGroupKeepsItsNumberUntilTheGroupIsStopped() throws {
+    let counter = WaitCounter(interruptedCalls: 0)
+    let recorder = Recorder()
+    // The lock protects how many looks there had been at each signal, shared by the signal callback and the test.
+    let looks = OSAllocatedUnfairLock(initialState: [Int32: Int]())
+    var options = DescriptorProcessOptions()
+    options.waitForChild = counter.wait
+    options.reapRetrySleep = { interval in
+      recorder.sleep(interval)
+      Thread.sleep(forTimeInterval: 0.01)
+    }
+    options.sendSignal = { pid, signal in
+      // Something in the group goes on until the reaper has found the ended leader and left it alone.
+      guard signal != 0 else { return recorder.sleeps.isEmpty ? 0 : ESRCH }
+      looks.withLock { $0[signal] = counter.count }
+      return Darwin.kill(pid, signal) == 0 ? 0 : errno
+    }
+    let process = try DescriptorProcess(
+      executable: URL(fileURLWithPath: "/bin/sleep"), arguments: ["300"], output: Pipe(), error: Pipe(), environment: [:], isGroup: true,
+      options: options)
+    defer { process.kill() }
+    let deadline = Date().addingTimeInterval(10)
+    while counter.count < 1, Date() < deadline { Thread.sleep(forTimeInterval: 0.01) }
+    process.stopGroup(grace: 5)
+    XCTAssertEqual(looks.withLock { $0 }, [SIGTERM: 1, SIGKILL: 1], "A reaped leader’s number can belong to another group")
+    XCTAssertEqual(process.wait(timeout: .now() + 10), .success)
+    XCTAssertEqual(try process.terminationStatus(), SIGTERM)
+  }
+
   func testDefaultRetryIsTenMillisecondsOfRealSleep() {
     // Callers bound how long they wait for a reap, so the retry after a failed look must come soon, and it must not spin.
     let options = DescriptorProcessOptions()
