@@ -9,7 +9,7 @@ Logbook is a native macOS SwiftUI app plus a bundled stdio MCP server. It record
 - A *configured alias* is the spelling of a root that was a symlink when it was granted, kept beside the grant so paths written that way are recognized. It is not a setting in the file.
 - A workspace is *ungranted* (`isUngranted`) while it is shown but never read: its root is not on this Mac, or an older version stored it without proof of the folder it stood for. The app shows it as Not on This Mac.
 - A workspace is *stable* (`hasStablePath`) while it is granted and the stored path is still a real folder that no link redirects.
-- The *scan basis* (`scanBasis`) is what a scan depends on: which workspaces there are, and for each its root, its configured aliases, whether it is granted, and its list of repositories.
+- The *scan basis* (`ScanBasis`) is what a scan depends on: which workspaces there are, and for each its root, its configured aliases, whether it is granted, and its list of repositories.
 
 ## Architecture and package boundaries
 

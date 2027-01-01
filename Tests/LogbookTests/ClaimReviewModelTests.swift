@@ -957,8 +957,8 @@ extension XCTestCase {
       XCTAssertEqual(previous, item, "Fixture isolates String's canonical equivalence")
       XCTAssertFalse(previous.matchesReviewedClaim(item), field)
       XCTAssertNotEqual(
-        ClaimCheckKey(workspace: nil, scanBasis: [:], revision: 0, claims: [previous]),
-        ClaimCheckKey(workspace: nil, scanBasis: [:], revision: 0, claims: [item]), field)
+        ClaimCheckKey(workspace: nil, scanBasis: ScanBasis([]), revision: 0, claims: [previous]),
+        ClaimCheckKey(workspace: nil, scanBasis: ScanBasis([]), revision: 0, claims: [item]), field)
       let row = ReviewedClaim(item: previous, link: link, mergedHead: "unused", localHead: nil)
       XCTAssertTrue(try f.store.completeReviewedClaims([row], workspaces: [f.workspace]).isEmpty, field)
       XCTAssertEqual(try f.store.item(id: item.id).status, item.status)
@@ -967,8 +967,8 @@ extension XCTestCase {
     presentation.sessionTitle = "Inferred title"
     presentation.observedActivityAt = fixtureRuntime.now()
     XCTAssertEqual(
-      ClaimCheckKey(workspace: nil, scanBasis: [:], revision: 0, claims: [presentation]),
-      ClaimCheckKey(workspace: nil, scanBasis: [:], revision: 0, claims: [item]))
+      ClaimCheckKey(workspace: nil, scanBasis: ScanBasis([]), revision: 0, claims: [presentation]),
+      ClaimCheckKey(workspace: nil, scanBasis: ScanBasis([]), revision: 0, claims: [item]))
     let row = ReviewedClaim(item: presentation, link: link, mergedHead: "unused", localHead: nil)
     XCTAssertEqual(try f.store.completeReviewedClaims([row], workspaces: [f.workspace]), [item.id])
   }

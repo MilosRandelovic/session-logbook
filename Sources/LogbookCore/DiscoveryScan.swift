@@ -54,11 +54,22 @@ public struct ScanDiagnostic: Equatable, Sendable {
 
 /// The scan basis, which is what a scan depends on: a scan made for other folders or another list of repositories says nothing about the
 /// current ones.
-public func scanBasis(_ roots: [WorkspaceRoot]) -> [String: [String]] {
-  Dictionary(
-    uniqueKeysWithValues: roots.map {
-      ($0.id, [$0.path, $0.isUngranted ? "ungranted" : "authorized"] + $0.aliases.sorted() + ["repositories"] + $0.repositories)
-    })
+public struct ScanBasis: Equatable, Sendable {
+  private struct Workspace: Equatable {
+    let path: String
+    let isUngranted: Bool
+    let sortedAliases: [String]
+    let repositories: [String]
+  }
+
+  private let workspacesByID: [String: Workspace]
+
+  public init(_ workspaces: [WorkspaceRoot]) {
+    workspacesByID = Dictionary(
+      uniqueKeysWithValues: workspaces.map {
+        ($0.id, Workspace(path: $0.path, isUngranted: $0.isUngranted, sortedAliases: $0.aliases.sorted(), repositories: $0.repositories))
+      })
+  }
 }
 
 final class ScanDiagnostics {

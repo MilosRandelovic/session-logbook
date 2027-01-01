@@ -408,7 +408,7 @@ func runNativeMCP(lines: [[String: Any]], store: LogbookStore, harness: HarnessA
       ]
       server.process(line: String(decoding: try JSONSerialization.data(withJSONObject: request), as: UTF8.self))
       let freshSnapshot = try store.snapshot(repositoryPath: filter)
-      XCTAssertNotEqual(scanBasis(oldSnapshot.workspaces), scanBasis(freshSnapshot.workspaces))
+      XCTAssertNotEqual(ScanBasis(oldSnapshot.workspaces), ScanBasis(freshSnapshot.workspaces))
       XCTAssertEqual(freshSnapshot.repositoryPath, claim.repositoryPath)
       let freshClaim = try XCTUnwrap(freshSnapshot.items.first { $0.id == claim.id })
       XCTAssertEqual(freshClaim.summary, "Fresh committed detail")

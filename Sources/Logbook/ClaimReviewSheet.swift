@@ -3,7 +3,7 @@ import SwiftUI
 
 struct ClaimCheckKey: Equatable {
   let workspace: String?
-  let scanBasis: [String: [String]]
+  let scanBasis: ScanBasis
   let revision: Int
   let claims: [WorkItem]
 

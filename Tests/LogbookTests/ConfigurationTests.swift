@@ -444,7 +444,7 @@ final class ConfigurationStoreTests: XCTestCase {
     XCTAssertEqual(changed.map(\.name), ["two", "renamed"])
     XCTAssertEqual(changed.map(\.id), [loaded[1].id, loaded[0].id])
     XCTAssertEqual(changed[1].repositories, [first + "/a"])
-    XCTAssertNotEqual(scanBasis(loaded), scanBasis(changed))
+    XCTAssertNotEqual(ScanBasis(loaded), ScanBasis(changed))
 
     try write([])
     try configuration.synchronize(store)
@@ -488,7 +488,7 @@ final class ConfigurationStoreTests: XCTestCase {
     XCTAssertTrue(granted.hasStablePath)
     XCTAssertEqual(granted.id, waiting.id)
     XCTAssertEqual(granted.repositories, [path + "/a"])
-    XCTAssertNotEqual(scanBasis([waiting]), scanBasis([granted]))
+    XCTAssertNotEqual(ScanBasis([waiting]), ScanBasis([granted]))
   }
 
   func testRepointedLinkDoesNotMoveTheGrant() throws {

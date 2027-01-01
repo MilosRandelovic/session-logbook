@@ -107,7 +107,7 @@ package struct ContentView: View {
   private var claimCheckKey: ClaimCheckKey? {
     guard model.selectedAttention == .readyToClose else { return nil }
     return ClaimCheckKey(
-      workspace: model.selectedWorkspaceID, scanBasis: scanBasis(model.workspaces), revision: model.reviewRevision,
+      workspace: model.selectedWorkspaceID, scanBasis: ScanBasis(model.workspaces), revision: model.reviewRevision,
       claims: model.workspaceFilteredItems.filter {
         $0.status.isOpen && $0.pullRequestURL != nil && !model.archivedThemes.contains($0.theme)
       })
