@@ -63,7 +63,7 @@ extension RepositoryWriter {
         } catch {
           // Git takes back the folder, but not the branch, which would then be in the way of another try.
           if !wasThere, let made = try resolve("refs/heads/" + name, at: directory), try made == resolve(start.fullName, at: directory) {
-            try git(["branch", "--quiet", "--delete", "--force", name], at: directory)
+            _ = try? git(["branch", "--quiet", "--delete", "--force", name], at: directory)
           }
           throw error
         }

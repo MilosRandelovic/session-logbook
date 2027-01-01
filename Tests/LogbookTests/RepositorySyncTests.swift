@@ -1116,7 +1116,10 @@ final class RepositorySyncTests: XCTestCase {
     let worktree = BranchDestination.worktree(folder: ".trees", name: "new")
     assertRefuses("smudge filter broken failed", try createBranch("new", worktree))
     XCTAssertEqual(try git("branch", "--list", "new"), "")
-    try git("branch", "new")
+    let withoutDeleting = writer.answering { $0.contains("--delete") ? 128 : nil }
+    assertRefuses(
+      "smudge filter broken failed",
+      try withoutDeleting.createBranch("new", from: .init(name: "main"), checkedOut: worktree, at: place.path, in: place.workspaces))
     assertRefuses("already exists", try createBranch("new", worktree))
     XCTAssertEqual(try git("branch", "--list", "--format=%(refname:short)", "new"), "new", "It was there before")
     try git("branch", "--delete", "new")
