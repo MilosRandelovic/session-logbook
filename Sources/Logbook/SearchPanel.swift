@@ -13,7 +13,7 @@ struct SearchPanel: View {
   private static let top: CGFloat = 84
 
   var body: some View {
-    let results = SearchResults(search, repositories: model.repositories, workspaces: model.workspaces, at: model.activityEvaluationDate)
+    let results = results
     let items = results.items
     GeometryReader { window in
       ZStack(alignment: .top) {
@@ -22,9 +22,10 @@ struct SearchPanel: View {
           HStack(spacing: 10) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
             TextField("Search", text: $search).textFieldStyle(.plain).focused($isFocused).onSubmit {
-              if let item = pickedItem(in: items) { choose(item.target) }
+              // A key can come before the view was updated, so both keys ask for what is found and picked by now.
+              if let item = pickedItem(in: self.results.items) { choose(item.target) }
             }.onKeyPress(keys: [.upArrow, .downArrow]) { press in
-              // A key can come again before the view was updated, so this asks for what is picked by now.
+              let items = self.results.items
               if let next = items.map(\.id).neighbour(of: pickedItem(in: items)?.id, isBelow: press.key == .downArrow) {
                 picked = (search, next)
               }
@@ -46,6 +47,10 @@ struct SearchPanel: View {
         ).padding(.top, Self.top).accessibilityElement(children: .contain).accessibilityLabel("Search").accessibilityAddTraits(.isModal)
       }
     }.onExitCommand(perform: close).onAppear { isFocused = true }
+  }
+
+  private var results: SearchResults {
+    SearchResults(search, repositories: model.repositories, workspaces: model.workspaces, at: model.activityEvaluationDate)
   }
 
   private func pickedItem(in items: [SearchResults.Item]) -> SearchResults.Item? {

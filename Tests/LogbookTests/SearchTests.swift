@@ -147,6 +147,16 @@ final class SearchResultsTests: XCTestCase {
     try await waitUntil { self.window.isSelected("found-checkout-\(self.entry("app").id)-\(self.work)") }
   }
 
+  func testReturnOpensWhatTheTextFindsByThen() async throws {
+    open()
+    try await window.waitFor(row("app"))
+    try await search("a", until: "found-repository-\(entry("app").id)")
+    window.type("pp")
+    window.press(.returnKey)
+    try await waitUntil { self.window.isSelected("tab-\(self.entry("app").id)") }
+    try await waitUntil { self.window.isSelected("worktree-\(self.work)") }
+  }
+
   func testClosesWithoutOpeningAnything() async throws {
     open()
     try await window.waitFor(row("app"))
