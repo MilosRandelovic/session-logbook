@@ -46,18 +46,16 @@ struct DifferenceView<Subject: Equatable & Sendable>: View {
         ContentUnavailableView("Couldn’t Be Read", systemImage: "exclamationmark.triangle", description: Text(failure))
       } else {
         switch difference.value(for: subject) {
-        case .text(let hunks) where hunks.isEmpty: note(file.kind.emptyDifference)
+        case .text(let hunks) where hunks.isEmpty: CenteredNote(file.kind.emptyDifference)
         case .text(let hunks): HunkList(file: file, hunks: hunks, isBusy: isBusy, edit: edit, review: review)
-        case .binary: note("This file isn’t text, so its changes can’t be shown.")
-        case .tooLarge: note("This change is too large to show.")
+        case .binary: CenteredNote("This file isn’t text, so its changes can’t be shown.")
+        case .tooLarge: CenteredNote("This change is too large to show.")
         case .folder(let paths): folder(paths)
         case nil: Color.clear
         }
       }
     }
   }
-
-  private func note(_ text: String) -> some View { Text(text).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity) }
 
   private func folder(_ paths: [String]) -> some View {
     ScrollView {

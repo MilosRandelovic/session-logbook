@@ -88,16 +88,14 @@ private struct BlameView: View {
         maxHeight: .infinity)
     } else {
       switch result {
-      case .text(let blame) where blame.sections.isEmpty: note("This file is empty.")
+      case .text(let blame) where blame.sections.isEmpty: CenteredNote("This file is empty.")
       case .text(let blame): lines(blame)
-      case .binary: note("This file isn’t text, so it has no lines.")
-      case .tooLarge: note("This file is too large to show.")
+      case .binary: CenteredNote("This file isn’t text, so it has no lines.")
+      case .tooLarge: CenteredNote("This file is too large to show.")
       case nil: Color.clear
       }
     }
   }
-
-  private func note(_ text: String) -> some View { Text(text).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity) }
 
   private func lines(_ blame: Blame) -> some View {
     let origin = blame.sections.first { $0.id == picked }?.origin

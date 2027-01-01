@@ -31,11 +31,11 @@ struct MergeSheet: View {
       Text("Merge into \(checkout.branchName)").font(.headline)
       Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 12) {
         GridRow {
-          label("From")
+          FormLabel("From")
           BranchPicker(title: "From", branches: branches.filter { $0.isRemote || $0.name != checkout.status.branch }, selection: $selection)
         }
         GridRow {
-          label("How")
+          FormLabel("How")
           Picker("How", selection: $method) { ForEach(MergeMethod.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.segmented)
             .labelsHidden().accessibilityIdentifier("merge-method")
         }
@@ -62,8 +62,6 @@ struct MergeSheet: View {
       if selection == nil { selection = request.branch(among: branches, for: checkout, in: repository) }
     }.task(id: subject) { await browser.loadMerge(subject, in: model.workspaces) }
   }
-
-  private func label(_ text: String) -> some View { Text(text).foregroundStyle(.secondary).gridColumnAlignment(.trailing) }
 
   private func footnote(_ preview: MergePreview?) -> String {
     guard let preview, preview.commitCount > 0 else { return "Logbook tries this without touching your files." }
@@ -124,8 +122,7 @@ private struct MergePreviewBox: View {
           Text(conflict.path.pathComponents.last ?? conflict.path).help(conflict.path)
           Text(conflict.partCount.map { "in \($0.counted("place"))" } ?? "as a whole").foregroundStyle(.secondary)
         } note: {
-          Text("Conflict").font(.caption.weight(.semibold)).foregroundStyle(.orange).padding(.horizontal, 7).padding(.vertical, 2)
-            .background(Color.orange.opacity(0.14), in: Capsule())
+          BadgeCapsule(text: "Conflict", color: .orange)
         }
         Divider()
       }

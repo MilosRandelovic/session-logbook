@@ -384,11 +384,7 @@ private struct ChangedFileRow: View {
       }.lineLimit(1)
       Spacer(minLength: 4)
       if mark == .found { Text("Found").font(.caption.weight(.medium)).foregroundStyle(.orange).fixedSize() }
-      if mark == .expected {
-        Text("Conflict").font(.caption.weight(.semibold)).foregroundStyle(.orange).padding(.horizontal, 6).padding(.vertical, 2).background(
-          Color.orange.opacity(0.14), in: Capsule()
-        ).fixedSize()
-      }
+      if mark == .expected { BadgeCapsule(text: "Conflict", color: .orange).fixedSize() }
       if commentCount > 0 {
         HStack(spacing: 3) {
           Image(systemName: "bubble.left").imageScale(.small)

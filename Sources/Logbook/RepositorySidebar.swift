@@ -469,20 +469,6 @@ private struct CloneBadge: View {
   var body: some View { BadgeCapsule(symbol: "icloud.and.arrow.down", text: "Clone", color: .accentColor) }
 }
 
-private struct BadgeCapsule: View {
-  let symbol: String?
-  let text: String
-  let color: Color
-
-  var body: some View {
-    HStack(spacing: 2) {
-      if let symbol { Image(systemName: symbol).imageScale(.small) }
-      Text(text)
-    }.font(.caption).fontWeight(.semibold).foregroundStyle(color).padding(.horizontal, 6).padding(.vertical, 2).background(
-      color.opacity(0.14), in: Capsule())
-  }
-}
-
 /// Places its parts one after another and starts a new line when one doesn’t fit.
 struct FlowLayout: Layout {
   let spacing: CGFloat

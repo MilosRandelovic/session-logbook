@@ -189,15 +189,3 @@ extension AttributedString {
     return marked
   }
 }
-
-/// A line of text in which what is looked for is marked.
-struct MarkedText: View {
-  let text: String
-  var language: CodeLanguage?
-  @Environment(\.searchedText) private var searchedText
-
-  var body: some View {
-    // A text without anything in it has no height.
-    Text(text.isEmpty ? AttributedString(" ") : AttributedString(code: text, in: language).marking(searchedText))
-  }
-}
