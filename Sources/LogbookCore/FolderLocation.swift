@@ -12,9 +12,9 @@ public enum FolderLocation: Equatable, Sendable {
 
   /// Looks at the folders between the workspace and this one, and for a worktree at those of its main checkout. It looks at nothing outside the
   /// workspaces.
-  public init(_ folder: URL, workspaces: [WorkspaceRoot]) {
+  public init(_ path: String, workspaces: [WorkspaceRoot]) {
     let grants = stableGrants(workspaces)
-    guard let folders = Self.folders(to: workspacePathResolution(folder.path, grants: grants)) else {
+    guard let folders = Self.folders(to: workspacePathResolution(path, grants: grants)) else {
       self = .outside
       return
     }
@@ -23,17 +23,17 @@ public enum FolderLocation: Equatable, Sendable {
       self = .workspace
       return
     }
-    let path = canonicalWorkspacePath(checkout.url.path)
-    let main = Self.mainCheckout(ofWorktree: checkout).map { workspacePathResolution($0.path, grants: grants) }
+    let checkoutPath = canonicalWorkspacePath(checkout.url.path)
+    let main = Self.mainCheckout(ofWorktree: checkout).map { workspacePathResolution($0, grants: grants) }
     guard let main, main.authorization == .inside || main.authorization == .unresolved else {
-      self = .checkout(path)
+      self = .checkout(checkoutPath)
       return
     }
     guard let mainFolders = Self.folders(to: main), let last = mainFolders.last, Self.isCheckout(last) else {
       self = .workspace
       return
     }
-    self = .checkout(path, main: mainFolders.count > 1 ? canonicalWorkspacePath(last.url.path) : nil)
+    self = .checkout(checkoutPath, main: mainFolders.count > 1 ? canonicalWorkspacePath(last.url.path) : nil)
   }
 
   /// Those from a workspace to this one. Nil for a folder that is in no workspace, is gone or can’t be opened.
@@ -44,13 +44,13 @@ public enum FolderLocation: Equatable, Sendable {
   private static func isCheckout(_ folder: OwnedDirectory) -> Bool { (try? folder.information(named: ".git")) != nil }
 
   /// Git gives a linked worktree a file in place of a folder, which names `.git/worktrees/<name>` of the main checkout.
-  private static func mainCheckout(ofWorktree worktree: OwnedDirectory) -> URL? {
+  private static func mainCheckout(ofWorktree worktree: OwnedDirectory) -> String? {
     let prefix = "gitdir: "
     guard let data = try? worktree.openRegularFile(named: ".git").read(upToCount: 4_096),
       let line = String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline).first, line.hasPrefix(prefix)
     else { return nil }
     let folder = URL(fileURLWithPath: String(line.dropFirst(prefix.count)), relativeTo: worktree.url).standardizedFileURL
     let (worktrees, git) = (folder.deletingLastPathComponent(), folder.deletingLastPathComponent().deletingLastPathComponent())
-    return worktrees.lastPathComponent == "worktrees" && git.lastPathComponent == ".git" ? git.deletingLastPathComponent() : nil
+    return worktrees.lastPathComponent == "worktrees" && git.lastPathComponent == ".git" ? git.deletingLastPathComponent().path : nil
   }
 }

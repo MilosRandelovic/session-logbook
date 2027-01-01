@@ -73,7 +73,7 @@ struct FolderOpening: ViewModifier {
     // What is listed is known only after a scan.
     guard let folder = tabs.folder, model.scanRevision > 0 else { return }
     let awaited = awaitedScan?.folder == folder ? awaitedScan?.revision : nil
-    switch FolderLocation(folder, workspaces: model.workspaces) {
+    switch FolderLocation(folder.path, workspaces: model.workspaces) {
     case .outside: unopened = UnopenedFolder(url: folder, reason: .inNoWorkspace)
     case .workspace: tabs.selection = .repositories
     case .checkout(let path, let main):

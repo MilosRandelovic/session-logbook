@@ -78,7 +78,7 @@ struct WorkspaceInventory: Equatable, Sendable {
           }, unfinishedBranches: Self.branches(Self.folders(of: status).flatMap { branches[$0] ?? [] }, of: status))
       }
     }
-    unlisted = Self.unlisted(effective.filter { $0.status.isOpen && $0.hasEligiblePaths }, in: workspaces, repositories: self.repositories)
+    unlisted = Self.unlisted(effective.filter(\.status.isOpen), in: workspaces, repositories: self.repositories)
   }
 
   /// Claims by each folder they name.
@@ -122,9 +122,7 @@ struct WorkspaceInventory: Equatable, Sendable {
   {
     let known = Set(repositories.flatMap { [canonicalWorkspacePath($0.path)] + $0.checkouts.map(\.status.path) })
     let locations = Dictionary(
-      uniqueKeysWithValues: Set(claims.map(\.repositoryPath)).map { path in
-        (path, FolderLocation(URL(fileURLWithPath: path), workspaces: workspaces))
-      })
+      uniqueKeysWithValues: Set(claims.map(\.repositoryPath)).map { path in (path, FolderLocation(path, workspaces: workspaces)) })
     let claimsByRepository = Dictionary(grouping: claims) { claim -> String? in
       // A claim can outlive the folder it names, which then can’t be added, and it can name a worktree.
       guard case .checkout(let checkout, let main) = locations[claim.repositoryPath] else { return nil }

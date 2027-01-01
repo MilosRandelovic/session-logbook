@@ -457,6 +457,8 @@ final class RepositoryInventoryTests: XCTestCase {
         CheckoutStatus(path: root + "/app-other", branch: nil, head: commitHash),
       ])
     let gone = RepositoryStatus(workspaceID: "personal", path: root + "/unread", condition: .absent)
+    // Leads from the folder the tests run in to the top, so that the relative path of a claim would find the repository `new` if it were looked
+    // up. The claim then would be among those of `new` below.
     let upwards = FileManager.default.currentDirectoryPath.split(separator: "/").map { _ in ".." }.joined(separator: "/")
     let items = [
       claim("older", repository: app, branch: "feature", worktree: work, updated: -20),

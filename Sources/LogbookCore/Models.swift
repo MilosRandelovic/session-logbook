@@ -97,8 +97,7 @@ public struct WorkItem: Identifiable, Codable, Hashable, Sendable {
   public static let staleInterval: TimeInterval = 2 * 24 * 60 * 60
   public static let logUpdateGraceInterval: TimeInterval = 60 * 60
 
-  /// Whether its paths can be looked up. Those of an older claim can be relative, and then only say what the claim was about.
-  public var hasEligiblePaths: Bool {
+  var hasEligiblePaths: Bool {
     repositoryPath.utf8.first == 0x2F && !repositoryPath.utf8.contains(0)
       && (worktreePath.map { $0.utf8.first == 0x2F && !$0.utf8.contains(0) } ?? true)
   }
