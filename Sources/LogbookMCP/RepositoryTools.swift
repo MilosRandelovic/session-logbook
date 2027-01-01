@@ -123,8 +123,8 @@ extension MCPServer {
     let settings = settings(of: repository, workspaces)
     return RepositoryPayload(
       name: repository.name, path: repository.path, workspace: workspaces.first { $0.id == repository.workspaceID }?.name ?? "",
-      state: repository.condition.name, defaultBranch: repository.defaultBranch, remote: settings.remote,
-      protectedBranches: settings.protectedBranches,
+      state: repository.condition.name, defaultBranch: repository.defaultBranch,
+      remote: settings.remote.map(RemoteAddress.withoutCredentials), protectedBranches: settings.protectedBranches,
       worktreeFolder: settings.worktrees ?? LogbookConfiguration.defaultWorktrees, checks: settings.checks,
       checkouts: repository.checkouts.map { checkout in
         .init(

@@ -12,10 +12,10 @@ struct RemoteQuestion: View {
   let change: (_ address: String) -> Void
   let postpone: () -> Void
 
-  private var configured: String? { if case .address(let address) = difference.decision.remote { address } else { nil } }
+  private var address: String? { if case .address(let address) = difference.decision.remote { address } else { nil } }
 
   var body: some View {
-    let (current, configured) = (difference.current, configured)
+    let (current, configured) = (difference.current, address.map(RemoteAddress.withoutCredentials))
     let marks = current.flatMap { current in configured.map { RemoteAddress.differences(current, $0) } }
     VStack(alignment: .leading, spacing: 12) {
       HStack(spacing: 8) {
@@ -38,9 +38,7 @@ struct RemoteQuestion: View {
             ? "To take the remote away, use Git."
             : current == nil ? "Adds the remote to this repository." : "Changes the remote in this repository.",
           identifier: "remote-configured"
-        ) {
-          if let configured { Button(current == nil ? "Add" : "Switch") { change(configured) }.accessibilityIdentifier("remote-switch") }
-        }
+        ) { if let address { Button(current == nil ? "Add" : "Switch") { change(address) }.accessibilityIdentifier("remote-switch") } }
       }.fixedSize(horizontal: false, vertical: true).disabled(isBusy)
     }.padding(.horizontal, 16).padding(.vertical, 12)
   }
@@ -86,7 +84,9 @@ struct MissingRepositoryView: View {
         .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 16)).accessibilityHidden(true)
       Text("\(repository.name) isn’t on this Mac").font(.title2.weight(.semibold)).accessibilityIdentifier("missing-repository")
       Text(explanation).foregroundStyle(.secondary).multilineTextAlignment(.center)
-      if let address = repository.cloneAddress { Text(address).font(.callout.monospaced()).textSelection(.enabled) }
+      if let address = repository.cloneAddress {
+        Text(RemoteAddress.withoutCredentials(address)).font(.callout.monospaced()).textSelection(.enabled)
+      }
       if state.isWorking {
         HStack(spacing: 10) {
           ProgressView().controlSize(.small)

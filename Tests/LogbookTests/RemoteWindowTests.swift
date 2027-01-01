@@ -60,6 +60,26 @@ final class RemoteWindowTests: RepositoryWindowTestCase {
     XCTAssertTrue(window.outline.contains("What config.yml says"))
   }
 
+  func testShowsNoPasswordAndStillUsesIt() async throws {
+    let address = "https://me:token@host/app.git"
+    try await configure {
+      [
+        .addRepositories(["missing"], to: $0), .setRepository("app", in: $0, .remote(.address(address))),
+        .setRepository("missing", in: $0, .remote(.address(address))),
+      ]
+    }
+    show("app")
+    try await window.waitFor("remote-question")
+    XCTAssertEqual(text("remote-configured"), "https://host/app.git")
+    XCTAssertFalse(window.outline.contains("token"), window.outline)
+    try await window.press("remote-switch")
+    try await waitUntil { self.window.element("remote-question") == nil }
+    XCTAssertEqual(try git("config", "remote.origin.url"), address)
+    show("missing")
+    try await window.waitFor("https://host/app.git")
+    XCTAssertFalse(window.outline.contains("token"), window.outline)
+  }
+
   func testDecidesLater() async throws {
     try await configure { [.setWorkspace($0, .remote("git@host:me/{name}.git"))] }
     show("app")

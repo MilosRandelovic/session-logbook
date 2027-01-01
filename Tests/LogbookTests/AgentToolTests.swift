@@ -192,6 +192,18 @@ final class AgentToolTests: XCTestCase {
     for tool in ["list_work", "list_repositories"] { XCTAssertEqual(try call(tool).payload["scanComplete"] as? Bool, false, tool) }
   }
 
+  func testKeepsThePasswordOfARemoteToItself() throws {
+    let text = try String(contentsOf: store.fixtureConfiguration.fileURL, encoding: .utf8)
+    try Data(
+      text.replacing(
+        "      worktrees: .trees\n", with: "      worktrees: .trees\n      remote: https://user:token@example.com/{name}.git\n"
+      ).utf8
+    ).write(to: store.fixtureConfiguration.fileURL)
+    let listed = try call("list_repositories")
+    XCTAssertEqual(
+      (listed.payload["repositories"] as? [[String: Any]])?.first?["remote"] as? String, "https://example.com/app.git", listed.text)
+  }
+
   func testAnAgentTakesPartInAReview() throws {
     let work = try registerWork(in: store, repositoryPath: fixture.repository.path, branch: "main")
     let asked = try call("request_review", ["workId": work.id, "note": "The parser"])
