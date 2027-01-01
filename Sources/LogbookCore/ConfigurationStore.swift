@@ -18,8 +18,9 @@ public final class ConfigurationStore: Sendable {
   }
 
   public let fileURL: URL
-  // Held while a save checks that the file still holds the text the change was made to, and then replaces it. Never held while waiting for the
-  // `LogbookStore`, which `testAChangeMadeWhileAnotherIsCheckedIsKept` checks.
+  // Held while a save checks that the file still holds the text the change was made to, and then replaces it, so that changes made through one
+  // `ConfigurationStore` never overwrite each other. Nothing stops another program from writing between the two. Never held while waiting for
+  // the `LogbookStore`, which `testAChangeMadeWhileAnotherIsCheckedIsKept` checks.
   private let writing = NSLock()
 
   public init(fileURL: URL) { self.fileURL = fileURL }
@@ -70,8 +71,10 @@ public final class ConfigurationStore: Sendable {
     return try !store.listWorkspaces(budget: budget).isEmpty
   }
 
-  /// The file is compared with the document the edit was made against just before it is replaced, so a change made in the meantime is never
-  /// overwritten. Throws without writing when `store` could not load the result.
+  /// Throws without writing when the file no longer holds the document the edit was made to, or when `store` could not load the result.
+  ///
+  /// Unlike `update`, this accepts a missing or blank file while the store has workspaces. Adding them again in Settings is how the user replaces
+  /// a file that went away.
   public func edit(_ edit: ConfigurationEdit, of document: Document?, for store: LogbookStore) throws -> Document {
     let edited = try LogbookConfiguration.editing(document?.text ?? "", with: edit)
     try store.checkApplying(edited.configuration)
@@ -94,7 +97,7 @@ public final class ConfigurationStore: Sendable {
     }
   }
 
-  /// Saves text typed by the user. Throws without writing when `store` could not load it.
+  /// Saves text typed by the user. Throws without writing when the file no longer holds `previous`, or when `store` could not load the text.
   public func save(_ text: String, replacing previous: String?, for store: LogbookStore) throws -> Document {
     let configuration = try LogbookConfiguration(text: text)
     if try isUnexpectedlyBlank(text, for: store) {

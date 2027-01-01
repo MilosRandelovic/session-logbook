@@ -563,10 +563,11 @@ final class ConfigurationStoreTests: XCTestCase {
     XCTAssertEqual(Set(try XCTUnwrap(try configuration.read()).configuration.workspaces.map(\.name)), Set((0..<12).map { "w\($0)" }))
   }
 
-  func testOfChangesMadeToOneDocumentOnlyOneIsSaved() throws {
+  func testOnlyOneOfSeveralChangesMadeToOneDocumentIsSaved() throws {
     let configuration = ConfigurationStore(fileURL: file)
     try write([.init(name: "start", root: "~/start")])
     let changes = 4
+    // Without the lock, changes that reach the file together overwrite each other often but not every time.
     for round in 0..<25 {
       let document = try configuration.read()
       // All are checked before any is saved, so that they reach the file together.
@@ -664,6 +665,11 @@ final class ConfigurationStoreTests: XCTestCase {
     let configuration = ConfigurationStore(fileURL: file)
     let document = try XCTUnwrap(configuration.read())
     XCTAssertThrowsError(try configuration.edit(.setWorkspace("b", .root(link)), of: document, for: store())) {
+      XCTAssertEqual($0.localizedDescription, "“b” uses the same folder as another workspace.")
+    }
+    let typed = document.text.replacingOccurrences(of: try folder("other"), with: link)
+    XCTAssertNotEqual(typed, document.text)
+    XCTAssertThrowsError(try configuration.save(typed, replacing: document.text, for: store())) {
       XCTAssertEqual($0.localizedDescription, "“b” uses the same folder as another workspace.")
     }
     XCTAssertEqual(try configuration.read(), document)
