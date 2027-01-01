@@ -231,10 +231,10 @@ struct ChangesView: View {
           file: file, subject: .init(source: source, file: file.id), conflict: browser.conflict,
           sides: ConflictSides(contents.unfinished, in: checkout, isMain: isMainCheckout), checkout: checkout.id, isBusy: isBusy, edit: edit
         )
-      } else if contents != nil, let source, let file = browser.file {
+      } else if let contents, let source, let file = browser.file {
         DifferenceView(
-          file: file, subject: .init(source: source, file: file.id), difference: browser.difference, isBusy: isBusy, edit: edit,
-          review: review, inspect: inspection(of: file))
+          file: file, subject: .init(source: source, file: file.id), difference: browser.difference, isBusy: isBusy,
+          edit: contents.canToggle(file) ? edit : nil, review: review, inspect: inspection(of: file))
       } else {
         Color.clear
       }
