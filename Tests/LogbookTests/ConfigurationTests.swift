@@ -469,6 +469,11 @@ final class ConfigurationStoreTests: XCTestCase {
       XCTAssertTrue($0.localizedDescription.contains("There is no configuration"))
     }
     XCTAssertEqual(try store.listWorkspaces(), loaded)
+    _ = try configuration.edit(.addWorkspace(.init(name: "again", root: try folder("first"))), of: nil, for: store)
+    try configuration.synchronize(store)
+    XCTAssertEqual(try store.listWorkspaces().map(\.name), ["again"], "Adding the workspaces again replaces a lost file")
+    XCTAssertEqual(try store.listWorkspaces().map(\.id), loaded.map(\.id))
+    try FileManager.default.removeItem(at: file)
     let unused = LogbookStore(runtime: fixtureRuntime, databaseURL: directory.appendingPathComponent("unused.sqlite3"))
     XCTAssertNoThrow(try configuration.synchronize(unused), "Having no file is normal until there is a workspace")
   }

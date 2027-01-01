@@ -81,7 +81,10 @@ package struct WorkspaceSettingsView: View {
         Button("Revert") { model.revertCode() }.disabled(!model.hasUnsavedCode || model.isSavingCode)
         Button("Save") { model.saveCode() }.keyboardShortcut("s", modifiers: .command).disabled(!model.hasUnsavedCode || model.isSavingCode)
         Button("Back to Form") { model.showForm() }.disabled(model.hasUnsavedCode || model.isSavingCode || model.unreadableText != nil)
-          .help(model.unreadableText != nil ? "Correct the file first" : model.hasUnsavedCode ? "Save or revert your changes first" : "")
+          .help(
+            model.isSavingCode
+              ? "Your changes are being saved"
+              : model.unreadableText != nil ? "Correct the file first" : model.hasUnsavedCode ? "Save or revert your changes first" : "")
       } else {
         Button {
           model.showCode()

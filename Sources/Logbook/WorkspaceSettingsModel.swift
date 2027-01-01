@@ -95,7 +95,7 @@ import Observation
   ///
   /// The change is made to the document that is shown now, not to what an earlier change leaves. A list of branches, for example, is saved
   /// whole, so one put together before an earlier change was shown would undo that change. It is refused like a change made elsewhere instead.
-  /// The same edit made again before it is saved, such as by pressing a button twice, is one change.
+  /// The same edit made twice in a row before it is saved, such as by pressing a button twice, is one change.
   @discardableResult func perform(_ edit: ConfigurationEdit) -> Task<Bool, Never> {
     if let pendingEdit, pendingEdit.edit == edit { return pendingEdit.change }
     let change = inTurn { [self, document] in
@@ -110,8 +110,8 @@ import Observation
         }
         return true
       } catch {
-        // Without the line, which counts in the edited text the user never sees. Set before the file is read again, because a file that can’t be
-        // read has a reason of its own, and that is the one to correct.
+        // Without the line number, because it is a line of the edited text, which the user never sees. Set before the file is read again, because
+        // a file that can’t be read has a reason of its own, and that is the one to correct.
         errorMessage = (error as? ConfigurationError)?.message ?? error.localizedDescription
         readFile()
         return false
@@ -129,6 +129,7 @@ import Observation
     let save = inTurn { [self] in
       defer { codeSave = nil }
       do {
+        // Not inside `keepingTypedCode`: text typed back to what the file held before would be replaced by the text just saved.
         show(try await ownedBackgroundTask { [store, configuration] in try configuration.save(saving, replacing: base, for: store) })
         codeBase = saving
         return true

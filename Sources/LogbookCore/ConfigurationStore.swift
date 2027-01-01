@@ -19,8 +19,8 @@ public final class ConfigurationStore: Sendable {
 
   public let fileURL: URL
   // Held while a save checks that the file still holds the text the change was made to, and then replaces it, so that changes made through one
-  // `ConfigurationStore` never overwrite each other. Nothing stops another program from writing between the two. Never held while waiting for
-  // the `LogbookStore`, which `testAChangeMadeWhileAnotherIsCheckedIsKept` checks.
+  // `ConfigurationStore` never overwrite each other unnoticed. Nothing stops another program from writing between the comparison and the
+  // replacement. Never held while waiting for the `LogbookStore`, which `testAChangeMadeWhileAnotherIsCheckedIsKept` checks.
   private let writing = NSLock()
 
   public init(fileURL: URL) { self.fileURL = fileURL }

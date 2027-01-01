@@ -128,6 +128,24 @@ import XCTest
     XCTAssertEqual(try configuration.readText(), typed)
   }
 
+  func testCodeThatWasNotTypedInFollowsAChangeSavedMeanwhile() async throws {
+    try write("version: 1\nworkspaces:\n  - name: a\n    root: ~/a\n")
+    let (model, gate) = makeWaitingModel()
+    defer { gate.resume.signal() }
+    model.load()
+    let rename = model.perform(.setWorkspace("a", .name("b")))
+    try await waitUntil { gate.didEnter }
+    model.showCode()
+    gate.resume.signal()
+    let isRenamed = await rename.value
+    XCTAssertTrue(isRenamed)
+    XCTAssertEqual(model.code, "version: 1\nworkspaces:\n  - name: b\n    root: ~/a\n")
+    XCTAssertFalse(model.hasUnsavedCode)
+    model.code += "# typed\n"
+    let isSaved = await model.saveCode().value
+    XCTAssertTrue(isSaved, model.errorMessage ?? "no message")
+  }
+
   func testARefusedChangeKeepsTypedCodeWithoutLettingItUndoTheOtherChange() async throws {
     let elsewhere = "version: 1\nworkspaces:\n  - name: elsewhere\n    root: ~/a\n"
     try write("version: 1\nworkspaces:\n  - name: a\n    root: ~/a\n")
@@ -287,6 +305,20 @@ import XCTest
     model.showForm()
     XCTAssertFalse(model.isEditingCode)
     XCTAssertEqual(model.selected?.root, "~/a")
+  }
+
+  func testAFileCorrectedInAnotherEditorOpensInTheFormAgain() throws {
+    try write("version: 1\nworkspaces: a\n")
+    let model = makeModel()
+    model.load()
+    XCTAssertNotNil(model.errorMessage)
+    let corrected = "version: 1\nworkspaces:\n  - name: a\n    root: ~/a\n"
+    try write(corrected)
+    model.load()
+    XCTAssertEqual(model.code, corrected)
+    XCTAssertNil(model.errorMessage)
+    model.showForm()
+    XCTAssertFalse(model.isEditingCode)
   }
 
   func testCodeViewRevertsToTheFileAndKeepsTheFormClosedWhileUnsaved() throws {
