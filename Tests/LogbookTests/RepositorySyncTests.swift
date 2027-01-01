@@ -592,6 +592,15 @@ final class RepositorySyncTests: XCTestCase {
     }
   }
 
+  func testSquashingWorksWhereGitAlwaysMakesACommitForAMerge() throws {
+    try makeBranches()
+    for setting in ["false", "only"] {
+      try git("config", "merge.ff", setting)
+      guard case .staged(let change, _) = try merge("side", by: .squash) else { return XCTFail("Nothing was staged") }
+      try undo(change)
+    }
+  }
+
   func testRebasingLeavesOtherBranchesWhereTheyAre() throws {
     try makeBranches()
     try git("branch", "between")

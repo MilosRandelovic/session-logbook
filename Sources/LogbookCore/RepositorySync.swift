@@ -154,7 +154,8 @@ extension RepositoryWriter {
         let message = String(decoding: try git(["fmt-merge-msg"], input: Data(source.utf8), at: directory), as: UTF8.self)
         try merging(["--no-edit", "--message", message, branch.fullName], at: directory)
       case .rebase: try rebase(head, onto: tip, named: branch.name, at: directory)
-      case .squash: try merging(["--squash", branch.fullName], at: directory)
+      // The user can have Git always make a commit for a merge, which doesn’t go with this.
+      case .squash: try merging(["--ff", "--squash", branch.fullName], at: directory)
       }
       guard try !reader.hasUnmergedFiles(at: directory) else { return .conflicts }
       if method == .squash {
