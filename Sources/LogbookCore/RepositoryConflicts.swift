@@ -161,34 +161,10 @@ extension RepositoryReader {
   }
 
   /// Git lists the commits that it staged as one change, the newest first.
-  private func squashedCommit(in folder: OwnedDirectory) throws -> String? {
+  fileprivate func squashedCommit(in folder: OwnedDirectory) throws -> String? {
     guard let list = try folder.contents(at: "SQUASH_MSG", limit: largestConflict) else { return nil }
     let commit = String(decoding: list, as: UTF8.self).split(separator: "\n").first { $0.hasPrefix("commit ") }?.dropFirst("commit ".count)
     return commit.map(String.init).flatMap { RepositoryContentsParser.isHash($0) ? $0 : nil }
-  }
-
-  /// Something that cancelling would clear away although it isn’t part of what is unfinished.
-  func otherWork(besides unfinished: UnfinishedMerge.Kind, at directory: OwnedDirectory) throws -> String? {
-    var changed = try changedPaths(["--cached"], at: directory)
-    let paths: (_ commit: String) throws -> Set<Data> = { commit in
-      let arguments = ["show", "-z", "--format=", "--name-only", "--no-renames", "--no-ext-diff"] + Self.commitOptions
-      return Set(try git(arguments + [commit, "--"], at: directory).split(separator: 0).map { Data($0) })
-    }
-    switch unfinished {
-    case .merge: changed.subtract(try self.paths(ofMerging: "MERGE_HEAD", into: "HEAD", at: directory))
-    case .squash:
-      if let tip = try squashedCommit(in: gitDirectory(of: directory)) {
-        changed.subtract(try self.paths(ofMerging: tip, into: "HEAD", at: directory))
-      }
-    case .cherryPick: changed.subtract(try paths("CHERRY_PICK_HEAD"))
-    case .revert: changed.subtract(try paths("REVERT_HEAD"))
-    case .rebase:
-      // This is the only one for which Git also takes back what isn’t staged.
-      changed.formUnion(try changedPaths([], at: directory))
-      // It can also wait between two commits.
-      changed.subtract((try? paths("REBASE_HEAD")) ?? [])
-    }
-    return changed.firstPath
   }
 
   /// The files of an unfinished merge whose conflicts are solved.
@@ -240,6 +216,28 @@ extension RepositoryWriter {
       let changes = entries.changes(to: try self.index(at: directory))
       return UndoableChange(.solved(.init(path: file.path, before: before, after: after, index: changes)))
     }
+  }
+
+  /// Something that cancelling would clear away although it isn’t part of what is unfinished.
+  func otherWork(besides unfinished: UnfinishedMerge.Kind, at directory: OwnedDirectory) throws -> String? {
+    var changed = try reader.changedPaths(["--cached"], at: directory)
+    let merged = { (tip: String) in try reader.paths(ofMerging: tip, into: "HEAD", at: directory) }
+    let picked = { (commit: String) in
+      let arguments = ["show", "-z", "--format=", "--name-only", "--no-renames", "--no-ext-diff"] + RepositoryReader.commitOptions
+      return Set(try reader.git(arguments + [commit, "--"], at: directory).split(separator: 0).map { Data($0) })
+    }
+    switch unfinished {
+    case .merge: changed.subtract(try merged("MERGE_HEAD"))
+    case .squash: if let tip = try reader.squashedCommit(in: reader.gitDirectory(of: directory)) { changed.subtract(try merged(tip)) }
+    case .cherryPick: changed.subtract(try picked("CHERRY_PICK_HEAD"))
+    case .revert: changed.subtract(try picked("REVERT_HEAD"))
+    case .rebase:
+      // This is the only one for which Git also takes back what isn’t staged.
+      changed.formUnion(try changedFiles(at: directory))
+      // It can also wait between two commits.
+      changed.subtract((try? picked("REBASE_HEAD")) ?? [])
+    }
+    return changed.firstPath
   }
 
   /// Uses the whole file of one side, or deletes it when that side did.

@@ -728,6 +728,28 @@ final class RepositoryWriterTests: XCTestCase {
     XCTAssertEqual(try fixture.history().commits.prefix(3).map(\.subject), ["Theirs", "Ours", "Theirs"])
   }
 
+  func testADiscardedFileWithAFilterOfTheUsersComesBack() throws {
+    let writer = try writer(configuration: "[filter \"upper\"]\n  clean = tr a-z A-Z\n  smudge = tr A-Z a-z\n")
+    let place = fixture.place
+    try fixture.write("file filter=upper\n", to: ".gitattributes")
+    try fixture.write("old\n", to: "file")
+    _ = try writer.stage(fixture.changes(), at: place.path, in: place.workspaces)
+    _ = try writer.commit("Before", on: "main", at: place.path, in: place.workspaces)
+    try fixture.write("new\n", to: "file")
+    let change = try writer.discard([fixture.change("file")], at: place.path, in: place.workspaces)
+    XCTAssertEqual(fixture.text("file"), "old\n")
+    try writer.undo(change, at: place.path, in: place.workspaces)
+    XCTAssertEqual(fixture.text("file"), "new\n")
+  }
+
+  func testUndoingADiscardDoesNotMindAFileThatWasOnlyTouched() throws {
+    try fixture.write("new\n", to: "README.md")
+    let change = try fixture.discard("README.md")
+    try fixture.write("initial\n", to: "README.md")
+    try fixture.undo(change)
+    XCTAssertEqual(fixture.text("README.md"), "new\n")
+  }
+
   /// As for a user who has this in their own configuration.
   private func writer(configuration: String) throws -> RepositoryWriter {
     let home = fixture.root.appendingPathComponent("home")

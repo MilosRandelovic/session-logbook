@@ -163,7 +163,7 @@ extension RepositoryWriter {
       guard try position(of: stash.id, at: directory) != nil else { throw Self.noStash }
       // Git would only find out about these after it has put back some of the files.
       let contents = try contents(of: stash.id, at: directory)
-      if let file = try contents.changed.intersection(reader.changedPaths([], at: directory)).firstPath {
+      if let file = try contents.changed.intersection(changedFiles(at: directory)).firstPath {
         throw LogbookError.invalid("\(file) has changes that aren’t staged. Commit them or put them aside first.")
       }
       if let file = contents.new.filter({ !isNothing(at: $0, in: directory) }).firstPath {
@@ -194,7 +194,7 @@ extension RepositoryWriter {
       throw LogbookError.invalid("Something else is staged by now, so this can’t be undone. The stash can still be applied.")
     }
     let contents = try contents(of: stash, at: directory)
-    let changed = try reader.changedPaths(["\(stash)^1", "HEAD"], at: directory).union(reader.changedPaths([], at: directory))
+    let changed = try reader.changedPaths(["\(stash)^1", "HEAD"], at: directory).union(changedFiles(at: directory))
     let isThere = contents.new.filter { !isNothing(at: $0, in: directory) }
     if let file = contents.changed.intersection(changed).union(isThere).firstPath {
       throw LogbookError.invalid("\(file) has changed since, so this can’t be undone.")

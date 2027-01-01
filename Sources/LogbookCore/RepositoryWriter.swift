@@ -51,9 +51,7 @@ public struct RepositoryWriter: Sendable {
 
   /// Leaves the changes of these files out of the next commit. The files stay as they are.
   public func unstage(_ files: [ChangedFile], at path: String, in workspaces: [WorkspaceRoot]) throws -> UndoableChange {
-    try changeIndex(at: path, in: workspaces) { directory in
-      try git(["reset", "--quiet"], for: files, at: directory)
-    }
+    try changeIndex(at: path, in: workspaces) { directory in try git(["reset", "--quiet"], for: files, at: directory) }
   }
 
   /// Stages some lines of a file, or unstages them when they are from what is staged.
@@ -90,6 +88,17 @@ public struct RepositoryWriter: Sendable {
   func index(at directory: OwnedDirectory) throws -> IndexEntries {
     try IndexEntries(git(["ls-files", "--stage", "-z"], at: directory), onlyNamed: reader.changedPaths(["--diff-filter=A"], at: directory))
   }
+
+  /// The files that aren’t as they are staged. Only the user’s own Git can tell: the reader doesn’t know their filters, such as the one of Git
+  /// LFS, and takes what goes through one for changed.
+  func changedFiles(at directory: OwnedDirectory) throws -> Set<Data> {
+    try refresh(directory)
+    return Set(
+      try git(["diff", "-z", "--name-only", "--no-renames", "--no-ext-diff", "--"], at: directory).split(separator: 0).map { Data($0) })
+  }
+
+  /// Without this, a file that was only touched would count as changed. Git reports those that did change with a status of their own.
+  func refresh(_ directory: OwnedDirectory) throws { try git(["update-index", "-q", "--refresh"], at: directory, acceptedStatus: 1) }
 
   /// The files in new folders in place of these, without what Git ignores there, such as a worktree or a `.env`.
   private func single(_ files: [ChangedFile], at directory: OwnedDirectory) throws -> [ChangedFile] {
@@ -326,7 +335,7 @@ public struct RepositoryWriter: Sendable {
   }
 
   func putBack(_ files: [HeldFile], from folder: String, in directory: OwnedDirectory) throws {
-    let (index, changed) = (try index(at: directory), try reader.changedPaths([], at: directory))
+    let (index, changed) = (try index(at: directory), try changedFiles(at: directory))
     for file in files {
       let isAsLeft =
         file.isReplaced

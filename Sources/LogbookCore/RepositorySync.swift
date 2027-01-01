@@ -208,7 +208,7 @@ extension RepositoryWriter {
       guard try reader.unfinishedMerge(at: directory) == unfinished else {
         throw LogbookError.invalid("What is unfinished here has changed in the meantime. Look at it again first.")
       }
-      if let other = try reader.otherWork(besides: unfinished.kind, at: directory) {
+      if let other = try otherWork(besides: unfinished.kind, at: directory) {
         let advice = unfinished.kind == .rebase ? "Discard them, or finish the rebase in the terminal" : "Unstage them first"
         throw LogbookError.invalid("\(other) has other changes, which would be lost as well. \(advice).")
       }
@@ -267,8 +267,7 @@ extension RepositoryWriter {
   /// file that would change, nothing happens.
   private func restore(_ tree: String, from current: String, at directory: OwnedDirectory) throws {
     try refuseFilesInTheWay(ofChangesIn: [current, tree], at: directory)
-    // Without this, a file that was only touched would count as changed. Git reports those that did change with a status of their own.
-    try git(["update-index", "-q", "--refresh"], at: directory, acceptedStatus: 1)
+    try refresh(directory)
     let result = try run(["read-tree", "-m", "-u", current, tree], at: directory)
     guard result.status != 0 else { return }
     if let path = String(decoding: result.standardError, as: UTF8.self).firstMatch(of: /Entry '(.+)' (?:not uptodate|would be)/)?.1 {
