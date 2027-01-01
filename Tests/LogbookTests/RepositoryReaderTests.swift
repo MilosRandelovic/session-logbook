@@ -511,7 +511,7 @@ final class RepositoryReaderTests: XCTestCase {
       XCTAssertTrue($0.localizedDescription.contains("no branch gone"), "\($0)")
     }
     for hash in ["HEAD", "--output=x"] {
-      XCTAssertThrowsError(try compare(hash), hash)
+      XCTAssertThrowsError(try compare(hash), hash) { XCTAssertTrue($0.localizedDescription.contains("isn’t a commit"), "\($0)") }
       for (base, head) in [(hash, apart), (apart, hash)] {
         XCTAssertThrowsError(
           try fixture.reader.difference(of: comparison.files[1], from: base, to: head, at: at.path, in: [fixture.workspace]), hash)
