@@ -22,6 +22,7 @@ import XCTest
     try await window.waitFor("two")
     browser.section = .changes
     try await window.waitFor("file-notes.txt")
+    try await window.waitFor("new file")
     browser.section = .comparison
     try await window.waitFor("No Changes")
     XCTAssertNil(window.element("Branches"))

@@ -12,14 +12,14 @@ struct SessionView: View {
   var body: some View {
     VStack(spacing: 0) {
       DetailHeader(title: session.title, subtitle: session.state(at: date), harness: session.harness) {
+        if let item = session.claims.first?.item {
+          Button("Message…", systemImage: "bubble.left") { openWindow.composeMessage(toHarness: item.harness, sessionID: item.sessionID) }
+            .accessibilityIdentifier("message-session")
+        }
         if let checkout = session.claims.lazy.compactMap(\.checkout).first {
           Button(checkout == repository.path ? "Show Its Checkout" : "Show Its Worktree", systemImage: "arrow.triangle.branch") {
             showCheckout(checkout)
           }.accessibilityIdentifier("show-checkout")
-        }
-        if let item = session.claims.first?.item {
-          Button("Message…", systemImage: "bubble.left") { openWindow.composeMessage(toHarness: item.harness, sessionID: item.sessionID) }
-            .accessibilityIdentifier("message-session")
         }
       }
       Divider()
