@@ -455,6 +455,7 @@ final class RepositoryInventoryTests: XCTestCase {
         CheckoutStatus(path: root + "/app-other", branch: nil, head: commitHash),
       ])
     let gone = RepositoryStatus(workspaceID: "personal", path: root + "/unread", condition: .absent)
+    let upwards = FileManager.default.currentDirectoryPath.split(separator: "/").map { _ in ".." }.joined(separator: "/")
     let items = [
       claim("older", repository: app, branch: "feature", worktree: work, updated: -20),
       claim("newer", repository: app, branch: "feature", worktree: work, updated: -10),
@@ -464,7 +465,7 @@ final class RepositoryInventoryTests: XCTestCase {
       claim("closed-unlisted", repository: root + "/inner", status: .completed), claim("outside", repository: "/outside/repo"),
       claim("by-worktree-path", repository: work, branch: "other"), claim("deleted", repository: root + "/deleted"),
       claim("plain", repository: root + "/plain"), claim("worktree", repository: root + "/new-work"),
-      claim("worktree-of-listed", repository: root + "/unread-work"),
+      claim("worktree-of-listed", repository: root + "/unread-work"), claim("relative", repository: upwards + root + "/new"),
     ]
     let sessions = [session(at: work, age: 50), session("grok", at: work, age: 20), session("cursor", at: work, age: -20)]
     let read: (_ workspace: WorkspaceRoot, _ statuses: [RepositoryStatus]) -> WorkspaceInventory = {

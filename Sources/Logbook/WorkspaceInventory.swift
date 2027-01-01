@@ -78,7 +78,7 @@ struct WorkspaceInventory: Equatable, Sendable {
           }, unfinishedBranches: Self.branches(Self.folders(of: status).flatMap { branches[$0] ?? [] }, of: status))
       }
     }
-    unlisted = Self.unlisted(effective.filter(\.status.isOpen), in: workspaces, repositories: self.repositories)
+    unlisted = Self.unlisted(effective.filter { $0.status.isOpen && $0.hasEligiblePaths }, in: workspaces, repositories: self.repositories)
   }
 
   /// Claims by each folder they name.
