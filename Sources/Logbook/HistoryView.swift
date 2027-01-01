@@ -30,17 +30,25 @@ struct HistoryView: View {
           ContentUnavailableView("No Commits Yet", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
         } else if let table {
           HistoryRows(
-            table: table, selection: row?.id, showsCheckouts: !repository.worktrees.isEmpty, date: date, select: { browser.pickedRow = $0 },
-            move: { move(isDown: $0, in: table) }, showMore: browser.showMoreHistory)
+            table: table, place: place.id, selection: row?.id, showsCheckouts: !repository.worktrees.isEmpty, date: date,
+            select: { browser.pickedRow = $0 }, move: { move(isDown: $0, in: table) }, showMore: browser.showMoreHistory)
         } else {
           Color.clear
         }
       }.frame(maxWidth: .infinity, maxHeight: .infinity)
     } second: {
-      changes(of: row).frame(maxWidth: .infinity, maxHeight: .infinity)
+      Group { if let table, !table.rows.isEmpty, row == nil { nothingPicked } else { changes(of: row) } }.frame(
+        maxWidth: .infinity, maxHeight: .infinity)
     }.task(
       id: HistoryKey(repository: repository.id, tips: repository.historyTips(of: place), limit: browser.historyLimit, revision: revision)
     ) { await browser.loadHistory(of: place, in: repository, workspaces: workspaces) }
+  }
+
+  private var nothingPicked: some View {
+    ContentUnavailableView(
+      "No Commit Selected", systemImage: "point.topleft.down.to.point.bottomright.curvepath",
+      description: Text(
+        place.head == nil ? "\(place.title) has no commits yet." : "The last commit of \(place.title) is further down in the history."))
   }
 
   private func picked(in table: HistoryTable) -> HistoryTable.Row? {
@@ -70,6 +78,8 @@ struct HistoryView: View {
 
 private struct HistoryRows: View {
   let table: HistoryTable
+  /// Another one brings its own newest row into view. A scan that adds a row leaves the list where it is.
+  let place: RepositoryPlace.ID
   let selection: HistoryTable.Row.ID?
   let showsCheckouts: Bool
   let date: Date
@@ -108,7 +118,7 @@ private struct HistoryRows: View {
           }
         }.focusable().focusEffectDisabled().focused($isFocused).onMoveCommand { direction in
           if let isDown = direction.isDown, let next = move(isDown) { proxy.scrollTo(next) }
-        }.onChange(of: table.rows.first?.id, initial: true) { if let selection { proxy.scrollTo(selection, anchor: .center) } }
+        }.onChange(of: place, initial: true) { if let selection { proxy.scrollTo(selection, anchor: .center) } }
       }
     }
   }

@@ -113,7 +113,7 @@ final class HistoryTableTests: XCTestCase {
     XCTAssertTrue(table.hasMore)
     XCTAssertEqual(table.initialRow(for: .checkout(app.checkouts[1]))?.id, "uncommitted:/work/one")
     XCTAssertEqual(table.initialRow(for: .checkout(app.checkouts[0]))?.id, "m")
-    XCTAssertEqual(table.initialRow(for: .checkout(app.checkouts[4]))?.id, "uncommitted:/work/one")
+    XCTAssertNil(table.initialRow(for: .checkout(app.checkouts[4])), "Never the state of another checkout")
   }
 
   func testTheHistoryOfABranchHasNoUncommittedChanges() {

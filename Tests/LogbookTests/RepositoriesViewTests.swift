@@ -99,6 +99,39 @@ import XCTest
     try await waitUntil { self.window.isSelected("worktree-\(self.work)") && !self.window.isSelected(self.row("app")) }
   }
 
+  func testTheHistoryScrollsToTheCheckoutThatIsPicked() async throws {
+    let app = root.appendingPathComponent("app")
+    for number in 1...60 { try runGit(["commit", "-q", "--allow-empty", "-m", "\(number)"], at: app) }
+    await model.rescan()
+    let heads = try XCTUnwrap(model.repositories.first).checkouts.map(\.status.head)
+    let isVisible: (_ commit: String) -> Bool = { commit in
+      self.window.location(of: "history-\(commit)").map { (0...1_000).contains($0.y) } ?? false
+    }
+    open()
+    try await window.press(row("app"))
+    try await waitUntil { isVisible(heads[0]) && !isVisible(heads[1]) }
+    try FileManager.default.removeItem(atPath: work + "/notes.txt")
+    await model.rescan()
+    try await window.press("worktree-\(work)")
+    try await waitUntil { isVisible(heads[1]) && !isVisible(heads[0]) }
+    XCTAssertTrue(window.isSelected("history-\(heads[1])"))
+  }
+
+  func testSaysThatACheckoutHasNoCommitYet() async throws {
+    let worktree = URL(fileURLWithPath: work)
+    try runGit(["checkout", "-q", "--orphan", "fresh"], at: worktree)
+    try runGit(["rm", "-rfq", "."], at: worktree)
+    try FileManager.default.removeItem(at: worktree.appendingPathComponent("notes.txt"))
+    await model.rescan()
+    let head = try XCTUnwrap(model.repositories.first?.main?.status.head)
+    open()
+    try await window.press("worktree-\(work)")
+    try await window.waitFor("No Commit Selected")
+    XCTAssertTrue(window.outline.contains("fresh has no commits yet."), window.outline)
+    try await window.press("history-\(head)")
+    try await window.waitFor("file-README.md")
+  }
+
   func testSaysThatTheFolderOfAWorktreeIsGone() async throws {
     try FileManager.default.removeItem(atPath: work)
     await model.rescan()

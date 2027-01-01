@@ -1,7 +1,7 @@
 import LogbookCore
 
 /// What the details of a repository are about: one of its checkouts, or a branch that has none.
-enum RepositoryPlace: Equatable, Sendable {
+enum RepositoryPlace: Identifiable, Equatable, Sendable {
   case checkout(CheckoutEntry)
   case branch(Branch)
 

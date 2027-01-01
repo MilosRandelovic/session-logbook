@@ -45,9 +45,9 @@ struct HistoryTable: Equatable {
     hasMore = history.hasMore
   }
 
-  /// What to show before anything was picked: the newest state of `place`.
+  /// What to show before anything was picked: the newest state of `place`. Nil when its last commit isn’t among those loaded so far.
   func initialRow(for place: RepositoryPlace) -> Row? {
-    rows.first { $0.id == Row.uncommittedID(place.id) } ?? rows.first { $0.id == place.head } ?? rows.first
+    rows.first { $0.id == Row.uncommittedID(place.id) } ?? rows.first { $0.id == place.head }
   }
 }
 
