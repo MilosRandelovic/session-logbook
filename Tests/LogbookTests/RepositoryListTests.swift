@@ -247,6 +247,72 @@ final class RepositoryListTests: XCTestCase {
   }
 }
 
+/// Changes to the list of repositories, which are changes to the configuration file.
+@MainActor final class RepositoryListingTests: XCTestCase {
+  private var model: LogbookModel!
+  private var store: LogbookStore!
+  private var root: URL!
+
+  override func setUp() async throws {
+    let (store, directory) = try makeTemporaryStore(now: { now })
+    addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+    self.store = store
+    root = URL(fileURLWithPath: canonicalPath(directory)).appendingPathComponent("code")
+    for name in ["listed", "new", "other", "inner/deep/repo"] { try initializeRepository(at: root.appendingPathComponent(name)) }
+    try FileManager.default.createDirectory(at: root.appendingPathComponent("plain"), withIntermediateDirectories: false)
+    try initializeRepository(at: root.deletingLastPathComponent().appendingPathComponent("code-outside"))
+    var text = ""
+    for workspace in [
+      LogbookConfiguration.Workspace(name: "code", root: root.path, repositories: [.init(name: "listed")]),
+      .init(name: "inner", root: root.path + "/inner"),
+    ] { text = try LogbookConfiguration.editing(text, with: .addWorkspace(workspace)).text }
+    try Data(text.utf8).write(to: store.fixtureConfiguration.fileURL)
+    try store.fixtureConfiguration.synchronize(store)
+    model = LogbookModel(
+      runtime: fixtureRuntime, store: store, discovery: FixtureEmptyDiscovery(), harnessActivityDiscovery: FixtureEmptyHarnessDiscovery())
+    await model.refresh()
+  }
+
+  override func tearDown() async throws { await model.cancelActions() }
+
+  private func listed() throws -> [String: [String]] {
+    let workspaces = try store.fixtureConfiguration.read()?.configuration.workspaces ?? []
+    return Dictionary(uniqueKeysWithValues: workspaces.map { ($0.name, $0.repositories.map(\.name)) })
+  }
+
+  func testAddsEachRepositoryToTheWorkspaceClosestAroundIt() async throws {
+    model.addRepositories(["new", "inner/deep/repo", "listed", "other"].map { root.appendingPathComponent($0) })
+    try await waitUntil { self.model.repositories.count == 4 }
+    XCTAssertEqual(try listed(), ["code": ["listed", "new", "other"], "inner": ["deep/repo"]])
+    XCTAssertNil(model.refusedChange)
+  }
+
+  func testSaysWhyAFolderCannotBeAddedAndAddsNoneOfThem() async throws {
+    let before = try listed()
+    for (folder, reason) in [("plain", "isn’t a Git repository."), ("../code-outside", "isn’t inside a workspace.")] {
+      let path = canonicalWorkspacePath(root.appendingPathComponent(folder).path)
+      model.addRepositories([root.appendingPathComponent("new"), URL(fileURLWithPath: path)])
+      try await waitUntil { self.model.refusedChange != nil }
+      XCTAssertTrue(model.refusedChange?.hasPrefix("\(path.abbreviatedPath) \(reason)") == true, model.refusedChange ?? "")
+      XCTAssertEqual(try listed(), before)
+      model.refusedChange = nil
+    }
+  }
+
+  func testRemovesARepositoryFromTheListAndLeavesItsFolder() async throws {
+    let entry = try XCTUnwrap(model.repositories.first)
+    model.removeRepository(entry)
+    try await waitUntil { self.model.repositories.isEmpty }
+    XCTAssertEqual(try listed(), ["code": [], "inner": []])
+    XCTAssertTrue(FileManager.default.fileExists(atPath: entry.path))
+    // Asked for again from a menu that was open meanwhile.
+    model.removeRepository(entry)
+    model.addRepositories([root.appendingPathComponent("new")])
+    try await waitUntil { self.model.repositories.count == 1 }
+    XCTAssertNil(model.refusedChange)
+  }
+}
+
 final class RepositoryInventoryTests: XCTestCase {
   func testPairsEachCheckoutWithTheOpenClaimsAndTheLatestSessionThere() throws {
     let root = canonicalPath(try makeTemporaryDirectory(prefix: "RepositoryInventory"))
