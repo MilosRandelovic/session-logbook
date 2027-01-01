@@ -934,6 +934,23 @@ final class RepositorySyncTests: XCTestCase {
     assertRefuses("already exists", try createBranch("other", .here))
   }
 
+  func testAWorktreeThatCouldNotBeFilledLeavesNoBranchBehind() throws {
+    try fixture.write("file filter=broken\n", to: ".gitattributes")
+    try fixture.write("text\n", to: "file")
+    try fixture.commit("Before")
+    for (name, value) in [("clean", "cat"), ("smudge", "false"), ("required", "true")] { try git("config", "filter.broken." + name, value) }
+    let worktree = BranchDestination.worktree(folder: ".trees", name: "new")
+    assertRefuses("smudge filter broken failed", try createBranch("new", worktree))
+    XCTAssertEqual(try git("branch", "--list", "new"), "")
+    try git("branch", "new")
+    assertRefuses("already exists", try createBranch("new", worktree))
+    XCTAssertEqual(try git("branch", "--list", "--format=%(refname:short)", "new"), "new", "It was there before")
+    try git("branch", "--delete", "new")
+    try git("config", "filter.broken.smudge", "cat")
+    try createBranch("new", worktree)
+    XCTAssertEqual(try git("branch", "--show-current", at: fixture.repository.appendingPathComponent(".trees/new")), "new")
+  }
+
   func testAWorktreeInsideTheRepositoryIsNoChangeOfIt() throws {
     try createBranch("feature/one", .worktree(folder: ".work[1]/trees", name: "one"))
     try createBranch("two", .worktree(folder: ".work[1]/trees", name: "two"))

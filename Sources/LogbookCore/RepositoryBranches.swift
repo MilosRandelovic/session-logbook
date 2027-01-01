@@ -56,7 +56,17 @@ extension RepositoryWriter {
       case .nowhere: try git(["branch", "--quiet", tracking, name, start.fullName], at: directory)
       case .worktree(let folder, let worktree):
         let location = try location(of: worktree, in: folder, of: directory, workspaces)
-        try addWorktree(at: location, by: ["worktree", "add", "--quiet", tracking, "-b", name, location, start.fullName], from: directory)
+        let wasThere = try resolve("refs/heads/" + name, at: directory) != nil
+        do {
+          try addWorktree(
+            at: location, by: ["worktree", "add", "--quiet", tracking, "-b", name, location, start.fullName], from: directory)
+        } catch {
+          // Git takes back the folder, but not the branch, which would then be in the way of another try.
+          if !wasThere, let made = try resolve("refs/heads/" + name, at: directory), try made == resolve(start.fullName, at: directory) {
+            try git(["branch", "--quiet", "--delete", "--force", name], at: directory)
+          }
+          throw error
+        }
         return canonicalWorkspacePath(location)
       }
       return nil
