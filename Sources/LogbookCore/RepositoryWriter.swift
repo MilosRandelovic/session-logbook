@@ -37,6 +37,7 @@ public struct RepositoryWriter: Sendable {
 
   // Housekeeping in the background would keep the output open after Git is done.
   private static let fixedArguments = ["--literal-pathspecs", "-C", ".", "-c", "gc.autoDetach=false", "-c", "maintenance.autoDetach=false"]
+  static let newFiles = ["ls-files", "-z", "--others", "--exclude-standard"]
   private static let pathsFromInput = ["--pathspec-from-file=-", "--pathspec-file-nul"]
 
   // MARK: What the next commit will have
@@ -44,15 +45,14 @@ public struct RepositoryWriter: Sendable {
   /// Has the next commit include these files as they are now.
   public func stage(_ files: [ChangedFile], at path: String, in workspaces: [WorkspaceRoot]) throws -> UndoableChange {
     try changeIndex(at: path, in: workspaces) { directory in
-      let files = try single(files, at: directory)
-      try git(["add", "--all"] + Self.pathsFromInput, input: Self.list(files.flatMap(\.paths)), at: directory)
+      try git(["add", "--all"], for: try single(files, at: directory), at: directory)
     }
   }
 
   /// Leaves the changes of these files out of the next commit. The files stay as they are.
   public func unstage(_ files: [ChangedFile], at path: String, in workspaces: [WorkspaceRoot]) throws -> UndoableChange {
     try changeIndex(at: path, in: workspaces) { directory in
-      try git(["reset", "--quiet"] + Self.pathsFromInput, input: Self.list(files.flatMap(\.paths)), at: directory)
+      try git(["reset", "--quiet"], for: files, at: directory)
     }
   }
 
@@ -69,6 +69,12 @@ public struct RepositoryWriter: Sendable {
       let direction = file.isStaged ? ["--reverse"] : []
       try git(["apply", "--cached", "--whitespace=nowarn"] + direction + ["-"], input: part, at: directory)
     }
+  }
+
+  private func git(_ arguments: [String], for files: [ChangedFile], at directory: OwnedDirectory) throws {
+    // Git takes an empty list for everything there is.
+    guard !files.isEmpty else { throw LogbookError.invalid("There is nothing to change.") }
+    try git(arguments + Self.pathsFromInput, input: Self.list(files.flatMap(\.paths)), at: directory)
   }
 
   func changeIndex(at path: String, in workspaces: [WorkspaceRoot], _ change: (_ directory: OwnedDirectory) throws -> Void) throws
@@ -89,8 +95,9 @@ public struct RepositoryWriter: Sendable {
   private func single(_ files: [ChangedFile], at directory: OwnedDirectory) throws -> [ChangedFile] {
     try files.flatMap { file in
       guard file.isFolder else { return [file] }
-      let contents = try git(["ls-files", "-z", "--others", "--exclude-standard", "--", file.path], at: directory)
-      return try RepositoryContentsParser.paths(contents).map { path in
+      let paths = RepositoryContentsParser.paths(try git(Self.newFiles + ["--", file.path], at: directory))
+      guard !paths.isEmpty else { throw LogbookError.invalid("\(file.path) has nothing new in it any more.") }
+      return try paths.map { path in
         // Git would stage it as nothing but a link to its last commit, and discarding it would take its history along.
         guard path.utf8.last != UInt8(ascii: "/") else {
           throw LogbookError.invalid("\(path.dropLast()) is a repository of its own. Have Git ignore it, or work in it there.")

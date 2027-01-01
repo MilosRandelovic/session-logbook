@@ -327,6 +327,21 @@ final class RepositoryWriterTests: XCTestCase {
     XCTAssertEqual(fixture.staged("new link"), "README.md", "The link, and not what it leads to")
   }
 
+  func testAFolderWithNothingNewAnyMoreStagesNothingElse() throws {
+    try fixture.write("new\n", to: "folder/new")
+    let folder = try fixture.change("folder/")
+    try fixture.commit("Somebody was faster")
+    try fixture.write("changed\n", to: "README.md")
+    let place = fixture.place
+    assertRefuses("folder/ has nothing new in it any more", try fixture.writer.stage([folder], at: place.path, in: place.workspaces))
+    assertRefuses("folder/ has nothing new in it any more", try fixture.writer.discard([folder], at: place.path, in: place.workspaces))
+    assertRefuses("nothing to change", try fixture.writer.stage([], at: place.path, in: place.workspaces))
+    XCTAssertEqual(try fixture.status(), [" M README.md"])
+    _ = try fixture.stage("README.md")
+    assertRefuses("nothing to change", try fixture.writer.unstage([], at: place.path, in: place.workspaces))
+    XCTAssertEqual(try fixture.status(), ["M  README.md"])
+  }
+
   func testARepositoryInsideAFolderIsNeitherStagedNorDiscarded() throws {
     try initializeRepository(at: fixture.url("trees/inner"))
     try fixture.write("x\n", to: "trees/file")
