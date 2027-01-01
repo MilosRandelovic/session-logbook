@@ -214,15 +214,17 @@ private struct ConfigurationTextEditor {
     let node = try workspaceNode(workspace)
     if node["defaults"]?.value.entries.isEmpty == false {
       try set(key, value) { editor in
-        guard let defaults = try editor.workspaceNode(workspace)["defaults"] else { return node }
+        guard let defaults = try editor.workspaceNode(workspace)["defaults"] else {
+          throw ConfigurationError(line: nil, message: "The workspace’s defaults are no longer in the configuration.")
+        }
         return defaults.value
       }
       // A block left without settings goes too, unless it still holds a comment.
-      let node = try workspaceNode(workspace)
-      if let defaults = node["defaults"], case .empty = defaults.value.content,
-        commentEnd(after: defaults.endLine, deeperThan: node.indent) == defaults.endLine
+      let edited = try workspaceNode(workspace)
+      if let emptied = edited["defaults"], case .empty = emptied.value.content,
+        commentEnd(after: emptied.endLine, deeperThan: edited.indent) == emptied.endLine
       {
-        remove(defaults, from: node)
+        remove(emptied, from: edited)
       }
       return
     }
@@ -325,10 +327,10 @@ private struct ConfigurationTextEditor {
   /// The line after an item and the comments below it that are indented deeper than its dash, such as a setting that was commented out.
   private func end(of item: YAMLNode) -> Int { commentEnd(after: item.endLine, deeperThan: indent(item.line)) }
 
-  private func commentEnd(after end: Int, deeperThan indent: Int) -> Int {
-    var end = end
-    for line in end..<max(end, lines.count) {
-      if isComment(line), self.indent(line) > indent { end = line + 1 } else if lines[line].contains(where: { $0 != " " }) { break }
+  private func commentEnd(after firstLine: Int, deeperThan column: Int) -> Int {
+    var end = firstLine
+    for line in firstLine..<max(firstLine, lines.count) {
+      if isComment(line), indent(line) > column { end = line + 1 } else if lines[line].contains(where: { $0 != " " }) { break }
     }
     return end
   }

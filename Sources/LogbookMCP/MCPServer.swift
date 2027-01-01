@@ -634,7 +634,7 @@ package struct MCPServer {
 
   private mutating func callTool(id: JSONValue, name: String, arguments: JSONValue?) {
     // A hook has a deadline, so the observation loads the configuration itself, within its time budget.
-    if name != "observe_activity" { synchronizeConfiguration() }
+    let configurationProblem = name == "observe_activity" ? nil : synchronizeConfiguration()
     do {
       let evaluatedAt = now()
       switch name {
@@ -722,7 +722,8 @@ package struct MCPServer {
         let arguments = try ListWorkArguments(arguments)
         let statuses: Set<WorkStatus>? =
           arguments.status.map { [$0] } ?? (arguments.includeClosed ? nil : Set(WorkStatus.allCases.filter(\.isOpen)))
-        let scan = try effectiveItems(evaluatedAt: evaluatedAt, repositoryPath: arguments.repositoryPath)
+        let scan = try effectiveItems(
+          evaluatedAt: evaluatedAt, repositoryPath: arguments.repositoryPath, configurationProblem: configurationProblem)
         let items = scan.items.filter { item in
           (statuses == nil || statuses!.contains(item.status))
             && (arguments.sessionID.map { ActivityReconciler.sameIdentity(item.sessionID, as: $0) } ?? true)
@@ -746,15 +747,14 @@ package struct MCPServer {
 
   /// Loads the configuration file again. The result says why the file could not be used, in which case the workspaces
   /// loaded before stay in effect.
-  @discardableResult private func synchronizeConfiguration() -> String? {
+  private func synchronizeConfiguration() -> String? {
     do {
       try configuration.synchronize(store)
       return nil
     } catch { return "The configuration file could not be loaded, so earlier workspaces are in use. \(error.localizedDescription)" }
   }
 
-  private func effectiveItems(evaluatedAt: Date, repositoryPath: String?) throws -> DiscoveryScan<WorkItem> {
-    let configurationProblem = synchronizeConfiguration()
+  private func effectiveItems(evaluatedAt: Date, repositoryPath: String?, configurationProblem: String?) throws -> DiscoveryScan<WorkItem> {
     let snapshot = try store.snapshot(repositoryPath: repositoryPath)
     let items = snapshot.items
     let workspaces = snapshot.workspaces
