@@ -102,51 +102,6 @@ enum RepositoryContentsParser {
     return staged + unstaged
   }
 
-  static func difference(_ output: Data) throws -> FileDifference {
-    var hunks: [FileDifference.Hunk] = []
-    var heading = ""
-    var lines: [FileDifference.Line] = []
-    var remaining = (old: 0, new: 0)
-    var next = (old: 0, new: 0)
-    let finish = {
-      if !lines.isEmpty { hunks.append(.init(heading: heading, lines: lines)) }
-      lines = []
-    }
-    // Only LF ends a line here: a carriage return belongs to the file’s own text.
-    for line in output.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false) {
-      if remaining.old == 0 && remaining.new == 0 {
-        if line.starts(with: "@@ ".utf8) {
-          finish()
-          guard let start = hunkStart(String(decoding: line, as: UTF8.self)) else { throw unreadable("file") }
-          (remaining, next, heading) = (start.counts, start.numbers, start.heading)
-        } else if line.starts(with: "Binary files ".utf8) {
-          return .binary
-        }
-        continue
-      }
-      let content = String(decoding: line.dropFirst(), as: UTF8.self)
-      switch line.first {
-      case UInt8(ascii: "+"):
-        lines.append(.init(kind: .added, text: content, newNumber: next.new))
-        next.new += 1
-        remaining.new -= 1
-      case UInt8(ascii: "-"):
-        lines.append(.init(kind: .removed, text: content, oldNumber: next.old))
-        next.old += 1
-        remaining.old -= 1
-      case UInt8(ascii: " "):
-        lines.append(.init(kind: .context, text: content, oldNumber: next.old, newNumber: next.new))
-        next = (next.old + 1, next.new + 1)
-        remaining = (remaining.old - 1, remaining.new - 1)
-      case UInt8(ascii: "\\"): continue
-      default: throw unreadable("file")
-      }
-    }
-    guard remaining.old == 0, remaining.new == 0 else { throw unreadable("file") }
-    finish()
-    return .text(hunks)
-  }
-
   static func branches(_ output: Data) throws -> [Branch] {
     try output.split(separator: UInt8(ascii: "\n")).compactMap { line -> Branch? in
       let values = line.split(separator: 0, omittingEmptySubsequences: false)
@@ -259,20 +214,6 @@ enum RepositoryContentsParser {
       guard let remote = GitOutput.referenceName(name, under: "refs/remotes/"), !remote.hasSuffix("/HEAD") else { return nil }
       return .init(kind: .remoteBranch, name: remote)
     }
-  }
-
-  /// `@@ -28,3 +28,4 @@ heading`, where a count of one is left out.
-  private static func hunkStart(_ line: String) -> (counts: (old: Int, new: Int), numbers: (old: Int, new: Int), heading: String)? {
-    let parts = line.split(separator: " ", maxSplits: 4, omittingEmptySubsequences: false)
-    guard parts.count >= 4, parts[3] == "@@", let old = range(parts[1], sign: "-"), let new = range(parts[2], sign: "+") else { return nil }
-    return ((old.count, new.count), (old.start, new.start), parts.count == 5 ? String(parts[4]) : "")
-  }
-
-  private static func range(_ text: Substring, sign: Character) -> (start: Int, count: Int)? {
-    guard text.first == sign else { return nil }
-    let values = text.dropFirst().split(separator: ",", omittingEmptySubsequences: false).map { Int($0) }
-    guard let start = values.first ?? nil, values.count <= 2, let count = values.count == 2 ? values[1] : 1 else { return nil }
-    return (start, count)
   }
 
   static func unreadable(_ subject: String) -> LogbookError { .invalid("Git returned a \(subject) that Logbook can’t read.") }

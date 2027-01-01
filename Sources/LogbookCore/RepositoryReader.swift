@@ -62,9 +62,11 @@ public struct RepositoryReader: Sendable {
 
   /// What is staged, and then what isn’t. A file can be in both.
   public func changes(at path: String, in workspaces: [WorkspaceRoot]) throws -> [ChangedFile] {
-    try read(path, in: workspaces) { directory in
-      try RepositoryContentsParser.changes(git(RepositoryContentsParser.statusArguments, at: directory))
-    }
+    try read(path, in: workspaces) { directory in try changes(at: directory) }
+  }
+
+  func changes(at directory: OwnedDirectory) throws -> [ChangedFile] {
+    try RepositoryContentsParser.changes(git(RepositoryContentsParser.statusArguments, at: directory))
   }
 
   /// What is different in a file that `changes` named: what is staged of it, or what has been changed since.
@@ -74,19 +76,22 @@ public struct RepositoryReader: Sendable {
         let files = try git(["ls-files", "-z", "--others", "--exclude-standard", "--", file.path], at: directory)
         return .folder(RepositoryContentsParser.paths(files))
       }
-      if file.kind == .untracked {
-        // Git shows a tracked link as the path it leads to, but follows an untracked one to a folder, and reads a file there.
-        if let target = try directory.linkTarget(relativePath: file.path) {
-          return .text([.init(heading: "", lines: [.init(kind: .added, text: target, newNumber: 1)])])
-        }
-        return try difference(
-          ["diff", "--no-index"] + Self.comparisonOptions + Self.patchOptions + ["--", "/dev/null", "./" + file.path], at: directory,
-          differenceStatus: 1)
-      }
-      // In a conflict there is nothing staged to compare with.
-      let base = file.isStaged ? ["--cached"] : file.kind == .conflicted ? ["HEAD"] : []
-      return try difference(["diff"] + Self.comparisonOptions + Self.patchOptions + base + ["--"] + paths(of: file), at: directory)
+      do { return try patch(of: file, at: directory).difference } catch SubprocessError.outputLimit { return .tooLarge }
     }
+  }
+
+  func patch(of file: ChangedFile, at directory: OwnedDirectory) throws -> GitPatch {
+    if file.kind == .untracked {
+      // Git shows a tracked link as the path it leads to, but follows an untracked one to a folder, and reads a file there.
+      if let target = try directory.linkTarget(relativePath: file.path) { return GitPatch(linkTo: target) }
+      return try GitPatch(
+        git(
+          ["diff", "--no-index"] + Self.comparisonOptions + Self.patchOptions + ["--", "/dev/null", "./" + file.path], at: directory,
+          acceptedStatus: 1))
+    }
+    // In a conflict there is nothing staged to compare with.
+    let base = file.isStaged ? ["--cached"] : file.kind == .conflicted ? ["HEAD"] : []
+    return try GitPatch(git(["diff"] + Self.comparisonOptions + Self.patchOptions + base + ["--"] + paths(of: file), at: directory))
   }
 
   /// What `head` changed since it left the default branch, with at most `limit` of the commits a pull request would have.
@@ -217,24 +222,28 @@ public struct RepositoryReader: Sendable {
     guard RepositoryContentsParser.isHash(commit) else { throw LogbookError.invalid("“\(commit)” isn’t a commit.") }
   }
 
-  private func difference(_ arguments: [String], at directory: OwnedDirectory, differenceStatus: Int32 = 0) throws -> FileDifference {
-    do {
-      return try RepositoryContentsParser.difference(git(arguments, at: directory, acceptedStatus: differenceStatus))
-    } catch SubprocessError.outputLimit { return .tooLarge }
+  private func difference(_ arguments: [String], at directory: OwnedDirectory) throws -> FileDifference {
+    do { return try GitPatch(git(arguments, at: directory)).difference } catch SubprocessError.outputLimit { return .tooLarge }
   }
 
-  private func read<Value>(_ path: String, in workspaces: [WorkspaceRoot], _ body: (_ directory: OwnedDirectory) throws -> Value) throws
-    -> Value
-  {
+  /// A checkout that a configured workspace grants, and the directories that lead to it.
+  static func open(_ path: String, in workspaces: [WorkspaceRoot]) throws -> (checkout: OwnedDirectory, ancestry: [OwnedDirectory]) {
     let resolution = workspacePathResolution(path, grants: stableGrants(workspaces))
     guard let root = resolution.authorizedRoot else {
       throw LogbookError.invalid("\(path) isn’t in a configured workspace, or isn’t there.")
     }
     let ancestry = try OwnedDirectory.open(path: root).descendantAncestry(to: resolution.path)
-    guard let directory = ancestry.last, let marker = try directory.information(named: ".git"), marker.st_mode & S_IFMT != S_IFLNK else {
+    guard let checkout = ancestry.last, let marker = try checkout.information(named: ".git"), marker.st_mode & S_IFMT != S_IFLNK else {
       throw LogbookError.invalid("\(path) isn’t a Git repository.")
     }
-    let value = try body(directory)
+    return (checkout, ancestry)
+  }
+
+  private func read<Value>(_ path: String, in workspaces: [WorkspaceRoot], _ body: (_ directory: OwnedDirectory) throws -> Value) throws
+    -> Value
+  {
+    let (checkout, ancestry) = try Self.open(path, in: workspaces)
+    let value = try body(checkout)
     guard ancestry.allSatisfy({ $0.matchesCurrentPath }) else { throw LogbookError.invalid("\(path) changed while it was being read.") }
     return value
   }

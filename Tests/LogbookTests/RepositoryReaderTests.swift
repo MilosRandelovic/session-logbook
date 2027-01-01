@@ -3,7 +3,7 @@ import XCTest
 
 @testable import LogbookCore
 
-private struct ReaderFixture {
+struct ReaderFixture {
   let root: URL
   let repository: URL
   let workspace: WorkspaceRoot
@@ -50,7 +50,7 @@ private struct ReaderFixture {
   func difference(of file: ChangedFile) throws -> FileDifference { try reader.difference(of: file, at: repository.path, in: [workspace]) }
 }
 
-private func numbered(_ difference: FileDifference) -> [String] {
+func numbered(_ difference: FileDifference) -> [String] {
   guard case .text(let hunks) = difference else { return ["\(difference)"] }
   return hunks.flatMap(\.lines).map { line in
     let mark = [.context: " ", .added: "+", .removed: "-"][line.kind] ?? "?"
@@ -721,7 +721,7 @@ final class RepositoryContentsParserTests: XCTestCase {
       XCTAssertThrowsError(try RepositoryContentsParser.changes(data(text)), text)
     }
     for text in ["@@ x @@\n", "@@ -1 +1\n", "@@ -1,2 +1 @@\n-a\n", "@@ -1,2 +0,0 @@\n-a", "@@ -1 +1 @@\nnothing\n", "@@ -a +1 @@\n"] {
-      XCTAssertThrowsError(try RepositoryContentsParser.difference(data(text)), text)
+      XCTAssertThrowsError(try GitPatch(data(text)), text)
     }
     for text in ["refs/heads/a\0\0\(hash)", "refs/tags/a\0\0\(hash)\0\0\01\0s", "refs/heads/a\0\0x\0\0\01\0s"] {
       XCTAssertThrowsError(try RepositoryContentsParser.branches(data(text)), text)

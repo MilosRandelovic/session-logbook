@@ -6,7 +6,9 @@ import Foundation
 let fixtureRuntime = LogbookRuntime(
   now: { Date(timeIntervalSince1970: 2_000_000_000) }, monotonicNow: { ContinuousClock().now },
   wait: { Thread.sleep(forTimeInterval: max(0, Double($0)) / 1_000) }, sleep: { try await fixtureSleep($0) },
-  environment: ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LANG": "C", "LC_ALL": "C"])
+  environment: [
+    "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LANG": "C", "LC_ALL": "C", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
+  ])
 
 func fixtureSleep(_ duration: Duration) async throws {
   let (stream, continuation) = AsyncStream<Void>.makeStream()

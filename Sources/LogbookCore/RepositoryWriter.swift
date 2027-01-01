@@ -1,0 +1,316 @@
+import Darwin
+import Foundation
+
+/// Changes one checkout when the user asks for it: what is staged, the files themselves and the commits. Like `RepositoryReader`, it opens
+/// only a folder that a configured workspace grants.
+///
+/// Each change comes back with what it takes to undo it. Undoing it refuses when the same thing was changed again since.
+public struct RepositoryWriter: Sendable {
+  struct Command: Sendable {
+    let directory: OwnedDirectory
+    let arguments: [String]
+    var input: Data?
+    var timeout: TimeInterval = 60
+  }
+
+  var capture: @Sendable (_ command: Command) throws -> SubprocessOutput
+  var reader: RepositoryReader
+  private let now: @Sendable () -> Date
+
+  public init(runtime: LogbookRuntime) {
+    reader = RepositoryReader(runtime: runtime)
+    now = runtime.now
+    capture = { command in
+      // What the user set up for Git counts here: who they are, how they sign, their filters, and the hooks of the repository.
+      var environment = GitDiscoveryEnvironment.withUserConfiguration(inherited: runtime.environment)
+      environment["GIT_CEILING_DIRECTORIES"] = command.directory.url.deletingLastPathComponent().path
+      // An app that isn’t started from a terminal doesn’t know where the programs that hooks start are usually installed.
+      environment["PATH"] = [environment["PATH"] ?? "/usr/bin:/bin", "/opt/homebrew/bin", "/usr/local/bin"].joined(separator: ":")
+      return try SubprocessCapture(runtime: runtime).run(
+        executable: URL(fileURLWithPath: "/usr/bin/git"), arguments: Self.fixedArguments + command.arguments, timeout: command.timeout,
+        maximumOutputBytes: 64 * 1_024 * 1_024, workingDirectoryDescriptor: command.directory.descriptor, standardInput: command.input,
+        environment: environment, afterLaunch: nil)
+    }
+  }
+
+  // Housekeeping in the background would keep the output open after Git is done.
+  private static let fixedArguments = ["--literal-pathspecs", "-C", ".", "-c", "gc.autoDetach=false", "-c", "maintenance.autoDetach=false"]
+  private static let pathsFromInput = ["--pathspec-from-file=-", "--pathspec-file-nul"]
+
+  // MARK: What the next commit will have
+
+  /// Has the next commit include these files as they are now.
+  public func stage(_ files: [ChangedFile], at path: String, in workspaces: [WorkspaceRoot]) throws -> UndoableChange {
+    try changeIndex(at: path, in: workspaces) { directory in
+      try refuseNestedRepositories(in: files, at: directory)
+      try git(["add", "--all"] + Self.pathsFromInput, input: Self.list(files.flatMap(\.paths)), at: directory)
+    }
+  }
+
+  /// Leaves the changes of these files out of the next commit. The files stay as they are.
+  public func unstage(_ files: [ChangedFile], at path: String, in workspaces: [WorkspaceRoot]) throws -> UndoableChange {
+    try changeIndex(at: path, in: workspaces) { directory in
+      try git(["reset", "--quiet"] + Self.pathsFromInput, input: Self.list(files.flatMap(\.paths)), at: directory)
+    }
+  }
+
+  /// Stages some lines of a file, or unstages them when they are from what is staged.
+  ///
+  /// `lines` counts from the first line of the hunk, which has to be what Git still finds in the file.
+  public func moveLines(
+    _ lines: Set<Int>, of hunk: FileDifference.Hunk, in file: ChangedFile, at path: String, in workspaces: [WorkspaceRoot]
+  ) throws -> UndoableChange {
+    guard let part = try part(lines, of: hunk, in: file, for: file.isStaged ? .new : .old, at: path, in: workspaces) else {
+      return file.isStaged ? try unstage([file], at: path, in: workspaces) : try stage([file], at: path, in: workspaces)
+    }
+    return try changeIndex(at: path, in: workspaces) { directory in
+      let direction = file.isStaged ? ["--reverse"] : []
+      try git(["apply", "--cached", "--whitespace=nowarn"] + direction + ["-"], input: part, at: directory)
+    }
+  }
+
+  private func changeIndex(at path: String, in workspaces: [WorkspaceRoot], _ change: (_ directory: OwnedDirectory) throws -> Void) throws
+    -> UndoableChange
+  {
+    try write(path, in: workspaces) { directory in
+      let before = try index(at: directory)
+      try change(directory)
+      return UndoableChange(.index(before.changes(to: try index(at: directory))))
+    }
+  }
+
+  private func index(at directory: OwnedDirectory) throws -> IndexEntries {
+    try IndexEntries(git(["ls-files", "--stage", "-z"], at: directory))
+  }
+
+  /// Git would stage a repository inside a folder as nothing but a link to its last commit, and discarding it would take its history along.
+  private func refuseNestedRepositories(in files: [ChangedFile], at directory: OwnedDirectory) throws {
+    for folder in files where folder.isFolder {
+      let contents = try git(["ls-files", "-z", "--others", "--exclude-standard", "--", folder.path], at: directory)
+      if let nested = RepositoryContentsParser.paths(contents).first(where: { $0.utf8.last == UInt8(ascii: "/") }) {
+        throw LogbookError.invalid("\(nested.dropLast()) is a repository of its own. Have Git ignore it, or work in it there.")
+      }
+    }
+  }
+
+  // MARK: The files themselves
+
+  /// Puts these files back to what is staged, or else committed, and removes those that are new.
+  ///
+  /// What they were moves into the folder that Git keeps for the checkout, so that it can come back.
+  public func discard(_ files: [ChangedFile], at path: String, in workspaces: [WorkspaceRoot]) throws -> UndoableChange {
+    try write(path, in: workspaces) { directory in
+      try refuseNestedRepositories(in: files, at: directory)
+      // A new name that Git was only told about is a file that is gone and one that is new.
+      let files = files.flatMap { file in
+        file.kind == .renamed ? file.paths.map { ChangedFile(path: $0, kind: $0 == file.path ? .added : .deleted) } : [file]
+      }
+      let held = try files.map { file in
+        HeldFile(path: file.path, wasThere: try isThere(file, in: directory), isTracked: file.kind != .untracked && file.kind != .added)
+      }
+      let store = DiscardedFiles(checkout: directory, gitDirectory: try gitDirectory(of: directory), startingAt: now())
+      var taken: [HeldFile] = []
+      do {
+        for file in held where file.wasThere {
+          try store.take(file.path)
+          taken.append(file)
+        }
+        let forgotten = files.filter { $0.kind == .added }.map(\.path)
+        if !forgotten.isEmpty { try git(["update-index", "--force-remove", "-z", "--stdin"], input: Self.list(forgotten), at: directory) }
+        let tracked = held.filter(\.isTracked).map(\.path)
+        if !tracked.isEmpty {
+          try git(["checkout-index", "--force", "--index", "-z", "--stdin"], input: Self.list(tracked), at: directory)
+        }
+      } catch {
+        for file in taken.reversed() { try? store.putBack(file.path, replacing: file.isTracked) }
+        throw error
+      }
+      return UndoableChange(.files(held, folder: store.name))
+    }
+  }
+
+  /// Git would clear away whatever is in the place of a file that it puts back, whether it knows it or not.
+  private func isThere(_ file: ChangedFile, in directory: OwnedDirectory) throws -> Bool {
+    guard file.kind != .conflicted else { throw LogbookError.invalid("\(file.path) is in a conflict, which has to be solved first.") }
+    let inTheWay = LogbookError.invalid("Something else is where \(file.path) was. Move it away first.")
+    let information: stat?
+    do { information = try directory.information(at: file.path) } catch let error as POSIXError where error.code == .ENOTDIR {
+      throw inTheWay
+    }
+    guard let information else { return false }
+    guard file.kind != .deleted else { throw inTheWay }
+    guard file.kind == .untracked || information.st_mode & S_IFMT != S_IFDIR else {
+      throw LogbookError.invalid("\(file.path) is a repository of its own. Discard its changes there.")
+    }
+    return true
+  }
+
+  /// Takes some lines of a file back to what is staged, or else committed.
+  public func discardLines(
+    _ lines: Set<Int>, of hunk: FileDifference.Hunk, in file: ChangedFile, at path: String, in workspaces: [WorkspaceRoot]
+  ) throws -> UndoableChange {
+    guard let part = try part(lines, of: hunk, in: file, for: .new, at: path, in: workspaces) else {
+      return try discard([file], at: path, in: workspaces)
+    }
+    return try write(path, in: workspaces) { directory in
+      try git(["apply", "--whitespace=nowarn", "--reverse", "-"], input: part, at: directory)
+      return UndoableChange(.lines(part))
+    }
+  }
+
+  /// A patch with only these lines. Nil when they are all that changed in the file, because its name and mode then belong to them, which a
+  /// part can’t have.
+  private func part(
+    _ lines: Set<Int>, of hunk: FileDifference.Hunk, in file: ChangedFile, for target: GitPatch.Target, at path: String,
+    in workspaces: [WorkspaceRoot]
+  ) throws -> Data? {
+    try write(path, in: workspaces) { directory in
+      let patch = try reader.patch(of: file, at: directory)
+      guard let current = patch.hunks.first(where: { $0.shown == hunk }) else {
+        throw LogbookError.invalid("\(file.path) has changed in the meantime. Look at it again first.")
+      }
+      let changed = Set(current.lines.indices.filter { current.lines[$0].kind != .context })
+      guard !changed.isDisjoint(with: lines) else { throw LogbookError.invalid("None of these lines has changed.") }
+      if patch.hunks.count == 1, lines.isSuperset(of: changed) { return nil }
+      guard file.kind != .typeChanged, file.kind != .conflicted else {
+        throw LogbookError.invalid("\(file.path) can only be changed as a whole.")
+      }
+      let isNew = target == .old && (file.kind == .untracked || file.kind == .added)
+      let isExecutable = try directory.information(at: file.path).map { $0.st_mode & S_IXUSR != 0 } ?? false
+      return try GitPatch.part(
+        of: current, picking: lines, path: file.path, target: target, creatingWithMode: isNew ? (isExecutable ? "100755" : "100644") : nil)
+    }
+  }
+
+  private func gitDirectory(of directory: OwnedDirectory) throws -> OwnedDirectory {
+    guard let path = GitOutput.line(from: try git(["rev-parse", "--absolute-git-dir"], at: directory)) else {
+      throw RepositoryContentsParser.unreadable("folder")
+    }
+    return try OwnedDirectory.open(path: path)
+  }
+
+  // MARK: Commits
+
+  /// Commits what is staged, or puts it into the last commit. Nil in place of a way back means that the commit ended something else, such as a
+  /// merge, which undoing it would not bring back.
+  public func commit(_ message: String, amending: Bool = false, at path: String, in workspaces: [WorkspaceRoot]) throws -> UndoableChange? {
+    try write(path, in: workspaces) { directory in
+      let previous = try head(of: directory)
+      if amending, let previous, try isOnRemote(previous, at: directory) {
+        throw LogbookError.invalid("The last commit is on a remote already, so others can have it. Make a new one instead.")
+      }
+      let branch = try branch(of: directory)
+      let endsSomethingElse = try ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"].contains { try resolve($0, at: directory) != nil }
+      do {
+        // Hooks can take long, such as one that runs the tests.
+        try git(
+          ["commit", "--quiet", "--file=-"] + (amending ? ["--amend"] : []), input: Data(message.utf8), at: directory, timeout: 1_800)
+      } catch {
+        // A program that a hook left running can make it look like a failure after the commit is there.
+        guard let current = try? head(of: directory), current != previous else { throw error }
+      }
+      guard !endsSomethingElse, let created = try head(of: directory) else { return nil }
+      return UndoableChange(.commit(created, previous: previous, branch: branch))
+    }
+  }
+
+  private func head(of directory: OwnedDirectory) throws -> String? { try resolve("HEAD", at: directory) }
+
+  private func resolve(_ name: String, at directory: OwnedDirectory) throws -> String? {
+    GitOutput.line(from: try git(["rev-parse", "--verify", "--quiet", name], at: directory, acceptedStatus: 1)).flatMap {
+      $0.isEmpty ? nil : $0
+    }
+  }
+
+  /// Nil while no branch is checked out.
+  private func branch(of directory: OwnedDirectory) throws -> String? {
+    GitOutput.line(from: try git(["symbolic-ref", "--quiet", "HEAD"], at: directory, acceptedStatus: 1)).flatMap { $0.isEmpty ? nil : $0 }
+  }
+
+  private func isOnRemote(_ commit: String, at directory: OwnedDirectory) throws -> Bool {
+    try !git(["for-each-ref", "--count=1", "--contains=" + commit, "refs/remotes"], at: directory).isEmpty
+  }
+
+  // MARK: Undoing
+
+  public func undo(_ change: UndoableChange, at path: String, in workspaces: [WorkspaceRoot]) throws {
+    try write(path, in: workspaces) { directory in
+      switch change.action {
+      case .index(let changes):
+        if let other = try index(at: directory).firstDifference(from: changes) {
+          throw LogbookError.invalid("What is staged of \(other) has changed since, so this can’t be undone.")
+        }
+        if !changes.isEmpty { try git(["update-index", "-z", "--index-info"], input: IndexEntries.reverting(changes), at: directory) }
+      case .files(let files, let folder): try putBack(files, from: folder, in: directory)
+      case .lines(let part): try git(["apply", "--whitespace=nowarn", "-"], input: part, at: directory)
+      case .commit(let created, let previous, let branch):
+        guard try head(of: directory) == created, try self.branch(of: directory) == branch else {
+          throw LogbookError.invalid("Another commit is checked out by now, so this one can’t be undone.")
+        }
+        guard try !isOnRemote(created, at: directory) else {
+          throw LogbookError.invalid("The commit is on a remote already, so others can have it.")
+        }
+        // Names the commit it expects, so that one made in the same moment stays. What was staged for it is staged again by this alone.
+        let arguments = previous.map { ["HEAD", $0, created] } ?? ["-d", "HEAD", created]
+        try git(["update-ref", "-m", "reset: undo commit"] + arguments, at: directory)
+      }
+    }
+  }
+
+  private func putBack(_ files: [HeldFile], from folder: String, in directory: OwnedDirectory) throws {
+    let changed = Set(try reader.changes(at: directory).filter { !$0.isStaged }.map(\.path))
+    for file in files {
+      let isTaken = file.isTracked ? changed.contains(file.path) : try directory.information(at: file.path) != nil
+      guard !isTaken else { throw LogbookError.invalid("\(file.path) has changed since, so this can’t be undone.") }
+    }
+    let store = DiscardedFiles(checkout: directory, gitDirectory: try gitDirectory(of: directory), name: folder)
+    for file in files {
+      if file.wasThere { try store.putBack(file.path, replacing: file.isTracked) } else { try directory.removeFile(at: file.path) }
+    }
+    store.remove()
+  }
+
+  // MARK: Git
+
+  private func write<Value>(_ path: String, in workspaces: [WorkspaceRoot], _ body: (_ directory: OwnedDirectory) throws -> Value) throws
+    -> Value
+  { try body(RepositoryReader.open(path, in: workspaces).checkout) }
+
+  private static func list(_ paths: [String]) -> Data { Data(paths.flatMap { Array($0.utf8) + [0] }) }
+
+  @discardableResult private func git(
+    _ arguments: [String], input: Data? = nil, at directory: OwnedDirectory, timeout: TimeInterval = 60, acceptedStatus: Int32 = 0
+  ) throws -> Data {
+    let result = try capture(Command(directory: directory, arguments: arguments, input: input, timeout: timeout))
+    guard result.status == 0 || result.status == acceptedStatus else {
+      // Git says on standard output that there is nothing to commit.
+      let reasons = [result.standardError, result.standardOutput].map {
+        String(decoding: $0, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+      }
+      let reason = reasons.first { !$0.isEmpty } ?? "Git couldn’t change \(directory.url.path)."
+      throw LogbookError.invalid(
+        reason.contains("index.lock': File exists") ? "Another program is changing what is staged here. Try again in a moment." : reason)
+    }
+    return result.standardOutput
+  }
+}
+
+private extension ChangedFile {
+  /// What Git has to be told about: for a file that was renamed, also the name that is gone.
+  var paths: [String] { kind == .renamed ? [previousPath, path].compactMap { $0 } : [path] }
+}
+
+/// A change the user made through `RepositoryWriter`, and can take back.
+public struct UndoableChange: Equatable, Sendable {
+  enum Action: Equatable, Sendable {
+    case index([IndexEntries.Change])
+    case files([HeldFile], folder: String)
+    /// A patch that brings the lines back.
+    case lines(Data)
+    case commit(String, previous: String?, branch: String?)
+  }
+
+  let action: Action
+
+  init(_ action: Action) { self.action = action }
+}

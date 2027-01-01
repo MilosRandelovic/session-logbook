@@ -150,6 +150,20 @@ final class OwnedDirectoryUnicodeTests: XCTestCase {
     }
   }
 
+  func testMovingAFileReplacesAnotherOnlyWhenAskedTo() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("owned-move-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    for name in ["from", "to"] {
+      try FileManager.default.createDirectory(at: folder.appendingPathComponent(name), withIntermediateDirectories: true)
+      try Data(name.utf8).write(to: folder.appendingPathComponent("\(name)/file"))
+    }
+    let (from, to) = try (OwnedDirectory.open(path: folder.path + "/from"), OwnedDirectory.open(path: folder.path + "/to"))
+    XCTAssertThrowsError(try from.moveItem(at: "file", to: to, replacing: false))
+    XCTAssertEqual(try String(contentsOf: folder.appendingPathComponent("to/file"), encoding: .utf8), "to")
+    try from.moveItem(at: "file", to: to, replacing: true)
+    XCTAssertEqual(try String(contentsOf: folder.appendingPathComponent("to/file"), encoding: .utf8), "from")
+  }
+
   func testAncestryRejectsRelativeAndNULFullPathsWithExactInvalidPathError() throws {
     let fixture = try makeOwnedDirectoryFixture()
     defer { removeOwnedDirectoryFixture(fixture) }

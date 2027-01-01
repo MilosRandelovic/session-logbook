@@ -1,0 +1,56 @@
+import Foundation
+
+/// A file that was discarded.
+struct HeldFile: Equatable, Sendable {
+  let path: String
+  /// False for one that was deleted, and that discarding brought back.
+  let wasThere: Bool
+  /// Discarding left the staged or committed file in its place.
+  let isTracked: Bool
+}
+
+/// Where discarded files wait in case they are wanted back: in the folder that Git keeps for the checkout, which is on the same volume, and
+/// which neither Git nor anyone who looks at the files of the checkout takes for a part of it.
+struct DiscardedFiles {
+  static let folderName = "logbook-discarded"
+  /// As long as Git keeps what nothing leads to any more.
+  static let lifetime: TimeInterval = 14 * 24 * 60 * 60
+
+  let checkout: OwnedDirectory
+  let gitDirectory: OwnedDirectory
+  /// Of the folder inside `folderName` that one discarding has for itself.
+  let name: String
+
+  init(checkout: OwnedDirectory, gitDirectory: OwnedDirectory, name: String) {
+    self.checkout = checkout
+    self.gitDirectory = gitDirectory
+    self.name = name
+  }
+
+  /// A new one. It also removes what has waited for too long.
+  init(checkout: OwnedDirectory, gitDirectory: OwnedDirectory, startingAt date: Date) {
+    let stamp = date.formatted(.iso8601.timeSeparator(.omitted).dateTimeSeparator(.space))
+    self.init(checkout: checkout, gitDirectory: gitDirectory, name: "\(stamp) \(UUID().uuidString.prefix(8))")
+    guard let folder = try? gitDirectory.child(named: Self.folderName), let names = try? folder.entries() else { return }
+    for name in names {
+      guard let information = try? folder.information(named: name),
+        date.timeIntervalSince(OwnedDirectory.modificationDate(information)) > Self.lifetime
+      else { continue }
+      try? FileManager.default.removeItem(at: folder.url.appendingPathComponent(name))
+    }
+  }
+
+  func take(_ path: String) throws {
+    let folder = try gitDirectory.makeChild(named: Self.folderName).makeChild(named: name)
+    try checkout.moveItem(at: path, to: folder, replacing: false)
+  }
+
+  func putBack(_ path: String, replacing: Bool) throws {
+    try gitDirectory.child(named: Self.folderName).child(named: name).moveItem(at: path, to: checkout, replacing: replacing)
+  }
+
+  func remove() {
+    guard let folder = try? gitDirectory.child(named: Self.folderName) else { return }
+    try? FileManager.default.removeItem(at: folder.url.appendingPathComponent(name))
+  }
+}

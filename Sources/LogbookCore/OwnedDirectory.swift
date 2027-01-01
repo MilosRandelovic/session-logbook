@@ -235,11 +235,49 @@ final class OwnedDirectory: @unchecked Sendable {
     return FileHandle(fileDescriptor: file, closeOnDealloc: true)
   }
 
+  /// The directory that has the last component of a path below this one. No link on the way to it is followed.
+  private func parent(of relativePath: String, creating: Bool = false) throws -> (directory: OwnedDirectory, name: String) {
+    let components = Self.pathComponents(relativePath)
+    guard let name = components.last else { throw LogbookError.invalid("Expected a path below \(url.path)") }
+    return (try components.dropLast().reduce(self) { creating ? try $0.makeChild(named: $1) : try $0.child(named: $1) }, name)
+  }
+
+  /// Nil when nothing is there. It throws when something on the way to it isn’t a directory.
+  func information(at relativePath: String) throws -> stat? {
+    do {
+      let (parent, name) = try parent(of: relativePath)
+      return try parent.information(named: name)
+    } catch let error as POSIXError where error.code == .ENOENT { return nil }
+  }
+
+  /// Opens a directory in this one, and makes it first when it isn’t there.
+  func makeChild(named name: String) throws -> OwnedDirectory {
+    try Self.validateComponent(name, path: url.path)
+    guard mkdirat(descriptor, name, 0o777) == 0 || errno == EEXIST else {
+      throw Self.posixError(operation: "Make directory \(name) in \(url.path)", errorNumber: errno)
+    }
+    return try child(named: name)
+  }
+
+  /// Moves a file, a link or a directory to the same path below another directory, and makes the directories on the way to it there.
+  func moveItem(at relativePath: String, to destination: OwnedDirectory, replacing: Bool) throws {
+    let (source, name) = try parent(of: relativePath)
+    let (target, _) = try destination.parent(of: relativePath, creating: true)
+    guard renameatx_np(source.descriptor, name, target.descriptor, name, replacing ? 0 : UInt32(RENAME_EXCL)) == 0 else {
+      throw Self.posixError(operation: "Move \(relativePath) from \(url.path) to \(destination.url.path)", errorNumber: errno)
+    }
+  }
+
+  func removeFile(at relativePath: String) throws {
+    let (parent, name) = try parent(of: relativePath)
+    guard unlinkat(parent.descriptor, name, 0) == 0 else {
+      throw Self.posixError(operation: "Remove \(relativePath) in \(url.path)", errorNumber: errno)
+    }
+  }
+
   /// Where the link at a path below this directory leads, or nil when there is no link. No link on the way to it is followed.
   func linkTarget(relativePath: String) throws -> String? {
-    let components = Self.pathComponents(relativePath)
-    guard let name = components.last else { return nil }
-    let parent = try components.dropLast().reduce(self) { try $0.child(named: $1) }
+    let (parent, name) = try parent(of: relativePath)
     guard let information = try parent.information(named: name), information.st_mode & S_IFMT == S_IFLNK else { return nil }
     var target = [CChar](repeating: 0, count: Int(PATH_MAX))
     let length = readlinkat(parent.descriptor, name, &target, target.count)

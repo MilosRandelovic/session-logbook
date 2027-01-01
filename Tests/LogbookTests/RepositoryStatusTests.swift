@@ -299,7 +299,9 @@ final class RepositoryStatusTests: XCTestCase {
     }
     let runtime = LogbookRuntime(
       now: fixtureRuntime.now, monotonicNow: fixtureRuntime.monotonicNow, wait: fixtureRuntime.wait, sleep: fixtureRuntime.sleep,
-      environment: fixtureRuntime.environment.merging(["HOME": home.path]) { $1 })
+      environment: fixtureRuntime.environment.merging([
+        "HOME": home.path, "GIT_CONFIG_GLOBAL": home.appendingPathComponent(".gitconfig").path,
+      ]) { $1 })
     let reader = RepositoryReader(runtime: runtime)
     let workspace = WorkspaceRoot(id: "workspace", path: fixture.root.path, name: "personal", addedAt: fixtureRuntime.now())
     let folder = ChangedFile(path: "folder/", kind: .untracked)
