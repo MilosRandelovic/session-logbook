@@ -224,7 +224,7 @@ final class RepositoryReaderTests: XCTestCase {
     XCTAssertEqual(try fixture.difference("run.sh", in: commit), .text([]))
   }
 
-  func testChangesCombineWhatIsStagedAndWhatIsNot() throws {
+  func testChangesKeepWhatIsStagedApart() throws {
     let fixture = try ReaderFixture()
     defer { fixture.remove() }
     // To Git, `:!both` as a pattern means every file but `both`.
@@ -249,20 +249,27 @@ final class RepositoryReaderTests: XCTestCase {
     XCTAssertEqual(
       changes,
       [
-        ChangedFile(path: ":!both", kind: .modified), ChangedFile(path: "added", kind: .added),
+        ChangedFile(path: "added", kind: .added, isStaged: true), ChangedFile(path: "added then deleted", kind: .added, isStaged: true),
+        ChangedFile(path: "both", kind: .modified, isStaged: true),
+        ChangedFile(path: "moved", previousPath: "renamed", kind: .renamed, isStaged: true),
+        ChangedFile(path: "staged", kind: .modified, isStaged: true), ChangedFile(path: ":!both", kind: .modified),
         ChangedFile(path: "added then deleted", kind: .deleted), ChangedFile(path: "both", kind: .modified),
-        ChangedFile(path: "deleted", kind: .deleted), ChangedFile(path: "moved", previousPath: "renamed", kind: .renamed),
-        ChangedFile(path: "staged", kind: .modified), ChangedFile(path: "-", kind: .untracked),
+        ChangedFile(path: "deleted", kind: .deleted), ChangedFile(path: "-", kind: .untracked),
         ChangedFile(path: "folder/", kind: .untracked),
       ])
-    let byPath = Dictionary(uniqueKeysWithValues: changes.map { ($0.path, $0) })
-    let difference: (_ path: String) throws -> FileDifference = { try fixture.difference(of: XCTUnwrap(byPath[$0])) }
-    XCTAssertEqual(numbered(try difference("both")), [". 1 +0", "1 2  1", "2 3  2", "3 4  3", "4 5  4", "5 6  both", ". 7 +later"])
-    XCTAssertEqual(numbered(try difference("deleted")).count, 5)
-    XCTAssertEqual(try difference("moved"), .text([]), "Only its name changed")
-    XCTAssertEqual(numbered(try difference("-")), [". 1 +x"], "Git reads standard input for a file called only “-”")
-    XCTAssertEqual(numbered(try difference(":!both")), ["2 2  2", "3 3  3", "4 4  4", "5 . -:!both", ". 5 +changed"])
-    XCTAssertEqual(try difference("folder/"), .folder(["folder/one", "folder/two"]))
+    let byID = Dictionary(uniqueKeysWithValues: changes.map { ($0.id, $0) })
+    let difference: (_ path: String, _ isStaged: Bool) throws -> FileDifference = {
+      try fixture.difference(of: XCTUnwrap(byID[.init(path: $0, isStaged: $1)]))
+    }
+    XCTAssertEqual(numbered(try difference("both", true)), [". 1 +0", "1 2  1", "2 3  2", "3 4  3"])
+    XCTAssertEqual(numbered(try difference("both", false)), ["4 4  3", "5 5  4", "6 6  both", ". 7 +later"])
+    XCTAssertEqual(numbered(try difference("deleted", false)).count, 5)
+    XCTAssertEqual(numbered(try difference("added then deleted", true)), [". 1 +new"])
+    XCTAssertEqual(numbered(try difference("added then deleted", false)), ["1 . -new"])
+    XCTAssertEqual(try difference("moved", true), .text([]), "Only its name changed")
+    XCTAssertEqual(numbered(try difference("-", false)), [". 1 +x"], "Git reads standard input for a file called only “-”")
+    XCTAssertEqual(numbered(try difference(":!both", false)), ["2 2  2", "3 3  3", "4 4  4", "5 . -:!both", ". 5 +changed"])
+    XCTAssertEqual(try difference("folder/", false), .folder(["folder/one", "folder/two"]))
   }
 
   func testAnUntrackedLinkShowsWhereItLeadsAndNothingOfWhatIsThere() throws {
@@ -298,11 +305,13 @@ final class RepositoryReaderTests: XCTestCase {
     }
   }
 
-  func testAFileThatGitWasToldToForgetIsListedOnce() throws {
+  func testAFileThatGitWasToldToForgetIsGoneAndNew() throws {
     let fixture = try ReaderFixture()
     defer { fixture.remove() }
     try runGit(["rm", "-q", "--cached", "README.md"], at: fixture.repository)
-    XCTAssertEqual(try fixture.changes(), [ChangedFile(path: "README.md", kind: .untracked)])
+    XCTAssertEqual(
+      try fixture.changes(),
+      [ChangedFile(path: "README.md", kind: .deleted, isStaged: true), ChangedFile(path: "README.md", kind: .untracked)])
   }
 
   func testReadingAFileThatWasOnlyTouchedLeavesTheIndexAsItWas() throws {
@@ -594,8 +603,8 @@ final class RepositoryReaderTests: XCTestCase {
     XCTAssertEqual(
       changes,
       [
-        ChangedFile(path: "READ.md", previousPath: "README.md", kind: .renamed), ChangedFile(path: "b.txt", kind: .modified),
-        ChangedFile(path: "ü.txt", kind: .modified),
+        ChangedFile(path: "READ.md", previousPath: "README.md", kind: .renamed, isStaged: true),
+        ChangedFile(path: "b.txt", kind: .modified), ChangedFile(path: "ü.txt", kind: .modified),
       ])
     XCTAssertEqual(
       numbered(try fixture.difference(of: changes[1])),
@@ -708,7 +717,9 @@ final class RepositoryContentsParserTests: XCTestCase {
       "", "\(hash)\nA", "\(header)\n:1 2 3 4 X\0a\0", "\(header)\n:1 2 3 4 M\0", "\(header)\n:1 2 3 4 R100\0a\0", "\(header)\n1\t2\0",
       "\(header)\n1\t2\t\0a\0",
     ] { XCTAssertThrowsError(try RepositoryContentsParser.details(data(text)), text) }
-    for text in ["M\0", "XY a\0", "R  a\0", "MMa\0"] { XCTAssertThrowsError(try RepositoryContentsParser.changes(data(text)), text) }
+    for text in ["M\0", "XY a\0", "R  a\0", "MMa\0", "   a\0"] {
+      XCTAssertThrowsError(try RepositoryContentsParser.changes(data(text)), text)
+    }
     for text in ["@@ x @@\n", "@@ -1 +1\n", "@@ -1,2 +1 @@\n-a\n", "@@ -1,2 +0,0 @@\n-a", "@@ -1 +1 @@\nnothing\n", "@@ -a +1 @@\n"] {
       XCTAssertThrowsError(try RepositoryContentsParser.difference(data(text)), text)
     }

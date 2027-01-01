@@ -637,7 +637,7 @@ public struct GitDiscovery: Sendable {
       }
       if ["DD", "AU", "UD", "UA", "DU", "AA", "UU"].contains(status) { conflictCount += 1 }
       let path = String(decoding: bytes.dropFirst(3), as: UTF8.self)
-      // A file that Git was told to forget and that is still there has two records. It is one change, as in `RepositoryContentsParser.changes`.
+      // A file that Git was told to forget and that is still there has two records. It is one change, as when the window counts them.
       if changedPaths.insert(Data(path.utf8)).inserted { changeCount += 1 }
       // Porcelain deletions have no live file timestamp. Dirty state remains valid without inventing when the deletion happened.
       if validOrdinary && (status.last == "D" || status == "D ") {

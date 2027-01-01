@@ -124,7 +124,7 @@ struct PlaceView: View {
     case .changes:
       if let checkout = place.checkout, checkout.status.location == .inWorkspace {
         ChangesView(
-          browser: browser.uncommitted, source: .workingTree(checkout.id), heading: checkout.branchName, checkout: checkout,
+          browser: browser.uncommitted, source: .workingTree(checkout.id), checkout: checkout,
           workspaces: model.workspaces, revision: model.scanRevision, date: date, preferences: preferences)
       } else {
         ContentUnavailableView(

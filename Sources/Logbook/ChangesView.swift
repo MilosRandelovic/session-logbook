@@ -6,7 +6,7 @@ import SwiftUI
 struct ChangesView: View {
   let browser: ChangesBrowser
   let source: ChangesBrowser.Source?
-  /// Above the files. A commit has its message there instead.
+  /// Above the files. A commit has its message there instead, and uncommitted changes say what is staged.
   var heading = ""
   /// The checkout whose uncommitted changes these are.
   var checkout: CheckoutEntry?
@@ -69,16 +69,19 @@ struct ChangesView: View {
       ScrollViewReader { proxy in
         ScrollView {
           LazyVStack(alignment: .leading, spacing: 1) {
-            if let commit = contents.commit {
-              CommitMessage(commit: commit, date: date)
+            if case .workingTree = source {
+              let (staged, unstaged) = (contents.files.filter(\.isStaged), contents.files.filter { !$0.isStaged })
+              listHeading("Staged", "\(staged.count)")
+              rows(staged)
+              listHeading("Not Staged", "\(unstaged.count)").padding(.top, 8)
+              rows(unstaged)
             } else {
-              listHeading(heading, contents.files.count.counted("file"))
-            }
-            ForEach(contents.files) { file in
-              ChangedFileRow(file: file, isSelected: browser.file?.id == file.id) {
-                isListFocused = true
-                browser.pickedFile = file.id
+              if let commit = contents.commit {
+                CommitMessage(commit: commit, date: date)
+              } else {
+                listHeading(heading, contents.files.count.counted("file"))
               }
+              rows(contents.files)
             }
             if let comparison = contents.comparison, comparison.ahead > 0 { commits(of: comparison) }
           }.padding(8)
@@ -92,6 +95,15 @@ struct ChangesView: View {
       }
     } else {
       Color.clear
+    }
+  }
+
+  private func rows(_ files: [ChangedFile]) -> some View {
+    ForEach(files) { file in
+      ChangedFileRow(file: file, isSelected: browser.file?.id == file.id) {
+        isListFocused = true
+        browser.pickedFile = file.id
+      }
     }
   }
 
@@ -201,9 +213,9 @@ private struct ChangedFileRow: View {
     }.padding(.horizontal, 6).frame(height: 26).background(
       isSelected ? Color.accentColor.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 6)
     ).contentShape(Rectangle()).onTapGesture(perform: select).help(file.previousPath.map { "\($0) → \(file.path)" } ?? file.path)
-      .accessibilityElement(children: .ignore).accessibilityLabel("\(file.path), \(file.kind.name)").accessibilityAddTraits(
-        isSelected ? [.isButton, .isSelected] : .isButton
-      ).accessibilityAction { select() }.accessibilityIdentifier("file-\(file.path)")
+      .accessibilityElement(children: .ignore).accessibilityLabel("\(file.path), \(file.kind.name)\(file.isStaged ? ", staged" : "")")
+      .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton).accessibilityAction { select() }.accessibilityIdentifier(
+        (file.isStaged ? "staged-" : "file-") + file.path)
   }
 }
 

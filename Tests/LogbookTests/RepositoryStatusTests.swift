@@ -270,7 +270,7 @@ final class RepositoryStatusTests: XCTestCase {
     let reader = RepositoryReader(runtime: fixtureRuntime)
     let listed = {
       let workspace = WorkspaceRoot(id: "workspace", path: fixture.root.path, name: "personal", addedAt: fixtureRuntime.now())
-      return try reader.changes(at: repository.path, in: [workspace]).count
+      return Set(try reader.changes(at: repository.path, in: [workspace]).map(\.path)).count
     }
     try runGit(["config", "diff.renames", "false"], at: repository)
     try runGit(["rm", "--cached", "README.md"], at: repository)

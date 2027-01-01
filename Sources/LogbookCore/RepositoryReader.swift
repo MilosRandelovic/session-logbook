@@ -60,14 +60,14 @@ public struct RepositoryReader: Sendable {
     }
   }
 
-  /// The files that differ from the last commit, staged or not.
+  /// What is staged, and then what isn’t. A file can be in both.
   public func changes(at path: String, in workspaces: [WorkspaceRoot]) throws -> [ChangedFile] {
     try read(path, in: workspaces) { directory in
       try RepositoryContentsParser.changes(git(RepositoryContentsParser.statusArguments, at: directory))
     }
   }
 
-  /// What is different from the last commit in a file `changes` named.
+  /// What is different in a file that `changes` named: what is staged of it, or what has been changed since.
   public func difference(of file: ChangedFile, at path: String, in workspaces: [WorkspaceRoot]) throws -> FileDifference {
     try read(path, in: workspaces) { directory in
       if file.isFolder {
@@ -83,10 +83,9 @@ public struct RepositoryReader: Sendable {
           ["diff", "--no-index"] + Self.comparisonOptions + Self.patchOptions + ["--", "/dev/null", "./" + file.path], at: directory,
           differenceStatus: 1)
       }
-      let hasCommit =
-        try capture(GitDiscoveryQuery(directory: directory, arguments: ["rev-parse", "--verify", "--quiet", "HEAD"])).status == 0
-      return try difference(
-        ["diff"] + Self.comparisonOptions + Self.patchOptions + [hasCommit ? "HEAD" : "--cached", "--"] + paths(of: file), at: directory)
+      // In a conflict there is nothing staged to compare with.
+      let base = file.isStaged ? ["--cached"] : file.kind == .conflicted ? ["HEAD"] : []
+      return try difference(["diff"] + Self.comparisonOptions + Self.patchOptions + base + ["--"] + paths(of: file), at: directory)
     }
   }
 

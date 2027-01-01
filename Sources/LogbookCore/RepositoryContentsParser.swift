@@ -71,35 +71,35 @@ enum RepositoryContentsParser {
   /// What both the list of changes and the scan that counts them ask for, so that they agree.
   static let statusArguments = ["status", "--porcelain=v1", "-z", "--untracked-files=normal", "--find-renames"]
 
-  /// The answer to `statusArguments`, one entry for each file whatever part of its change is staged.
+  /// The answer to `statusArguments`: what is staged, and then what isn’t.
   static func changes(_ output: Data) throws -> [ChangedFile] {
     var records = records(output)[...]
-    var files: [ChangedFile] = []
+    var staged: [ChangedFile] = []
+    var unstaged: [ChangedFile] = []
     while let record = records.popFirst() {
       let bytes = Array(record.utf8)
       guard bytes.count > 3, bytes[2] == UInt8(ascii: " ") else { throw unreadable("changes") }
       let (index, folder) = (Character(UnicodeScalar(bytes[0])), Character(UnicodeScalar(bytes[1])))
       let path = String(decoding: bytes.dropFirst(3), as: UTF8.self)
+      let hasMoved: (_ letter: Character) -> Bool = { $0 == "R" || $0 == "C" }
       var previousPath: String?
-      if [index, folder].contains(where: { $0 == "R" || $0 == "C" }) {
+      if hasMoved(index) || hasMoved(folder) {
         guard let origin = records.popFirst() else { throw unreadable("changes") }
         previousPath = origin
       }
-      let kind: ChangedFile.Kind
       switch (index, folder) {
-      case ("?", "?"): kind = .untracked
-      case ("U", _), (_, "U"), ("D", "D"), ("A", "A"): kind = .conflicted
-      // A file that is staged and then deleted is gone, and one that is added and then edited is still new.
-      case (_, "D"): kind = .deleted
-      case (" ", let letter), (let letter, _):
-        guard let known = self.kind(letter) else { throw unreadable("changes") }
-        kind = known
+      case ("?", "?"): unstaged.append(ChangedFile(path: path, kind: .untracked))
+      case ("U", _), (_, "U"), ("D", "D"), ("A", "A"): unstaged.append(ChangedFile(path: path, kind: .conflicted))
+      case (" ", " "): throw unreadable("changes")
+      default:
+        for (letter, isStaged) in [(index, true), (folder, false)] where letter != " " {
+          guard let kind = self.kind(letter) else { throw unreadable("changes") }
+          let file = ChangedFile(path: path, previousPath: hasMoved(letter) ? previousPath : nil, kind: kind, isStaged: isStaged)
+          if isStaged { staged.append(file) } else { unstaged.append(file) }
+        }
       }
-      files.append(ChangedFile(path: path, previousPath: previousPath, kind: kind))
     }
-    // A file that Git was told to forget and that is still there is listed as deleted and as untracked.
-    let untracked = Set(files.filter { $0.kind == .untracked }.map(\.path))
-    return files.filter { $0.kind == .untracked || !untracked.contains($0.path) }
+    return staged + unstaged
   }
 
   static func difference(_ output: Data) throws -> FileDifference {

@@ -289,15 +289,15 @@ final class HistoryTableTests: XCTestCase {
     await browser.picked.load(source, in: model.workspaces)
     XCTAssertEqual(browser.picked.contents.latest?.commit?.id, work.status.head)
     await browser.picked.loadDifference(in: model.workspaces)
-    XCTAssertEqual(browser.picked.difference.subject?.file, "README.md")
+    XCTAssertEqual(browser.picked.difference.subject?.file.path, "README.md")
 
     for name in ["first", "second"] { try Data("new\n".utf8).write(to: URL(fileURLWithPath: work.id).appendingPathComponent(name)) }
     await browser.uncommitted.load(.workingTree(work.id), in: model.workspaces)
     XCTAssertEqual(browser.uncommitted.contents.latest?.files.map(\.path), ["first", "second"])
     XCTAssertNil(browser.uncommitted.contents.latest?.commit)
-    browser.uncommitted.pickedFile = "second"
+    browser.uncommitted.pickedFile = .init(path: "second")
     await browser.uncommitted.loadDifference(in: model.workspaces)
-    XCTAssertEqual(browser.uncommitted.difference.subject?.file, "second")
+    XCTAssertEqual(browser.uncommitted.difference.subject?.file.path, "second")
     XCTAssertEqual(
       browser.uncommitted.difference.latest, .text([.init(heading: "", lines: [.init(kind: .added, text: "new", newNumber: 1)])]))
 

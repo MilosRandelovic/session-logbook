@@ -84,15 +84,29 @@ public struct ChangedFile: Identifiable, Hashable, Sendable {
   public let kind: Kind
   /// Nil for a file that isn’t text, and for a change that isn’t committed.
   public let lines: LineCounts?
+  /// The next commit will have this change.
+  public let isStaged: Bool
 
-  public var id: String { path }
+  /// A file can have one change that is staged and a later one that isn’t.
+  public struct ID: Hashable, Sendable {
+    public let path: String
+    public let isStaged: Bool
+
+    public init(path: String, isStaged: Bool = false) {
+      self.path = path
+      self.isStaged = isStaged
+    }
+  }
+
+  public var id: ID { ID(path: path, isStaged: isStaged) }
   public var isFolder: Bool { path.utf8.last == UInt8(ascii: "/") }
 
-  public init(path: String, previousPath: String? = nil, kind: Kind, lines: LineCounts? = nil) {
+  public init(path: String, previousPath: String? = nil, kind: Kind, lines: LineCounts? = nil, isStaged: Bool = false) {
     self.path = path
     self.previousPath = previousPath
     self.kind = kind
     self.lines = lines
+    self.isStaged = isStaged
   }
 }
 
