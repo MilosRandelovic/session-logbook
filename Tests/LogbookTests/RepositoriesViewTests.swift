@@ -309,6 +309,28 @@ import XCTest
     await discovery.release()
   }
 
+  func testTheDetailsOfAProblemStayOpenInActivityWhileTheNextScanRuns() async throws {
+    let discovery = HeldDiscovery()
+    await model.cancelActions()
+    model = makeModel(discovery: discovery)
+    try Data().write(to: root.appendingPathComponent("library/.git/HEAD"))
+    await model.refresh()
+    open()
+    tabs.selection = .activity
+    try await window.waitFor("activity-search")
+    try await window.press("sidebar-scan-status")
+    try await waitUntil { self.window.popover(with: "scan-diagnostics-reload") != nil }
+    let details = try XCTUnwrap(window.popover(with: "scan-diagnostics-reload"))
+    defer { details.close() }
+    await discovery.hold()
+    model.reloadScan()
+    try await waitUntil { await discovery.isWaiting }
+    try await waitUntil { self.window.text(of: "sidebar-scan-status").contains { $0.contains(SidebarScanStatus.scanning.title) } }
+    await window.settle()
+    XCTAssertTrue(details.isVisible)
+    await discovery.release()
+  }
+
   func testAClaimInActivityOpensTheCheckoutItWorksIn() async throws {
     let claim = try XCTUnwrap(model.items.first)
     _ = try registerWork(in: store, sessionID: "other", repositoryPath: root.appendingPathComponent("new").path, branch: "main")

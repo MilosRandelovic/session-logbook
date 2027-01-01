@@ -1,15 +1,17 @@
 import LogbookCore
 import SwiftUI
 
-/// How the last scan went, at the foot of a sidebar. What went wrong in it is one click away.
+/// How the last scan went, at the foot of a sidebar. What went wrong in it is one click away, also while the next one runs.
 struct ScanStatusRow<Trailing: View>: View {
   let model: LogbookModel
   let status: SidebarScanStatus
   @ViewBuilder let trailing: Trailing
   @State private var showsDetails = false
 
+  private var hasDetails: Bool { model.lastScanStatus.hasDetails }
+
   var body: some View {
-    if status.hasDetails {
+    if hasDetails {
       Button {
         showsDetails = true
       } label: {
@@ -32,7 +34,7 @@ struct ScanStatusRow<Trailing: View>: View {
       HStack(spacing: 8) {
         Circle().fill(status.color).frame(width: 7, height: 7)
         Text(status.title).font(.caption).foregroundStyle(.secondary)
-        if status.hasDetails { Image(systemName: "info.circle").font(.caption).foregroundStyle(.secondary) }
+        if hasDetails { Image(systemName: "info.circle").font(.caption).foregroundStyle(.secondary) }
         Spacer()
         trailing
       }
