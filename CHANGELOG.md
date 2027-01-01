@@ -12,7 +12,8 @@ Notable changes to Logbook are recorded here. It was called Session Logbook up t
 - The `logbook` command opens the repository or worktree of the current folder, or of another one, as a tab, and offers to add a repository that isn't listed.
 - There is one main window. After closing it, **Window → Logbook** or the command brings it back with the tabs it had.
 - **Rescan Workspaces** (⌘R) takes the place of **Refresh Logbook** and always scans again, however recent the last scan is.
-- A branch that is merged on `origin` and not pulled yet no longer counts as unclaimed work, in the app and in what the MCP server lists.
+- A branch without a checkout that is merged on `origin` and not pulled yet no longer counts as unclaimed work, in the app and in what the MCP server lists.
+- A branch whose last commit has a message that isn't UTF-8 no longer hides all branches of its repository, and the default branch is found also when only `origin` has it.
 - A scan reads several repositories at the same time, so a long list appears sooner.
 
 ## 1.0.2
