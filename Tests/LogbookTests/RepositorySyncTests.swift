@@ -499,16 +499,20 @@ final class RepositorySyncTests: XCTestCase {
     XCTAssertEqual(text("module/README.md"), "initial\n", "Git leaves it there")
     try checkOut("main", .here)
     try checkOut("without", .here)
-    try fixture.write("own\n", to: "own")
-    try fixture.commit("Own")
+    // Only this file, because the folder would be added as a submodule again.
+    let commit = { (text: String) in
+      try self.fixture.write(text + "\n", to: "own")
+      try self.git("add", "own")
+      try self.git("commit", "--quiet", "-m", text)
+    }
+    try commit("own")
     _ = try merged("main")
     XCTAssertEqual(try status(), [])
 
     // Cancelling a rebase goes back to a commit that has it, from one that doesn’t.
     for name in ["other", "last"] {
       try git("switch", "--quiet", "--create", name, "main~1")
-      try fixture.write(name + "\n", to: "own")
-      try fixture.commit(name)
+      try commit(name)
     }
     try git("checkout", "--quiet", "main", "--", "module", ".gitmodules")
     try fixture.commit("Add it again")
