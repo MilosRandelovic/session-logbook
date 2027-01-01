@@ -272,7 +272,12 @@ final class OwnedDirectory: @unchecked Sendable {
   /// after a cancelled task as well.
   func removeEmptyDirectories(above relativePath: String, keeping count: Int = 0) {
     var names = Self.pathComponents(relativePath).dropLast()
-    while names.count > count, rmdir(url.path + "/" + names.joined(separator: "/")) == 0 { names.removeLast() }
+    while names.count > count, let name = names.popLast() {
+      let parent = openat(descriptor, (["."] + names).joined(separator: "/"), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW_ANY)
+      guard parent >= 0 else { return }
+      defer { close(parent) }
+      guard unlinkat(parent, name, AT_REMOVEDIR) == 0 else { return }
+    }
   }
 
   /// The bytes of a regular file, or nil when there is none at that path or it has more than `limit`.

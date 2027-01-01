@@ -559,11 +559,24 @@ final class RepositoryWriterTests: XCTestCase {
     let outside = fixture.root.appendingPathComponent("outside")
     try FileManager.default.moveItem(at: fixture.url("folder"), to: outside)
     try FileManager.default.createSymbolicLink(at: fixture.url("folder"), withDestinationURL: outside)
-    XCTAssertThrowsError(try fixture.undo(discarded))
+    assertRefuses("folder/file has changed since", try fixture.undo(discarded))
     XCTAssertEqual(try String(contentsOf: outside.appendingPathComponent("file"), encoding: .utf8), "one\n")
     try Data("two\n".utf8).write(to: outside.appendingPathComponent("file"))
-    XCTAssertThrowsError(try fixture.writer.discard([file], at: fixture.place.path, in: fixture.place.workspaces))
+    assertRefuses(
+      "Something else is where folder/file was", try fixture.writer.discard([file], at: fixture.place.path, in: fixture.place.workspaces))
     XCTAssertEqual(try String(contentsOf: outside.appendingPathComponent("file"), encoding: .utf8), "two\n")
+  }
+
+  func testADiscardedFileDoesNotComeBackThroughALink() throws {
+    try fixture.write("new\n", to: "folder/inner/new")
+    let change = try fixture.discard("folder/")
+    let outside = fixture.root.appendingPathComponent("outside")
+    try FileManager.default.createDirectory(at: outside.appendingPathComponent("inner"), withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(at: fixture.url("folder"), withDestinationURL: outside)
+    assertRefuses("folder/inner/new has changed since", try fixture.undo(change))
+    XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: outside.appendingPathComponent("inner").path), [])
+    try OwnedDirectory.open(path: fixture.repository.path).removeEmptyDirectories(above: "folder/inner/new")
+    XCTAssertTrue(FileManager.default.fileExists(atPath: outside.appendingPathComponent("inner").path), "Only folders of the checkout go")
   }
 
   func testLinesAreDiscardedAndComeBack() throws {
