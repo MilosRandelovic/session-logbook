@@ -114,6 +114,10 @@ final class RepositoryReaderTests: XCTestCase {
     let commit = try XCTUnwrap(GitOutput.line(from: written))
     XCTAssertEqual(try fixture.history([commit]).commits.map(\.subject), ["Caf\u{FFFD}", "Initial commit"])
     XCTAssertEqual(try fixture.details(commit).message, "Caf\u{FFFD}")
+    try runGit(["branch", "old", commit], at: fixture.repository)
+    let branches = try fixture.reader.branches(at: fixture.repository.path, in: [fixture.workspace])
+    XCTAssertEqual(branches.map(\.name), ["main", "old"])
+    XCTAssertEqual(branches.map(\.lastCommitSubject), ["Initial commit", "Caf\u{FFFD}"])
   }
 
   func testDetailsListEveryKindOfChangeInACommit() throws {

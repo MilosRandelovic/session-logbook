@@ -145,19 +145,21 @@ enum RepositoryContentsParser {
   }
 
   static func branches(_ output: Data) throws -> [Branch] {
-    guard let text = String(data: output, encoding: .utf8) else { throw unreadable("branches") }
-    return try text.utf8.split(separator: UInt8(ascii: "\n")).compactMap { line -> Branch? in
-      let fields = line.split(separator: 0, omittingEmptySubsequences: false).map { String(Substring($0)) }
-      guard fields.count == 7, isHash(fields[2]) else { throw unreadable("branches") }
+    try output.split(separator: UInt8(ascii: "\n")).compactMap { line -> Branch? in
+      let values = line.split(separator: 0, omittingEmptySubsequences: false)
+      // A name has to be exact, while the subject, which comes last, can be in any encoding.
+      let fields = values.dropLast().compactMap { String(data: $0, encoding: .utf8) }
+      guard values.count == 7, fields.count == 6, isHash(fields[2]) else { throw unreadable("branches") }
+      let subject = String(decoding: values[6], as: UTF8.self)
       // `origin/HEAD` only points at another branch in this list.
       guard fields[1].isEmpty else { return nil }
       let local = GitOutput.referenceName(fields[0], under: "refs/heads/")
       guard let name = local ?? GitOutput.referenceName(fields[0], under: "refs/remotes/") else { throw unreadable("branches") }
       let timestamp = TimeInterval(fields[5])
       let record = BranchRecord(
-        name: name, upstream: fields[3].isEmpty ? nil : fields[3], tracking: fields[4], timestamp: timestamp, subject: fields[6])
+        name: name, upstream: fields[3].isEmpty ? nil : fields[3], tracking: fields[4], timestamp: timestamp, subject: subject)
       return Branch(
-        name: name, isRemote: local == nil, head: fields[2], upstream: record.upstreamStatus, lastCommitSubject: fields[6],
+        name: name, isRemote: local == nil, head: fields[2], upstream: record.upstreamStatus, lastCommitSubject: subject,
         lastCommitAt: timestamp.map(Date.init(timeIntervalSince1970:)))
     }
   }
