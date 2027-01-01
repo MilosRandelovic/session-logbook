@@ -17,6 +17,7 @@ struct DifferenceView<Subject: Equatable & Sendable>: View {
   let difference: Loader<Subject, FileDifference>
   let isBusy: Bool
   let edit: ((_ action: CheckoutAction) -> Void)?
+  var review: Review?
   var inspect: (() -> Void)?
 
   /// It has buttons of its own only when there are no lines to put them on.
@@ -46,7 +47,7 @@ struct DifferenceView<Subject: Equatable & Sendable>: View {
       } else {
         switch difference.value(for: subject) {
         case .text(let hunks) where hunks.isEmpty: note(file.kind.emptyDifference)
-        case .text(let hunks): HunkList(file: file, hunks: hunks, isBusy: isBusy, edit: edit)
+        case .text(let hunks): HunkList(file: file, hunks: hunks, isBusy: isBusy, edit: edit, review: review)
         case .binary: note("This file isn’t text, so its changes can’t be shown.")
         case .tooLarge: note("This change is too large to show.")
         case .folder(let paths): folder(paths)
@@ -72,53 +73,112 @@ private struct HunkList: View {
   let hunks: [FileDifference.Hunk]
   let isBusy: Bool
   let edit: ((_ action: CheckoutAction) -> Void)?
+  let review: Review?
   @State private var selection = LineSelection()
   private let language: CodeLanguage?
 
-  init(file: ChangedFile, hunks: [FileDifference.Hunk], isBusy: Bool, edit: ((_ action: CheckoutAction) -> Void)?) {
+  init(file: ChangedFile, hunks: [FileDifference.Hunk], isBusy: Bool, edit: ((_ action: CheckoutAction) -> Void)?, review: Review?) {
     self.file = file
     self.hunks = hunks
     self.isBusy = isBusy
     self.edit = edit
+    self.review = review
     language = CodeLanguage(path: file.path)
   }
 
-  private struct Row: Identifiable {
-    enum Kind {
-      case heading
-      case line(Int)
-      case end
-    }
-    let id: Int
-    let hunk: Int
-    let kind: Kind
+  private enum Row: Hashable, Identifiable {
+    case heading(Int)
+    case line(CommentPlacement.Line)
+    case end(Int)
+    /// Above the lines when it isn’t about one of them any more.
+    case comment(ReviewComment.ID, isApart: Bool)
+    case editor(ReviewModel.Editor, isApart: Bool)
+    var id: Self { self }
   }
 
-  private var rows: [Row] {
-    hunks.indices.flatMap { hunk in ([.heading] + hunks[hunk].lines.indices.map(Row.Kind.line) + [.end]).map { (hunk, $0) } }.enumerated()
-      .map { Row(id: $0.offset, hunk: $0.element.0, kind: $0.element.1) }
+  private func rows(with remarks: Remarks) -> [Row] {
+    remarks.apart
+      + hunks.indices.flatMap { hunk in
+        [.heading(hunk)]
+          + hunks[hunk].lines.indices.flatMap { index in
+            let line = CommentPlacement.Line(hunk: hunk, index: index)
+            return [.line(line)] + (remarks.byLine[line] ?? [])
+          } + [.end(hunk)]
+      }
+  }
+
+  /// The comments on this file and the editors that are open in it, by the line they belong to.
+  private struct Remarks {
+    var byLine: [CommentPlacement.Line: [Row]] = [:]
+    var apart: [Row] = []
+    var comments: [ReviewComment.ID: ReviewComment] = [:]
+  }
+
+  private var remarks: Remarks {
+    var remarks = Remarks()
+    guard let review else { return remarks }
+    let placement = CommentPlacement(hunks)
+    let add = { (place: ReviewComment.Place, row: (_ isApart: Bool) -> Row) in
+      if let line = placement.line(of: place) {
+        remarks.byLine[line, default: []].append(row(false))
+      } else {
+        remarks.apart.append(row(true))
+      }
+    }
+    for comment in review.comments where comment.place.path == file.path {
+      remarks.comments[comment.id] = comment
+      let editor = ReviewModel.Editor.existing(comment.id)
+      let isEdited = review.model.openEditors.contains(editor)
+      add(comment.place) { isEdited ? .editor(editor, isApart: $0) : .comment(comment.id, isApart: $0) }
+    }
+    for editor in review.model.openEditors {
+      if case .new(review.subject, let place) = editor, place.path == file.path { add(place) { .editor(editor, isApart: $0) } }
+    }
+    return remarks
+  }
+
+  /// Nil until the lines of its file are there.
+  private func pickedRow(among remarks: Remarks) -> Row? {
+    guard let picked = review?.model.pickedComment, remarks.comments[picked] != nil else { return nil }
+    return ([remarks.apart] + remarks.byLine.values).joined().first { if case .comment(picked, _) = $0 { true } else { false } }
   }
 
   var body: some View {
-    ScrollView {
-      LazyVStack(alignment: .leading, spacing: 0) {
-        ForEach(rows) { row in
-          switch row.kind {
-          case .heading: heading(row.hunk)
-          case .line(let index): line(index, in: row.hunk).modifier(HunkEdge())
-          case .end:
-            UnevenRoundedRectangle(bottomLeadingRadius: 7, bottomTrailingRadius: 7).stroke(Color(nsColor: .separatorColor)).frame(height: 8)
-              .mask(alignment: .bottom) { Rectangle().padding(.top, 1).padding([.horizontal, .bottom], -1) }.padding(.bottom, 12)
+    let remarks = remarks
+    ScrollViewReader { proxy in
+      ScrollView {
+        LazyVStack(alignment: .leading, spacing: 0) {
+          ForEach(rows(with: remarks)) { row in
+            switch row {
+            case .heading(let hunk): heading(hunk)
+            case .line(let place): line(place.index, in: place.hunk).modifier(HunkEdge())
+            case .comment(let id, let isApart):
+              if let review, let comment = remarks.comments[id] {
+                CommentCard(comment: comment, review: review, isApart: isApart).modifier(HunkEdge(isShown: !isApart))
+              }
+            case .editor(let editor, let isApart):
+              if let review { CommentEditor(editor: editor, model: review.model).modifier(HunkEdge(isShown: !isApart)) }
+            case .end:
+              UnevenRoundedRectangle(bottomLeadingRadius: 7, bottomTrailingRadius: 7).stroke(Color(nsColor: .separatorColor)).frame(
+                height: 8
+              ).mask(alignment: .bottom) { Rectangle().padding(.top, 1).padding([.horizontal, .bottom], -1) }.padding(.bottom, 12)
+            }
           }
-        }
-      }.padding(.horizontal, 14)
+        }.padding(.horizontal, 14)
+      }.onChange(of: pickedRow(among: remarks), initial: true) { _, row in if let row { proxy.scrollTo(row, anchor: .center) } }
     }.onChange(of: file.id) { selection = LineSelection() }.onChange(of: hunks) { selection = LineSelection() }
   }
 
   @ViewBuilder private func line(_ index: Int, in hunk: Int) -> some View {
     let (lines, picked) = (hunks[hunk].lines, selection.lines(in: hunk))
     let line = DifferenceLine(line: lines[index], language: language)
-    if edit == nil {
+    if let review, let place = lines[index].place(in: file.path) {
+      CommentableLine(identifier: "line-\(hunk)-\(index)") {
+        review.model.toggleEditor(at: place, of: review.subject)
+      } content: {
+        line
+      }
+    } else if edit == nil {
       line
     } else {
       let isPicked = picked.contains(index)
@@ -171,12 +231,16 @@ private struct HunkList: View {
 }
 
 private struct HunkEdge: ViewModifier {
+  var isShown = true
+
   func body(content: Content) -> some View {
     content.overlay {
-      HStack {
-        Divider()
-        Spacer()
-        Divider()
+      if isShown {
+        HStack {
+          Divider()
+          Spacer()
+          Divider()
+        }.allowsHitTesting(false)
       }
     }
   }

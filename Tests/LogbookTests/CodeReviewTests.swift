@@ -45,6 +45,18 @@ final class CodeReviewTests: XCTestCase {
     assertMailboxError(try store.changeComment(second.id, to: "Gone"), "This comment no longer exists.", notFound: true)
   }
 
+  func testASecondReviewHasOnlyWhatIsNew() throws {
+    try comment("First")
+    _ = try store.sendReview(of: subject, toWork: work.id)
+    let first = try store.reviews().comments[0]
+    fixture.clock.set(fixture.clock().addingTimeInterval(60))
+    try comment("Second")
+    let message = try XCTUnwrap(store.sendReview(of: subject, toWork: work.id))
+    XCTAssertTrue(message.text.contains("There is 1 comment."), message.text)
+    XCTAssertTrue(message.text.contains("Second"))
+    XCTAssertEqual(try store.reviews().comments[0], first)
+  }
+
   func testOnlyTheCommentsOfTheBranchAreSent() throws {
     try comment("Here")
     try comment("Elsewhere", of: .init(repositoryPath: subject.repositoryPath, branch: "other"))
@@ -56,7 +68,9 @@ final class CodeReviewTests: XCTestCase {
   }
 
   func testASessionWithoutAnInboxReadsItsReviewItself() throws {
+    XCTAssertEqual(try store.reachableWork(), [fixture.sender.id, work.id])
     try store.setMessagingEnabled(false)
+    XCTAssertEqual(try store.reachableWork(), [])
     try comment("Here")
     XCTAssertNil(try store.sendReview(of: subject, toWork: work.id))
     XCTAssertEqual(try store.review(ofWork: work.id).comments.map(\.text), ["Here"])
@@ -83,6 +97,23 @@ final class CodeReviewTests: XCTestCase {
     XCTAssertTrue(message.text.contains("The other 4 did not fit here."), String(message.text.suffix(400)))
     XCTAssertTrue(message.text.hasSuffix("with workId \(work.id)."))
     XCTAssertEqual(try store.review(ofWork: work.id).comments.count, 9)
+  }
+
+  func testAMessageNeverGetsTooLongForTheInbox() throws {
+    let ids = try (1...6).map { try comment("Here", line: $0).id }
+    // In small steps, so that one of them ends just below the limit.
+    for length in stride(from: 2_900, through: 3_300, by: 20) {
+      for id in ids { try store.changeComment(id, to: String(repeating: "a", count: length)) }
+      let text = ReviewMessage.text(try store.reviews().comments, of: subject, for: work.id)
+      XCTAssertLessThanOrEqual(text.utf8.count, LogbookStore.maximumMessageBytes, "\(length)")
+    }
+  }
+
+  func testTheSessionThatGotAReviewFindsItWhereverTheBranchIs() throws {
+    let elsewhere = ReviewSubject(repositoryPath: "/moved", branch: "renamed")
+    try comment("Here", of: elsewhere)
+    _ = try store.sendReview(of: elsewhere, toWork: work.id)
+    XCTAssertEqual(try store.review(ofWork: work.id).comments.map(\.text), ["Here"])
   }
 
   func testAnAgentAsksForAReviewAndIsToldWhenItIsDone() throws {
@@ -114,7 +145,9 @@ final class CodeReviewTests: XCTestCase {
     XCTAssertEqual(solved.answer, .init(harness: "codex", text: nil, commit: "4c1d2e3", isSolved: true, answeredAt: fixture.clock()))
     XCTAssertEqual(try store.reviews().comments.map(\.isSolved), [true, false])
     XCTAssertThrowsError(try answer(question.id, work.id, "", nil, false), "It says nothing")
-    XCTAssertThrowsError(try answer(question.id, work.id, nil, "HEAD", true))
+    for name in ["4c1d2e", "topic/1", String(repeating: "a", count: 65)] {
+      XCTAssertThrowsError(try answer(question.id, work.id, nil, name, true), name)
+    }
     assertMailboxError(try answer(draft.id, work.id, nil, nil, true), "This work has no such comment", notFound: true)
     assertMailboxError(try answer(question.id, fixture.sender.id, nil, nil, true), "This work has no such comment", notFound: true)
     // Another session takes the branch over.
@@ -152,11 +185,24 @@ final class CodeReviewTests: XCTestCase {
     XCTAssertNil(try store.checkRun(in: "/a"))
   }
 
+  func testFindsTheChecksOfACheckoutByAnyPathThatLeadsToIt() throws {
+    let root = try makeTemporaryDirectory(prefix: "CheckRuns")
+    addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+    let (folder, link) = (root.appendingPathComponent("folder"), root.appendingPathComponent("link"))
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: folder)
+    for (written, read) in [(folder.path, link.path), (link.path, folder.path)] {
+      let run = CheckRun(checkout: written, head: written, startedAt: fixture.clock(), commands: ["make"])
+      try store.save(run)
+      XCTAssertEqual(try store.checkRun(in: read), run)
+    }
+  }
+
   func testRefusesCommentsThatSayNothingOrTooMuch() throws {
     for text in ["", " \n", "a\0", String(repeating: "a", count: LogbookStore.maximumCommentBytes + 1)] {
       XCTAssertThrowsError(try comment(text), String(text.prefix(5)))
     }
-    for line in 0..<LogbookStore.maximumComments { try store.withDatabase { _ in if line == 0 { _ = try comment("Here") } } }
+    try comment("Here")
     try store.withDatabase { database in
       try store.executeRaw(
         database,
@@ -180,7 +226,7 @@ final class CodeReviewTests: XCTestCase {
     let comment = ReviewComment(
       id: "1", subject: subject, place: .init(path: "a", isRemoved: true, line: 2, code: String(repeating: "x", count: 300)), text: "Why?",
       createdAt: fixture.clock())
-    XCTAssertEqual(ReviewMessage.text(comment), "a, removed line 2:\n> \(String(repeating: "x", count: 200))…\nWhy?\ncommentId: 1")
+    XCTAssertEqual(ReviewMessage.quoted(comment), "a, removed line 2:\n> \(String(repeating: "x", count: 200))…\nWhy?")
   }
 
   func testKeepsTheLastChecksOfACheckout() throws {

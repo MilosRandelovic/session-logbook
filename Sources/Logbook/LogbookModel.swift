@@ -141,6 +141,7 @@ struct CleanupPresentation: Identifiable {
   private(set) var skippedClaimReasons: [String: String] = [:]
   private var reviewedBasis = ScanBasis([])
   private let reviewService: ClaimReviewService?
+  let reviews: ReviewModel
   private let store: LogbookStore
   private let discovery: any WorkDiscovering
   private let harnessActivityDiscovery: any HarnessActivityDiscovering
@@ -200,8 +201,12 @@ struct CleanupPresentation: Identifiable {
   package init(
     runtime: LogbookRuntime, store: LogbookStore, discovery: any WorkDiscovering, harnessActivityDiscovery: any HarnessActivityDiscovering,
     configuration: ConfigurationStore, findRepositories: @escaping @Sendable (_ folder: URL) throws -> [String],
-    reviewService: ClaimReviewService? = nil
+    queueCodex: @escaping @Sendable (_ sessionID: String, _ notice: String) throws -> Bool, reviewService: ClaimReviewService? = nil
   ) {
+    let notify = { @Sendable (message: SessionMessage) in
+      if message.recipient.harness == WakeHarness.codex.rawValue { try store.deliverCodexMessage(message, queue: queueCodex) }
+    }
+    reviews = ReviewModel(store: store, notify: notify)
     self.configuration = configuration
     self.findRepositories = findRepositories
     self.reviewService = reviewService
@@ -376,6 +381,9 @@ struct CleanupPresentation: Identifiable {
     } catch is CancellationError { return } catch { errorMessage = error.localizedDescription }
     do { try await ownedBackgroundTask { [store] in try store.maintainMailbox() } } catch is CancellationError { return } catch {
       errorMessage = [errorMessage, "Message cleanup: \(error.localizedDescription)"].compactMap { $0 }.joined(separator: "\n")
+    }
+    do { try await reviews.refresh() } catch is CancellationError { return } catch {
+      errorMessage = [errorMessage, "Reviews: \(error.localizedDescription)"].compactMap { $0 }.joined(separator: "\n")
     }
   }
 

@@ -41,12 +41,13 @@ struct CheckoutEntry: Identifiable, Equatable, Sendable {
 
 extension CheckoutEntry {
   /// Who works here and how it is going, in a few words.
-  func summary(at date: Date) -> String {
+  func summary(at date: Date, askingHarness: String? = nil) -> String {
     switch status.location {
     case .outsideWorkspaces: return "Outside the workspaces"
     case .unreachable: return "Its folder is gone"
     case .inWorkspace: break
     }
+    if let askingHarness { return "\(askingHarness.displayHarnessName), asked for a review" }
     if isActive(at: date), let harness = harness(at: date) { return "\(harness.displayHarnessName), working" }
     if let claim = claims.first {
       let state = claim.isStale(at: date) ? "quiet since \(claim.lastActivityAt.briefly(at: date))" : claim.status.rawValue

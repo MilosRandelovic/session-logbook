@@ -75,6 +75,7 @@ struct PlaceView: View {
 
   private var defaultBranch: String? { repository.status?.defaultBranch }
   private var offered: [RepositoryBrowser.Section] { repository.sections(of: place, inOwnTab: isInOwnTab) }
+  private var claims: [WorkItem] { place.checkout?.claims ?? [] }
   private var shown: RepositoryBrowser.Section { browser.shownSection(of: offered) }
 
   var body: some View {
@@ -109,7 +110,10 @@ struct PlaceView: View {
           editor.request(.cancel(unfinished), in: checkout.id, of: model.workspaces)
         }
       }
-      if shown == .comparison { expectedConflicts }
+      if shown == .comparison {
+        expectedConflicts
+        if let review { reviewBar(review) }
+      }
       content.feedback(of: place.checkout ?? repository.main, in: repository, model: model, browser: browser, editor: editor)
       if let contents, let checkout = place.checkout, contents.canCommit {
         Divider()
@@ -119,6 +123,17 @@ struct PlaceView: View {
       }
     }
   }
+
+  @ViewBuilder private func reviewBar(_ review: Review) -> some View {
+    if let failure = review.model.failure {
+      FailureNote(text: failure) { review.model.dismissFailure() }.padding(12)
+      Divider()
+    }
+    ReviewBar(review: review, claims: claims, date: model.activityEvaluationDate)
+  }
+
+  /// Also for the default branch: a session that works on it can have asked, and wants an answer.
+  private var review: Review? { model.reviews.subject(of: place, in: repository).map { Review(model: model.reviews, subject: $0) } }
 
   /// What File Status shows, while it is shown.
   private var contents: ChangesBrowser.Contents? {
@@ -190,7 +205,7 @@ struct PlaceView: View {
     } else if let defaultBranch, !repository.isDefaultBranch(place.branchName) {
       ChangesView(
         browser: browser.compared, source: comparisonSource, heading: "Changed against \(defaultBranch)", workspaces: model.workspaces,
-        revision: model.scanRevision, date: date, preferences: preferences, inspect: { browser.inspections = [$0] })
+        revision: model.scanRevision, date: date, preferences: preferences, review: review, inspect: { browser.inspections = [$0] })
     } else {
       ContentUnavailableView(
         "This Is \(defaultBranch ?? "the Default Branch")", systemImage: "arrow.triangle.branch",

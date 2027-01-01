@@ -152,7 +152,8 @@ struct RepositorySidebar: View {
     let isCollapsed = state.collapsedRepositories.contains(repository.id)
     RepositoryRow(
       repository: repository, date: model.activityEvaluationDate, hasWorktrees: !row.worktrees.isEmpty, isExpanded: !isCollapsed,
-      isSelected: shown == main, toggle: { state.toggle(repository: repository) }, select: { select(repository.path, of: repository) },
+      isSelected: shown == main, isAskingForReview: model.reviews.openRequest(of: repository.main?.claims ?? []) != nil,
+      toggle: { state.toggle(repository: repository) }, select: { select(repository.path, of: repository) },
       open: { open(repository, repository.path) }
     ).id(main).contextMenu {
       Button("Open in Tab") { open(repository, repository.path) }
@@ -167,7 +168,8 @@ struct RepositorySidebar: View {
         let subject = RepositoryBrowser.Subject(repository: repository.id, place: worktree.id)
         WorktreeRow(
           worktree: worktree, repository: repository, date: model.activityEvaluationDate, isSelected: shown == subject,
-          select: { select(worktree.id, of: repository) }, open: { open(repository, worktree.id) }
+          askingHarness: model.reviews.askingHarness(among: worktree.claims), select: { select(worktree.id, of: repository) },
+          open: { open(repository, worktree.id) }
         ).id(subject).contextMenu {
           Button("Open in Tab") { open(repository, worktree.id) }
           Divider()
@@ -297,6 +299,7 @@ private struct RepositoryRow: View {
   let hasWorktrees: Bool
   let isExpanded: Bool
   let isSelected: Bool
+  let isAskingForReview: Bool
   let toggle: () -> Void
   let select: () -> Void
   let open: () -> Void
@@ -305,7 +308,10 @@ private struct RepositoryRow: View {
 
   var body: some View {
     SelectableRow(isSelected: isSelected, indentation: 25, identifier: "repository-\(repository.id)", select: select, open: open) {
-      SidebarRow(title: repository.name, detail: repository.summary, showsBranch: repository.main != nil, isSelected: isSelected) {
+      SidebarRow(
+        title: repository.name, detail: repository.summary + (isAskingForReview ? ", review requested" : ""),
+        showsBranch: repository.main != nil, isSelected: isSelected
+      ) {
         Image(systemName: hasProblem ? "exclamationmark.triangle" : "folder").foregroundStyle(hasProblem ? .orange : .secondary)
       } badges: {
         if let main = repository.main {
@@ -329,13 +335,18 @@ struct WorktreeRow: View {
   let repository: RepositoryEntry
   let date: Date
   let isSelected: Bool
+  /// That of a session that waits for a review here.
+  var askingHarness: String?
   var indentation: CGFloat = 31
   let select: () -> Void
   var open: (() -> Void)?
 
   var body: some View {
     SelectableRow(isSelected: isSelected, indentation: indentation, identifier: "worktree-\(worktree.id)", select: select, open: open) {
-      SidebarRow(title: worktree.branchName, detail: worktree.summary(at: date), showsBranch: false, isSelected: isSelected) {
+      SidebarRow(
+        title: worktree.branchName, detail: worktree.summary(at: date, askingHarness: askingHarness), showsBranch: false,
+        isSelected: isSelected
+      ) {
         if let harness = worktree.harness(at: date) {
           HarnessMark(harness: harness, size: 18)
         } else {

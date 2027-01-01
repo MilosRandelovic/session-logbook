@@ -14,6 +14,7 @@ A **workspace** is a folder and the repositories listed under it. A **theme** is
 - A search with ⌘K for repositories, worktrees, sessions and branches with unfinished work, which opens what you pick in a tab
 - A `logbook` command that opens the repository or worktree you are in
 - Staging by file, hunk or line, and committing, pulling, pushing, merging and stashing, with undo for what you discard or commit
+- Reviews of what an agent did on a branch, with comments on its lines that go to the session and come back answered
 - A history search over messages, authors, paths and contents, and the commit each line of a file comes from
 - Conflicts shown before a merge starts, and solved side by side
 - New branches in worktrees of their own
@@ -173,6 +174,12 @@ Conflicts are listed first in **File Status**. Each shows both versions of every
 ### Branches and worktrees
 
 **Branch**, and the **+** beside **Checkouts** and **Branches** in an opened repository, make a branch. It gets a worktree of its own unless you choose otherwise, named after the last part of the branch's name. Git is told to leave that folder out of the main checkout's changes, without changing `.gitignore`. Right-click a branch to check it out, in the main checkout or in a worktree, or to merge it.
+
+### Review what an agent did
+
+**Against main** is where you review a branch. Click a line to comment on it, and tick the files you have looked at; a file you ticked is new again once the branch changes it further. A session can ask for a review with a note about what to look at, which appears above the files and beside its worktree.
+
+Nothing you write reaches the session before you press **Send Comments**. They arrive as one message in its [inbox](#cross-harness-messages-preview), and a session without an open inbox finds them when it reads its review. Its answers appear under your comments, with the commit that solved each. **Finish Without Comments** tells it that you have none. When no session works on the branch, **Copy Comments** takes them to the clipboard.
 
 ### Stashes
 

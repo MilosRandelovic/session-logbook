@@ -228,7 +228,10 @@ private struct RepositoryTabSidebar<BranchMenu: View>: View {
     switch row {
     case .checkout(let checkout) where checkout.id == repository.path:
       SelectableRow(isSelected: isSelected, indentation: 20, identifier: "checkout-main", select: select) {
-        SidebarRow(title: row.title, detail: "Main checkout", showsBranch: false, isSelected: isSelected) {
+        SidebarRow(
+          title: row.title, detail: "Main checkout" + (model.reviews.openRequest(of: checkout.claims) != nil ? ", review requested" : ""),
+          showsBranch: false, isSelected: isSelected
+        ) {
           Image(systemName: "folder").foregroundStyle(.secondary)
         } badges: {
           if let harness = checkout.harness(at: date) { HarnessMark(harness: harness, size: 16).help(harness.displayHarnessName) }
@@ -236,8 +239,10 @@ private struct RepositoryTabSidebar<BranchMenu: View>: View {
         }
       }.contextMenu { checkoutActions(checkout) }
     case .checkout(let checkout):
-      WorktreeRow(worktree: checkout, repository: repository, date: date, isSelected: isSelected, indentation: 20, select: select)
-        .contextMenu { checkoutActions(checkout) }
+      WorktreeRow(
+        worktree: checkout, repository: repository, date: date, isSelected: isSelected,
+        askingHarness: model.reviews.askingHarness(among: checkout.claims), indentation: 20, select: select
+      ).contextMenu { checkoutActions(checkout) }
     case .session(let session):
       SelectableRow(isSelected: isSelected, indentation: 20, identifier: "session-\(session.id)", select: select) {
         SidebarRow(title: row.title, detail: session.summary(at: date), showsBranch: false, isSelected: isSelected) {

@@ -59,7 +59,8 @@ package enum LiveDependencies {
     return LogbookModel(
       runtime: runtime, store: store, discovery: gitDiscovery(runtime: runtime),
       harnessActivityDiscovery: harnessDiscovery(runtime: runtime), configuration: configuration,
-      findRepositories: { try GitDiscovery(runtime: runtime).repositories(below: $0) }, reviewService: claimReviewService)
+      findRepositories: { try GitDiscovery(runtime: runtime).repositories(below: $0) },
+      queueCodex: { try queueCodex(sessionID: $0, notice: $1, runtime: runtime) }, reviewService: claimReviewService)
   }
 
   @MainActor package static func makeWorkspaceSettings(changed: @escaping @MainActor () async -> Void) -> WorkspaceSettingsModel {

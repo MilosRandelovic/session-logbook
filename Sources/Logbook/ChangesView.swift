@@ -18,6 +18,8 @@ struct ChangesView: View {
   let preferences: UserDefaults
   /// The files in which something was found that is looked for.
   var found: Set<String> = []
+  /// The review of these changes, where they are to be commented on.
+  var review: Review?
   /// Shows where the lines of a file come from, where that is offered.
   var inspect: ((_ inspection: FileInspection) -> Void)?
   @FocusState private var isListFocused: Bool
@@ -89,9 +91,13 @@ struct ChangesView: View {
               if let commit = contents.commit {
                 CommitMessage(commit: commit, date: date)
               } else {
-                listHeading(heading, contents.files.count.counted("file"))
+                listHeading(heading, review.map { viewedCount(contents, $0) } ?? contents.files.count.counted("file"))
               }
               rows(contents.files)
+            }
+            if let review, !review.comments.isEmpty {
+              listHeading("Comments", "\(review.comments.count)").padding(.top, 8)
+              CommentList(review: review, paths: Set(contents.files.map(\.path)), select: show)
             }
             if let comparison = contents.comparison, comparison.ahead > 0 { commits(of: comparison) }
           }.padding(8)
@@ -100,10 +106,11 @@ struct ChangesView: View {
         } picked: {
           browser.file?.id
         } pick: {
+          review?.model.pickedComment = nil
           browser.pickedFile = $0
         }.onKeyPress(.space) {
-          guard let file = browser.file, let edit, contents.canToggle(file) else { return .ignored }
-          toggle(file, edit)
+          guard let file = browser.file, let box = box(of: file), contents.canToggle(file), !isBusy else { return .ignored }
+          box.toggle()
           return .handled
         }
       }
@@ -136,14 +143,43 @@ struct ChangesView: View {
         ? (file.kind == .conflicted ? .conflict : .solved)
         : contents?.comparison?.conflicts.contains(file.path) == true ? .expected : found.contains(file.path) ? .found : nil
       ChangedFileRow(
-        file: file, mark: mark, isSelected: browser.file?.id == file.id, isBusy: isBusy,
-        toggle: canToggle && !areConflicts ? edit.map { edit in { toggle(file, edit) } } : nil,
+        file: file, mark: mark, commentCount: review?.comments.count { !$0.isSolved && $0.place.path == file.path } ?? 0,
+        isSelected: browser.file?.id == file.id, isBusy: isBusy, box: canToggle && !areConflicts ? box(of: file) : nil,
         discard: edit.flatMap { edit in file.canBeDiscarded ? { edit(.discard([file])) } : nil }, inspect: inspection(of: file)
       ) {
         isListFocused = true
+        review?.model.pickedComment = nil
         browser.pickedFile = file.id
       }
     }
+  }
+
+  /// Stages a file, or says that it was looked at.
+  private func box(of file: ChangedFile) -> ChangedFileRow.Box? {
+    if let edit {
+      return .init(
+        name: "Staged", isOn: file.isStaged, help: file.isStaged ? "Leave out of the next commit" : "Stage for the next commit",
+        command: file.isStaged ? "Unstage" : "Stage"
+      ) { toggle(file, edit) }
+    }
+    guard let review, let content = contents?.comparison?.contents[file.path] else { return nil }
+    let isViewed = review.model.isViewed(file.path, contents: content, of: review.subject)
+    return .init(
+      name: "Viewed", isOn: isViewed, help: isViewed ? "Mark as not viewed" : "Mark as viewed, until it changes",
+      command: isViewed ? "Mark as Not Viewed" : "Mark as Viewed"
+    ) { review.model.setViewed(!isViewed, file.path, contents: content, of: review.subject) }
+  }
+
+  private func viewedCount(_ contents: ChangesBrowser.Contents, _ review: Review) -> String {
+    let viewed = contents.files.count {
+      review.model.isViewed($0.path, contents: contents.comparison?.contents[$0.path], of: review.subject)
+    }
+    return "\(viewed) of \(contents.files.count) viewed"
+  }
+
+  private func show(_ comment: ReviewComment) {
+    review?.model.pickedComment = comment.id
+    browser.pickedFile = .init(path: comment.place.path)
   }
 
   private func inspection(of file: ChangedFile) -> (() -> Void)? {
@@ -198,7 +234,7 @@ struct ChangesView: View {
       } else if contents != nil, let source, let file = browser.file {
         DifferenceView(
           file: file, subject: .init(source: source, file: file.id), difference: browser.difference, isBusy: isBusy, edit: edit,
-          inspect: inspection(of: file))
+          review: review, inspect: inspection(of: file))
       } else {
         Color.clear
       }
@@ -275,27 +311,38 @@ private struct ChangedFileRow: View {
     case found
   }
 
+  /// What can be said of a file with a checkbox.
+  struct Box {
+    let name: String
+    let isOn: Bool
+    let help: String
+    /// As the context menu calls it.
+    let command: String
+    let toggle: () -> Void
+  }
+
   let file: ChangedFile
   let mark: Mark?
+  /// Of comments that are still to be solved.
+  let commentCount: Int
   let isSelected: Bool
   let isBusy: Bool
-  /// Stages or unstages it, where that is offered.
-  let toggle: (() -> Void)?
+  let box: Box?
   let discard: (() -> Void)?
   let inspect: (() -> Void)?
   let select: () -> Void
 
   var body: some View {
     HStack(spacing: 0) {
-      if let toggle {
-        Toggle(file.path, isOn: Binding(get: { file.isStaged }, set: { _ in toggle() })).toggleStyle(.checkbox).labelsHidden().disabled(
+      if let box {
+        Toggle(file.path, isOn: Binding(get: { box.isOn }, set: { _ in box.toggle() })).toggleStyle(.checkbox).labelsHidden().disabled(
           isBusy
-        ).help(file.isStaged ? "Leave out of the next commit" : "Stage for the next commit").accessibilityLabel("Staged: \(file.path)")
-          .accessibilityIdentifier("toggle-" + file.identifier).padding(.leading, 6)
+        ).help(box.help).accessibilityLabel("\(box.name): \(file.path)").accessibilityIdentifier("toggle-" + file.identifier).padding(
+          .leading, 6)
       }
       content
     }.background(isSelected ? Color.accentColor.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 6)).contextMenu {
-      if let toggle { Button(file.isStaged ? "Unstage" : "Stage", action: toggle).disabled(isBusy) }
+      if let box { Button(box.command, action: box.toggle).disabled(isBusy) }
       if let discard {
         Button(file.kind == .untracked ? "Discard New \(file.isFolder ? "Folder" : "File")" : "Discard Changes", action: discard).disabled(
           isBusy)
@@ -312,7 +359,8 @@ private struct ChangedFileRow: View {
       case .found: ", has what you search for"
       case .conflict, nil: file.isStaged ? ", staged" : ""
       }
-    return "\(file.path), \(file.kind.name)\(state)"
+    let comments = commentCount == 0 ? "" : ", " + commentCount.counted("comment")
+    return "\(file.path), \(file.kind.name)\(state)\(comments)"
   }
 
   private var letter: some View {
@@ -324,7 +372,7 @@ private struct ChangedFileRow: View {
       switch mark {
       case .conflict: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).frame(width: 16)
       case .solved: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).frame(width: 16)
-      case .expected, .found, nil: if toggle == nil { letter }
+      case .expected, .found, nil: if box == nil { letter }
       }
       ViewThatFits(in: .horizontal) {
         HStack(spacing: 7) {
@@ -341,8 +389,14 @@ private struct ChangedFileRow: View {
           Color.orange.opacity(0.14), in: Capsule()
         ).fixedSize()
       }
+      if commentCount > 0 {
+        HStack(spacing: 3) {
+          Image(systemName: "bubble.left").imageScale(.small)
+          Text("\(commentCount)")
+        }.font(.callout.weight(.medium)).foregroundStyle(Color.accentColor).fixedSize()
+      }
       if let lines = file.lines { LineCounts(lines: lines) }
-      if toggle != nil || mark == .solved { letter }
+      if box != nil || mark == .solved { letter }
     }.padding(.horizontal, 6).frame(height: 26).contentShape(Rectangle()).onTapGesture(perform: select).help(
       file.previousPath.map { "\($0) → \(file.path)" } ?? file.path
     ).accessibilityElement(children: .ignore).accessibilityLabel(spokenText).accessibilityAddTraits(

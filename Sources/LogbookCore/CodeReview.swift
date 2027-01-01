@@ -83,6 +83,12 @@ public struct ViewedFile: Codable, Hashable, Sendable {
   public let path: String
   /// What the branch changes in it, as `Comparison.contents` names it.
   public let contents: String
+
+  public init(subject: ReviewSubject, path: String, contents: String) {
+    self.subject = subject
+    self.path = path
+    self.contents = contents
+  }
 }
 
 /// Everything that is kept about reviews.
@@ -376,7 +382,7 @@ public enum ReviewMessage {
     var text =
       "I reviewed \(subject.branch) in \(name). \(comments.count == 1 ? "There is 1 comment." : "There are \(comments.count) comments.")"
     for (index, comment) in comments.enumerated() {
-      let part = "\n\n" + self.text(comment)
+      let part = "\n\n\(quoted(comment))\ncommentId: \(comment.id)"
       let omission = "\n\nThe other \(comments.count - index) did not fit here."
       guard text.utf8.count + part.utf8.count + omission.utf8.count + ending.utf8.count <= LogbookStore.maximumMessageBytes else {
         text += omission
@@ -388,14 +394,9 @@ public enum ReviewMessage {
   }
 
   /// One comment with the line it is about.
-  public static func text(_ comment: ReviewComment) -> String {
+  public static func quoted(_ comment: ReviewComment) -> String {
     let place = comment.place
     let code = place.code.count > 200 ? place.code.prefix(200) + "…" : place.code[...]
-    return """
-      \(place.path), \(place.isRemoved ? "removed line" : "line") \(place.line):
-      > \(code)
-      \(comment.text)
-      commentId: \(comment.id)
-      """
+    return "\(place.path), \(place.isRemoved ? "removed line" : "line") \(place.line):\n> \(code)\n\(comment.text)"
   }
 }

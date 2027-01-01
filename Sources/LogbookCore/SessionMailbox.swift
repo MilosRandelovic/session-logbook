@@ -225,6 +225,9 @@ extension LogbookStore {
     }
   }
 
+  /// The claims of sessions that a message can be sent to now. There are none while messages are switched off, which closes every inbox.
+  public func reachableWork() throws -> Set<String> { try withDatabase { Set(try readContacts($0).map(\.workID)) } }
+
   public func mailboxContacts() throws -> [MailboxContact] {
     let contacts = try withMailboxDatabase { database in
       try withImmediateTransaction(database) {

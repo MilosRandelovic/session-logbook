@@ -346,7 +346,8 @@ final class SessionMailboxTests: XCTestCase {
       runtime: fixtureRuntime, store: store, discovery: FixtureEmptyDiscovery(), harnessActivityDiscovery: FixtureEmptyHarnessDiscovery())
     await model.refresh()
     XCTAssertEqual(Set(model.items.map(\.id)), [fixture.sender.id, fixture.recipient.id])
-    XCTAssertEqual(model.errorMessage, "Message cleanup: attempt to write a readonly database")
+    XCTAssertEqual(
+      model.errorMessage, "Message cleanup: attempt to write a readonly database\nReviews: attempt to write a readonly database")
     XCTAssertFalse(model.isRefreshing)
   }
 
