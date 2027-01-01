@@ -123,9 +123,9 @@ struct PlaceView: View {
         }.pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityIdentifier("repository-section")
         Spacer()
         Text(shown == .comparison ? comparisonNote : note).foregroundStyle(.secondary).lineLimit(1).accessibilityIdentifier("place-note")
-        if shown == .history {
-          SearchField(prompt: "Message, author, path or contents", text: $browser.searchedText, identifier: "history-search").frame(
-            minWidth: 160, maxWidth: 260
+        if shown == .history || shown == .changes {
+          SearchField(prompt: "Message, author, path or contents", text: searchedText, identifier: "history-search").frame(
+            minWidth: 90, maxWidth: 260
           ).onExitCommand { browser.searchedText = "" }
         }
       }.padding(.horizontal, 16).frame(height: 44)
@@ -150,6 +150,17 @@ struct PlaceView: View {
       }
     }.confirmsDeletion(in: model.reviews).confirmsChecks(
       of: model.checks, in: place.checkout, workspaces: model.workspaces, preferences: preferences)
+  }
+
+  /// What is looked for is found in the history, also when File Status was shown.
+  private var searchedText: Binding<String> {
+    Binding {
+      shown == .history ? browser.searchedText : ""
+    } set: { text in
+      guard shown != .history else { return browser.searchedText = text }
+      guard !text.isEmpty else { return }
+      (browser.section, browser.searchedText) = (.history, text)
+    }
   }
 
   /// Asked once for all checkouts, with the main one.

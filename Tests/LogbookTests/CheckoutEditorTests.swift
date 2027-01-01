@@ -594,6 +594,24 @@ import XCTest
     try await window.waitFor("Copy")
     for name in ["toggle-file-notes.txt", "stage-hunk-0", "stage-all", "commit-message"] { XCTAssertNil(window.element(name), name) }
   }
+
+  func testWhatIsLookedForInFileStatusIsFoundInTheHistory() async throws {
+    try await openFileStatus()
+    try await window.waitFor("toggle-file-notes.txt")
+    let prompt = "Message, author, path or contents"
+    window.panel.makeFirstResponder(try window.field(prompt))
+    window.type("in")
+    try await waitUntil { self.browser.section == .history && self.browser.searchedText == "in" }
+    window.type("i")
+    try await waitUntil { self.browser.searchedText == "ini" }
+    try await window.waitFor("Initial commit")
+    try await waitUntil { self.window.element("commit-message") == nil }
+    browser.section = .changes
+    try await window.waitFor("toggle-file-notes.txt")
+    // What is shown here isn’t searched.
+    try await waitUntil { (try? self.window.field(prompt).stringValue) == "" }
+    XCTAssertEqual(browser.searchedText, "ini", "It is there again in the history")
+  }
 }
 
 final class LineSelectionTests: XCTestCase {

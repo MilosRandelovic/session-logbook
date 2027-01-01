@@ -107,6 +107,12 @@ import XCTest
     menu.performActionForItem(at: menu.indexOfItem(withTitle: title))
   }
 
+  /// The field with this prompt.
+  func field(_ prompt: String) throws -> NSTextField {
+    func fields(_ view: NSView) -> [NSTextField] { ((view as? NSTextField).map { [$0] } ?? []) + view.subviews.flatMap(fields) }
+    return try XCTUnwrap(panel.contentView.map(fields)?.first { $0.placeholderString == prompt })
+  }
+
   /// Chooses from the menu of a button, or from a menu in it, without showing it.
   func choose(_ title: String, fromMenu name: String, file: StaticString = #filePath, line: UInt = #line) async throws {
     try await waitUntil(file: file, line: line) { self.item(title, ofMenu: name) != nil }

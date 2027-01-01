@@ -161,7 +161,7 @@ A listed repository that isn't on this Mac has **Clone**, which gets it from tha
 
 ### Find a commit and where a line comes from
 
-The search field above **History** finds commits by their message, author, paths and contents, and by the beginning of their hash. **Search in** narrows that down. What you type is taken literally, in upper or lower case, and marked wherever it was found. Contents are those a commit added or removed.
+The search field above **File Status** and **History** finds commits by their message, author, paths and contents, and by the beginning of their hash. **Search in** narrows that down. What you type is taken literally, in upper or lower case, and marked wherever it was found. Contents are those a commit added or removed.
 
 **Blame**, above a file's changes and in its menu, shows the whole file with the commit each line comes from. Pick a line and choose **Blame Before This Commit** to see what was there before, or **Show Commit** to go to it in the history. **History of This File** lists the commits that changed the file, also those from before it was renamed.
 
