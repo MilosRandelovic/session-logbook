@@ -188,9 +188,9 @@ final class RepositorySyncTests: XCTestCase {
     XCTAssertEqual(try preview("side"), MergePreview(commitCount: 1, fileCount: 2, conflicts: [.init(path: "file", partCount: 2)]))
     XCTAssertEqual(try objects(), before)
     XCTAssertEqual(try status(), [])
-    XCTAssertEqual(try preview("main"), MergePreview(commitCount: 0, fileCount: 0, isFastForward: true))
+    XCTAssertEqual(try preview("main"), MergePreview(commitCount: 0, fileCount: 0))
     try git("switch", "--quiet", "--create", "behind", "HEAD~1")
-    XCTAssertEqual(try preview("side"), MergePreview(commitCount: 1, fileCount: 2, isFastForward: true))
+    XCTAssertEqual(try preview("side"), MergePreview(commitCount: 1, fileCount: 2))
 
     try git("rm", "--quiet", "file")
     try fixture.commit("Delete")

@@ -18,14 +18,11 @@ public struct MergePreview: Equatable, Sendable {
   /// The files that the other branch changed since both were the same.
   public let fileCount: Int
   public let conflicts: [Conflict]
-  /// The branch has no commits of its own, so it can simply move on.
-  public let isFastForward: Bool
 
-  public init(commitCount: Int, fileCount: Int, conflicts: [Conflict] = [], isFastForward: Bool = false) {
+  public init(commitCount: Int, fileCount: Int, conflicts: [Conflict] = []) {
     self.commitCount = commitCount
     self.fileCount = fileCount
     self.conflicts = conflicts
-    self.isFastForward = isFastForward
   }
 }
 
@@ -41,7 +38,7 @@ extension RepositoryReader {
     let commits = try count([tip, "^" + head], at: directory)
     let changed = try changedPaths(["\(head)...\(tip)"], at: directory)
     guard commits > 0, try count([head, "^" + tip], at: directory) > 0 else {
-      return MergePreview(commitCount: commits, fileCount: changed.count, isFastForward: true)
+      return MergePreview(commitCount: commits, fileCount: changed.count)
     }
     let conflicts = try trying(toMerge: tip, into: head, at: directory) { tree, conflicts, storage in
       conflicts.map { path in
