@@ -430,7 +430,7 @@ func runNativeMCP(lines: [[String: Any]], store: LogbookStore, harness: HarnessA
       ]
       let expected: [String: Any] = [
         "count": 1, "entries": [expectedEntry], "scanComplete": false,
-        "scanDiagnostics": ["Workspaces changed during local discovery; retry list_work."],
+        "scanDiagnostics": ["Workspaces changed during local discovery; call the tool again."],
       ]
       for payload in [structured, textPayload] {
         XCTAssertEqual(payload as NSDictionary, expected as NSDictionary, "Fresh fallback payload for selectAlias=\(selectAlias)")

@@ -726,10 +726,10 @@ package struct MCPServer {
         let arguments = try ListWorkArguments(arguments)
         let statuses: Set<WorkStatus>? =
           arguments.status.map { [$0] } ?? (arguments.includeClosed ? nil : Set(WorkStatus.allCases.filter(\.isOpen)))
-        let scan = try effectiveItems(
+        let scan = try localScan(
           evaluatedAt: evaluatedAt, repositoryPath: arguments.repositoryPath, configurationProblem: configurationProblem)
         let items = scan.items.filter { item in
-          (statuses == nil || statuses!.contains(item.status))
+          (scan.repositoryPath == nil || item.repositoryPath == scan.repositoryPath) && (statuses == nil || statuses!.contains(item.status))
             && (arguments.sessionID.map { ActivityReconciler.sameIdentity(item.sessionID, as: $0) } ?? true)
             && (arguments.theme == nil || item.theme == arguments.theme)
         }
@@ -742,7 +742,8 @@ package struct MCPServer {
               + (scan.diagnostics.isEmpty ? "" : " Discovery was incomplete; see scanDiagnostics."), payload: payload))
       default:
         guard
-          try callRepositoryTool(id: id, name: name, arguments: arguments, configurationProblem: configurationProblem)
+          try callRepositoryTool(
+            id: id, name: name, arguments: arguments, evaluatedAt: evaluatedAt, configurationProblem: configurationProblem)
             || callReviewTool(id: id, name: name, arguments: arguments) || callMailboxTool(id: id, name: name, arguments: arguments)
         else { throw LogbookError.invalid("Unknown tool: \(name)") }
       }
@@ -764,34 +765,40 @@ package struct MCPServer {
     }
   }
 
-  private func effectiveItems(evaluatedAt: Date, repositoryPath: String?, configurationProblem: String?) throws -> DiscoveryScan<WorkItem> {
+  /// The repositories as they are now, and every claim with the activity that was found for it.
+  struct LocalScan {
+    var items: [WorkItem]
+    let workspaces: [WorkspaceRoot]
+    var repositories: [RepositoryStatus] = []
+    /// The folder that the path of the caller stands for.
+    var repositoryPath: String?
+    var diagnostics: [String] = []
+  }
+
+  /// Every tool that says something about claims or repositories takes it from here, so that no two disagree.
+  func localScan(evaluatedAt: Date, repositoryPath: String?, configurationProblem: String?) throws -> LocalScan {
     let snapshot = try store.snapshot(repositoryPath: repositoryPath)
-    let items = snapshot.items
     let workspaces = snapshot.workspaces
+    var result = LocalScan(items: snapshot.items, workspaces: workspaces, repositoryPath: snapshot.repositoryPath)
     guard !workspaces.isEmpty else {
-      return DiscoveryScan(
-        items: matchingRepository(items, path: snapshot.repositoryPath),
-        diagnostics: [configurationProblem, "No workspaces configured; local discovery was not run."].compactMap { $0 })
+      result.diagnostics = [configurationProblem, "No workspaces configured; local discovery was not run."].compactMap { $0 }
+      return result
     }
     let gitScan = discovery.waitForScan(in: workspaces)
     let harnessScan = harnessActivityDiscovery.scan(in: workspaces, since: evaluatedAt.addingTimeInterval(-WorkItem.staleInterval))
-    var diagnostics = [configurationProblem].compactMap { $0 } + gitScan.diagnostics + harnessScan.diagnostics
+    result.repositories = gitScan.repositories
+    result.diagnostics = [configurationProblem].compactMap { $0 } + gitScan.diagnostics + harnessScan.diagnostics
     let current = try store.snapshot(repositoryPath: repositoryPath)
-    guard ScanBasis(workspaces) == ScanBasis(current.workspaces) else {
-      diagnostics.append("Workspaces changed during local discovery; retry list_work.")
-      FileHandle.standardError.write(Data((diagnostics.joined(separator: "\n") + "\n").utf8))
-      return DiscoveryScan(items: matchingRepository(current.items, path: current.repositoryPath), diagnostics: diagnostics)
+    if ScanBasis(workspaces) == ScanBasis(current.workspaces) {
+      result.items = ActivityReconciler().merge(
+        items: snapshot.items, discoveries: gitScan.items, harnessActivity: harnessScan.items, workspaces: workspaces,
+        evaluatedAt: evaluatedAt)
+    } else {
+      (result.items, result.repositoryPath) = (current.items, current.repositoryPath)
+      result.diagnostics.append("Workspaces changed during local discovery; call the tool again.")
     }
-    if !diagnostics.isEmpty { FileHandle.standardError.write(Data((diagnostics.joined(separator: "\n") + "\n").utf8)) }
-    return DiscoveryScan(
-      items: matchingRepository(
-        ActivityReconciler().merge(
-          items: items, discoveries: gitScan.items, harnessActivity: harnessScan.items, workspaces: workspaces, evaluatedAt: evaluatedAt),
-        path: snapshot.repositoryPath), diagnostics: diagnostics)
-  }
-
-  private func matchingRepository(_ items: [WorkItem], path: String?) -> [WorkItem] {
-    items.filter { path == nil || $0.repositoryPath == path }
+    if !result.diagnostics.isEmpty { FileHandle.standardError.write(Data((result.diagnostics.joined(separator: "\n") + "\n").utf8)) }
+    return result
   }
 
   func environmentSessionID() -> String? {

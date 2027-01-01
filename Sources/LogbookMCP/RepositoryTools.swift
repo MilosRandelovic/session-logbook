@@ -75,27 +75,32 @@ private struct WorktreePayload: Encodable {
 }
 
 extension MCPServer {
-  func callRepositoryTool(id: JSONValue, name: String, arguments: JSONValue?, configurationProblem: String?) throws -> Bool {
+  func callRepositoryTool(id: JSONValue, name: String, arguments: JSONValue?, evaluatedAt: Date, configurationProblem: String?) throws
+    -> Bool
+  {
     switch name {
     case "list_repositories":
       let arguments = try ToolArguments(arguments, allowedKeys: ["repositoryPath"])
-      let path = try arguments.optionalString("repositoryPath").map(canonicalWorkspacePath)
-      let snapshot = try store.snapshot()
-      let scan = discovery.waitForScan(in: snapshot.workspaces)
-      let claims = snapshot.items.filter(\.status.isOpen)
+      let scan = try localScan(
+        evaluatedAt: evaluatedAt, repositoryPath: arguments.optionalString("repositoryPath"), configurationProblem: configurationProblem)
+      let claims = scan.items.filter(\.status.isOpen)
       let repositories = scan.repositories.filter { repository in
-        path.map { path in ([repository.path] + repository.checkouts.map(\.path)).contains { canonicalWorkspacePath($0) == path } } ?? true
-      }.map { payload(of: $0, claims: claims, workspaces: snapshot.workspaces) }
-      let diagnostics = [configurationProblem].compactMap { $0 } + scan.diagnostics
+        scan.repositoryPath.map { path in
+          ([repository.path] + repository.checkouts.map(\.path)).contains { canonicalWorkspacePath($0) == path }
+        } ?? true
+      }.map {
+        payload(of: $0, claims: claims, workspaces: scan.workspaces, evaluatedAt: evaluatedAt)
+      }
       respond(
         id: id,
         result: toolResult(
           summary: (repositories.isEmpty
             ? "No matching repository is in the configuration."
             : "Found \(repositories.count == 1 ? "1 repository" : "\(repositories.count) repositories").")
-            + (diagnostics.isEmpty ? "" : " Discovery was incomplete; see scanDiagnostics."),
+            + (scan.diagnostics.isEmpty ? "" : " Discovery was incomplete; see scanDiagnostics."),
           payload: RepositoryListPayload(
-            count: repositories.count, repositories: repositories, scanComplete: diagnostics.isEmpty, scanDiagnostics: diagnostics)))
+            count: repositories.count, repositories: repositories, scanComplete: scan.diagnostics.isEmpty, scanDiagnostics: scan.diagnostics
+          )))
     case "create_worktree":
       let arguments = try ToolArguments(arguments, allowedKeys: ["repositoryPath", "branch", "startingFrom"])
       // Where the folder goes depends on the configuration.
@@ -112,23 +117,25 @@ extension MCPServer {
     return true
   }
 
-  private func payload(of repository: RepositoryStatus, claims: [WorkItem], workspaces: [WorkspaceRoot]) -> RepositoryPayload {
+  private func payload(
+    of repository: RepositoryStatus, claims: [WorkItem], workspaces: [WorkspaceRoot], evaluatedAt: Date
+  ) -> RepositoryPayload {
     let settings = settings(of: repository, workspaces)
     return RepositoryPayload(
       name: repository.name, path: repository.path, workspace: workspaces.first { $0.id == repository.workspaceID }?.name ?? "",
       state: repository.condition.name, defaultBranch: repository.defaultBranch, remote: settings.remote,
-      protectedBranches: settings.protectedBranches, worktreeFolder: settings.worktrees ?? LogbookConfiguration.defaultWorktrees,
-      checks: settings.checks,
+      protectedBranches: settings.protectedBranches,
+      worktreeFolder: settings.worktrees ?? LogbookConfiguration.defaultWorktrees, checks: settings.checks,
       checkouts: repository.checkouts.map { checkout in
         .init(
           path: checkout.path, isMain: checkout.path == repository.path, state: checkout.location.name, branch: checkout.branch,
           head: checkout.head, upstream: checkout.upstream?.name, ahead: checkout.upstream?.ahead ?? checkout.aheadOfDefault,
-          behind: checkout.upstream?.behind, merged: checkout.isMerged, changedFiles: checkout.changes?.count,
-          conflictedFiles: checkout.changes?.conflictCount,
+          behind: checkout.upstream?.behind, merged: checkout.isMerged,
+          changedFiles: checkout.changes?.count, conflictedFiles: checkout.changes?.conflictCount,
           claims: claims.filter { ActivityReconciler().claimMatches($0, checkout: checkout, of: repository, workspaces: workspaces) }.map {
             .init(
               workId: $0.id, harness: $0.harness, sessionId: $0.sessionID, status: $0.status, summary: $0.summary,
-              stale: $0.isStale(at: now()))
+              stale: $0.isStale(at: evaluatedAt))
           })
       })
   }
@@ -138,8 +145,8 @@ extension MCPServer {
   }
 
   private func createWorktree(for branch: String, startingFrom start: String?, in path: String) throws -> WorktreePayload {
-    let workspaces = try store.snapshot().workspaces
-    let path = canonicalWorkspacePath(path)
+    let snapshot = try store.snapshot(repositoryPath: path)
+    let (workspaces, path) = (snapshot.workspaces, snapshot.repositoryPath ?? path)
     // Only this repository is looked at, whichever workspaces list others.
     let scanned = workspaces.compactMap { workspace -> WorkspaceRoot? in
       var workspace = workspace

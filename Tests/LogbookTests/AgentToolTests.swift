@@ -9,17 +9,18 @@ final class AgentToolTests: XCTestCase {
   private var fixture: ReaderFixture!
   private var store: LogbookStore!
   private let responses = MailboxResponses()
+  private let date = TestDateProvider(fixtureRuntime.now())
   private var server: MCPServer!
 
   override func setUpWithError() throws {
     fixture = try ReaderFixture()
     try fixture.commit("Add")
     try runGit(["branch", "-M", "main"], at: fixture.repository)
-    store = LogbookStore(runtime: fixtureRuntime, databaseURL: fixture.root.appendingPathComponent("database.sqlite3"))
+    store = LogbookStore(runtime: fixtureRuntime.replacingNow { [date] in date() }, databaseURL: fixture.root.appendingPathComponent("database.sqlite3"))
     try configure()
     let responses = responses
     server = MCPServer(
-      store: store, configuration: store.fixtureConfiguration, environment: [:], now: fixtureRuntime.now,
+      store: store, configuration: store.fixtureConfiguration, environment: [:], now: { [date] in date() },
       discovery: GitDiscovery(runtime: fixtureRuntime), harnessActivityDiscovery: FixtureEmptyHarnessDiscovery(),
       writer: RepositoryWriter(runtime: fixtureRuntime), writeResponse: { responses.append($0) }, serverVersion: "test",
       channelEnabled: false, grokMonitorExecutable: nil, queueCodexMessage: nil)
@@ -80,6 +81,33 @@ final class AgentToolTests: XCTestCase {
     let claims = try XCTUnwrap(checkouts[0]["claims"] as? [[String: Any]])
     XCTAssertEqual(claims.map { $0["workId"] as? String }, [work.id])
     XCTAssertEqual(claims[0]["summary"] as? String, "Working")
+  }
+
+  func testSaysAboutAClaimWhatListWorkSays() throws {
+    let now = date()
+    try runGit(["switch", "-q", "-c", "side"], at: fixture.repository)
+    date.set(now.addingTimeInterval(-3 * 24 * 60 * 60))
+    try registerWork(in: store, repositoryPath: fixture.repository.path, branch: "side")
+    date.set(now)
+    let isStale = { [self] in
+      let checkouts = try XCTUnwrap(repositories()[0]["checkouts"] as? [[String: Any]])
+      let claim = try XCTUnwrap((checkouts[0]["claims"] as? [[String: Any]])?.first)
+      let entry = try XCTUnwrap((call("list_work").payload["entries"] as? [[String: Any]])?.first)
+      XCTAssertEqual(claim["stale"] as? Bool, entry["stale"] as? Bool)
+      return try XCTUnwrap(claim["stale"] as? Bool)
+    }
+    XCTAssertTrue(try isStale())
+    try fixture.commit("An hour ago", at: "\(Int(now.timeIntervalSince1970) - 3_600) +0000")
+    XCTAssertFalse(try isStale(), "A commit is a sign of life")
+  }
+
+  func testRefusesAPathThatIsNotAWholeOne() throws {
+    for path in ["app", "/work/a\0b"] {
+      for (tool, arguments) in [
+        ("list_repositories", ["repositoryPath": path]), ("create_worktree", ["repositoryPath": path, "branch": "a"]),
+        ("read_checks", ["checkoutPath": path]),
+      ] { XCTAssertTrue(try call(tool, arguments).isError, tool) }
+    }
   }
 
   func testFindsARepositoryByOneOfItsWorktrees() throws {
@@ -157,6 +185,11 @@ final class AgentToolTests: XCTestCase {
     XCTAssertTrue(try call("create_worktree", ["repositoryPath": fixture.repository.path, "branch": "a"]).isError)
     XCTAssertEqual(try fixtureGit(["worktree", "list"], at: fixture.repository).split(separator: UInt8(ascii: "\n")).count, 1)
     XCTAssertEqual(try call("list_repositories").payload["scanComplete"] as? Bool, false)
+  }
+
+  func testWithoutWorkspacesNothingIsComplete() throws {
+    try Data("version: 1\nworkspaces: []\n".utf8).write(to: store.fixtureConfiguration.fileURL)
+    for tool in ["list_work", "list_repositories"] { XCTAssertEqual(try call(tool).payload["scanComplete"] as? Bool, false, tool) }
   }
 
   func testAnAgentTakesPartInAReview() throws {

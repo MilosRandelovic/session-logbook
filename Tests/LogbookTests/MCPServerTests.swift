@@ -493,7 +493,8 @@ final class MCPServerTests: XCTestCase {
       let result = try XCTUnwrap(response["result"] as? [String: Any])
       let payload = try XCTUnwrap(result["structuredContent"] as? [String: Any])
       XCTAssertEqual(payload["scanComplete"] as? Bool, false)
-      XCTAssertTrue((payload["scanDiagnostics"] as? [String] ?? []).contains("Workspaces changed during local discovery; retry list_work."))
+      let diagnostics = payload["scanDiagnostics"] as? [String] ?? []
+      XCTAssertTrue(diagnostics.contains("Workspaces changed during local discovery; call the tool again."))
       XCTAssertEqual(payload["count"] as? Int, 1)
       XCTAssertEqual((payload["entries"] as? [[String: Any]])?.first?["id"] as? String, oldAliasClaim?.id ?? claim.id)
       if changeAlias { XCTAssertEqual((payload["entries"] as? [[String: Any]])?.first?["summary"] as? String, "Alias detail") }
