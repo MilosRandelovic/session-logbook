@@ -69,6 +69,12 @@ Harness commands launch MCP subprocesses with independent stdio connections shar
 - `handoff_work` — transfer responsibility to another coding session
 - `complete_work` — close an entry as completed or abandoned
 - `list_work` — inspect current or historical entries
+- `list_repositories` — look up the repositories of the configuration file with their checkouts, and the rules you set for each: protected branches, where worktrees go and which checks you run
+- `create_worktree` — check out an existing or new branch in a worktree, in the folder that the configuration names
+- `request_review` — ask you to review what a branch changes
+- `read_review` — read your comments
+- `answer_review_comment` — say what came of a comment, and in which commit
+- `read_checks` — read how the checks went that you ran last in a checkout
 
 Pull-request and check metadata is supplied by the session that owns the work. The app separately queries GitHub during [reviewed claim completion](#reviewing-claims-that-are-ready-to-close).
 
@@ -239,6 +245,8 @@ The database is stored at:
 Set `LOGBOOK_DATABASE_PATH` to use another database during development or automated tests.
 
 The app and MCP processes access the same local SQLite database in WAL mode. MCP processes and activity hooks can continue writing while the UI is closed. Codex and Claude hooks send session identity, harness, working directory, and event type. Grok sends a complete bounded native event to the local hook on stdin; the adapter ignores other fields and passes only session identity, working directory, and harness-derived activity to the store. The harness fallback reads bounded transcript bytes in chunks, up to 2 MiB per file; those bytes can include prompts and tool data. It extracts session identity, working directory, and branch from those bytes, and takes the activity date from the opened file's modification time. Grok discovery instead reads only bounded `summary.json` files in its session store, extracting `info.id`, `info.cwd` and `last_active_at`; it does not read Grok conversation logs or use title-edit times as activity. For title display on verified sessions, the scan also reads Grok’s optional `generated_title` or up to the last 64 KiB of the already opened Claude transcript for matching `custom-title` and `ai-title` records. It checks Claude's `isSidechain` marker to filter sidechain records. The marker is used transiently and is not retained or displayed. Other fields are ignored and are not retained or displayed. For Codex chat names, Logbook also reads up to the most recent 1 MiB of `~/.codex/session_index.jsonl` and matches titles to existing Codex session IDs. A title supplied by the session takes precedence. Logbook does not upload the database.
+
+Comments of a review, requests for one, which files you have viewed and the last result of the checks in each checkout, with the end of their output, are in the same database. Each is removed 90 days after it last changed.
 
 ## Cross-harness messages (preview)
 

@@ -525,8 +525,9 @@ final class MCPServerTests: XCTestCase {
     XCTAssertEqual(
       names,
       [
-        "register_work", "update_work", "heartbeat", "observe_activity", "handoff_work", "complete_work", "list_work", "open_inbox",
-        "list_contacts", "send_message", "read_messages", "acknowledge_message", "resolve_conversation",
+        "register_work", "update_work", "heartbeat", "observe_activity", "handoff_work", "complete_work", "list_work", "list_repositories",
+        "create_worktree", "request_review", "read_review", "answer_review_comment", "read_checks", "open_inbox", "list_contacts",
+        "send_message", "read_messages", "acknowledge_message", "resolve_conversation",
       ])
     XCTAssertNotNil(try result(for: 3, in: responses))
     XCTAssertEqual(((try response(for: 4, in: responses))["error"] as? [String: Any])?["code"] as? Int, -32601)
@@ -642,7 +643,13 @@ final class MCPServerTests: XCTestCase {
       "list_work": (
         [], ["sessionId": "string", "theme": "string", "repositoryPath": "string", "status": "string", "includeClosed": "boolean"],
         ["status": ["active", "waiting", "blocked", "completed", "abandoned"]]
-      ),
+      ), "list_repositories": ([], ["repositoryPath": "string"], [:]),
+      "create_worktree": (["repositoryPath", "branch"], ["repositoryPath": "string", "branch": "string", "startingFrom": "string"], [:]),
+      "request_review": (["workId"], ["workId": "string", "note": "string"], [:]), "read_review": (["workId"], ["workId": "string"], [:]),
+      "answer_review_comment": (
+        ["workId", "commentId", "solved"],
+        ["workId": "string", "commentId": "string", "solved": "boolean", "text": "string", "commit": "string"], [:]
+      ), "read_checks": (["checkoutPath"], ["checkoutPath": "string"], [:]),
     ]
     XCTAssertEqual(Set(definitions.compactMap { $0["name"] as? String }), Set(expected.keys))
     let registration = try XCTUnwrap(definitions.first { $0["name"] as? String == "register_work" })

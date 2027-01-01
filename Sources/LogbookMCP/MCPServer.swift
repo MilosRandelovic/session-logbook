@@ -493,10 +493,13 @@ package struct MCPServer {
   let grokMonitorExecutable: URL?
   let channelEnabled: Bool
   let queueCodexMessage: (@Sendable (_ sessionID: String, _ notice: String) throws -> Bool)?
+  let writer: RepositoryWriter
+  /// What the configuration file said when this call began. Empty while it can’t be used.
+  private(set) var configured = LogbookConfiguration()
 
   package init(
     store: LogbookStore, configuration: ConfigurationStore, environment: [String: String], now: @escaping @Sendable () -> Date,
-    discovery: any WorkDiscovering, harnessActivityDiscovery: any HarnessActivityDiscovering,
+    discovery: any WorkDiscovering, harnessActivityDiscovery: any HarnessActivityDiscovering, writer: RepositoryWriter,
     writeResponse: @escaping @Sendable (_ data: Data) -> Void, serverVersion: String, channelEnabled: Bool = false,
     grokMonitorExecutable: URL? = nil, queueCodexMessage: (@Sendable (_ sessionID: String, _ notice: String) throws -> Bool)? = nil
   ) {
@@ -506,6 +509,7 @@ package struct MCPServer {
     self.now = now
     self.discovery = discovery
     self.harnessActivityDiscovery = harnessActivityDiscovery
+    self.writer = writer
     self.writeResponse = writeResponse
     self.serverVersion = serverVersion
     self.grokMonitorExecutable = grokMonitorExecutable
@@ -618,7 +622,7 @@ package struct MCPServer {
           serverInfo: InitializeResult.ServerInfo(version: serverVersion)))
     case "tools/list":
       guard let id = request.id else { return }
-      respond(id: id, result: ToolListResult(tools: tools + mailboxTools))
+      respond(id: id, result: ToolListResult(tools: tools + repositoryTools + reviewTools + mailboxTools))
     case "tools/call":
       guard let id = request.id else { return }
       guard let name = request.params?["name"]?.stringValue else {
@@ -737,7 +741,10 @@ package struct MCPServer {
             summary: (items.isEmpty ? "No matching logbook entries." : "Found \(items.count) logbook entries.")
               + (scan.diagnostics.isEmpty ? "" : " Discovery was incomplete; see scanDiagnostics."), payload: payload))
       default:
-        guard try callMailboxTool(id: id, name: name, arguments: arguments) else { throw LogbookError.invalid("Unknown tool: \(name)") }
+        guard
+          try callRepositoryTool(id: id, name: name, arguments: arguments, configurationProblem: configurationProblem)
+            || callReviewTool(id: id, name: name, arguments: arguments) || callMailboxTool(id: id, name: name, arguments: arguments)
+        else { throw LogbookError.invalid("Unknown tool: \(name)") }
       }
     } catch {
       let message = error.localizedDescription
@@ -747,11 +754,14 @@ package struct MCPServer {
 
   /// Loads the configuration file again. The result says why the file could not be used, in which case the workspaces
   /// loaded before stay in effect.
-  private func synchronizeConfiguration() -> String? {
+  private mutating func synchronizeConfiguration() -> String? {
     do {
-      try configuration.synchronize(store)
+      configured = try configuration.synchronize(store) ?? LogbookConfiguration()
       return nil
-    } catch { return "The configuration file could not be loaded, so earlier workspaces are in use. \(error.localizedDescription)" }
+    } catch {
+      configured = LogbookConfiguration()
+      return "The configuration file could not be loaded, so earlier workspaces are in use. \(error.localizedDescription)"
+    }
   }
 
   private func effectiveItems(evaluatedAt: Date, repositoryPath: String?, configurationProblem: String?) throws -> DiscoveryScan<WorkItem> {

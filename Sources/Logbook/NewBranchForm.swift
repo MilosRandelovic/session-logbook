@@ -30,17 +30,8 @@ struct NewBranch: Equatable {
     switch place {
     case .here: .here
     case .nowhere: .nowhere
-    case .worktree: .worktree(folder: folder(settings), name: worktreeName(for: branch, in: repository, settings: settings))
+    case .worktree: .worktree(for: branch, besides: repository.worktrees.map(\.id), settings: settings)
     }
-  }
-
-  static func folder(_ settings: LogbookConfiguration.Settings) -> String { settings.worktrees ?? LogbookConfiguration.defaultWorktrees }
-
-  /// The last part of the branch’s name, which is what tells worktrees apart, or all of it when another worktree has that already.
-  static func worktreeName(for branch: String, in repository: RepositoryEntry, settings: LogbookConfiguration.Settings) -> String {
-    let last = branch.pathComponents.last ?? branch
-    let names = repository.worktrees.compactMap(\.id.pathComponents.last)
-    return names.contains { ActivityReconciler.sameIdentity($0, as: last) } ? branch.replacingOccurrences(of: "/", with: "-") : last
   }
 
   /// The default branch, or what is checked out in a repository without one.
@@ -54,9 +45,11 @@ struct NewBranch: Equatable {
   func explanation(in repository: RepositoryEntry, checkout: CheckoutEntry, settings: LogbookConfiguration.Settings) -> String {
     switch place {
     case .worktree:
-      let name = trimmedName.isEmpty ? "" : "/" + Self.worktreeName(for: trimmedName, in: repository, settings: settings)
+      guard case .worktree(let folder, let name) = Self.destination(.worktree, of: trimmedName, in: repository, settings: settings) else {
+        return ""
+      }
       let source = settings.worktrees == nil ? "" : settings.workspace.map { ", as config.yml says for \($0)" } ?? ""
-      return "The worktree will be in \(Self.folder(settings))\(name)\(source)."
+      return "The worktree will be in \(folder)\(name.isEmpty ? "" : "/" + name)\(source)."
     case .here:
       let isMain = checkout.id == repository.path
       return "\(isMain ? "The main checkout" : "This worktree") changes to the new branch. Uncommitted changes stay as they are."

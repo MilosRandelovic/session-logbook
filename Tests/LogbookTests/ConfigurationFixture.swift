@@ -81,8 +81,9 @@ extension MCPServer {
     try? store.writeFixtureConfigurationIfMissing()
     self.init(
       store: store, configuration: store.fixtureConfiguration, environment: environment, now: now, discovery: discovery,
-      harnessActivityDiscovery: harnessActivityDiscovery, writeResponse: writeResponse, serverVersion: serverVersion,
-      channelEnabled: channelEnabled, grokMonitorExecutable: grokMonitorExecutable, queueCodexMessage: queueCodexMessage)
+      harnessActivityDiscovery: harnessActivityDiscovery, writer: RepositoryWriter(runtime: fixtureRuntime), writeResponse: writeResponse,
+      serverVersion: serverVersion, channelEnabled: channelEnabled, grokMonitorExecutable: grokMonitorExecutable,
+      queueCodexMessage: queueCodexMessage)
   }
 }
 

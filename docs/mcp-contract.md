@@ -58,6 +58,32 @@ Stale means an open entry's latest activity is more than two days old. Drifted m
 
 Transcript fallback verifies historical checkout identity and chronology separately from current-checkout hook writes. Its bounded fixed stores and privacy boundary are described in [Local data](../README.md#local-data). Inferred activity is not proof of a live process, and a no-match or incomplete scan is not proof that no work occurred.
 
+## Repositories and worktrees
+
+| Tool | Consumer-visible result |
+| --- | --- |
+| `list_repositories` | Returns `count`, `repositories`, `scanComplete` and `scanDiagnostics`; `repositoryPath` keeps only the repository at that path or with a worktree there |
+| `create_worktree` | Acknowledges a new worktree with its `worktreePath`, and says in `createdBranch` whether the branch is new too |
+
+`list_repositories` has the repositories of the configuration file and what the user decided for each: `protectedBranches`, `worktreeFolder` for new worktrees, `checks` that only the user runs, and the `remote` it is cloned from. Every checkout comes with its branch, how it compares with its upstream, its uncommitted files and the open claims on it. `state` is `read`, `absent` or `unreadable` for a repository, and `read`, `outside-workspaces` or `unreachable` for a checkout; nothing else is known about those that were not read. `scanComplete` means the same as in `list_work`.
+
+`create_worktree` is the only tool that changes a repository. It accepts a repository of the configuration file by the path of its main checkout, and refuses while that file can't be loaded, because the folder comes from there. The folder gets the last part of the branch's name, or all of it with dashes when another worktree has that name. An existing local branch is checked out as it is. One that is only on a remote starts where it was there when it was last fetched, and follows it. Any other starts from `startingFrom`, or from the default branch as it is on this Mac, or as it was last fetched when it is not here. Nothing is fetched and nothing is claimed, so a client calls `register_work` afterwards. Git runs with the user's own configuration and hooks.
+
+## Reviews and checks
+
+| Tool | Consumer-visible result |
+| --- | --- |
+| `request_review` | Acknowledges that the app shows the request, with an optional `note` of what to look at; asking again opens it again |
+| `read_review` | Returns the request and every comment that was sent, in the order of files and lines |
+| `answer_review_comment` | Acknowledges an answer, with the `commit` that solves the comment when there is one; another answer replaces it |
+| `read_checks` | Returns how the configured checks went that the user ran last in a checkout, with the end of their output |
+
+A review belongs to a repository and a branch, and is about the commits that the default branch does not have. Comments stay with the user until they send them. The session that the claim belongs to then finds them in `read_review`, and so does a later claim on the same repository and branch. When that session's inbox is open, one message with the comments arrives there too; a long review is cut in the message, never in `read_review`. A review without comments sends a message that says so. `reviewedAt` is the time at which the user finished a request.
+
+Changing a review needs an open claim. `line` counts in the new version of the file, or in the old one when `isRemovedLine` is true, and both are as they were when the comment was written; `code` is what the line said. Comments, requests and results of checks are removed 90 days after they last changed.
+
+`read_checks` has `head`, the commit that was checked out, and `changedFiles`, how many files had uncommitted changes, so that a client can tell whether the result is about what it has now. Agents can't run the checks with this server.
+
 ## Consumers
 
 The bundled Codex and Claude Code hooks call `observe_activity`; the Grok command hook calls the same store activity operation through `logbook-mcp --observe-grok`, without using MCP stdout. Their optional `event` is accepted but not persisted. Agent workflows outside this repository consume claims, ownership reads, heartbeats, status updates and completion. Consumers use this contract without gaining permission to broaden workspace traversal or mutate harness configuration.

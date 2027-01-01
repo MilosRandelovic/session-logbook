@@ -23,13 +23,25 @@ public enum BranchDestination: Equatable, Sendable {
   /// A new folder with this name in `folder`, which is inside the main checkout unless it starts with `/` or `~/`.
   case worktree(folder: String, name: String)
   case nowhere
+
+  /// A new worktree where the configuration says. Its name is the last part of the branch’s name, which is what tells worktrees apart, or all
+  /// of it when one of the `others` has that already.
+  public static func worktree(for branch: String, besides others: [String], settings: LogbookConfiguration.Settings) -> Self {
+    let name = { (path: String) in path.split(separator: "/").last.map(String.init) ?? path }
+    let isTaken = others.contains { ActivityReconciler.sameIdentity(name($0), as: name(branch)) }
+    return .worktree(
+      folder: settings.worktrees ?? LogbookConfiguration.defaultWorktrees,
+      name: isTaken ? branch.replacingOccurrences(of: "/", with: "-") : name(branch))
+  }
 }
 
 extension RepositoryWriter {
   /// Makes a branch that starts where another one is. From a remote branch of the same name, it also follows that.
-  public func createBranch(
+  ///
+  /// Returns the folder of the new worktree, if there is one.
+  @discardableResult public func createBranch(
     _ name: String, from start: Branch.Reference, checkedOut destination: BranchDestination, at path: String, in workspaces: [WorkspaceRoot]
-  ) throws {
+  ) throws -> String? {
     try write(path, in: workspaces) { directory in
       // Git would take `-f` for an option, and `@{-1}` for the branch before this one.
       guard !name.hasPrefix("-"), try run(["check-ref-format", "refs/heads/" + name], at: directory).status == 0 else {
@@ -43,12 +55,18 @@ extension RepositoryWriter {
       case .worktree(let folder, let worktree):
         let location = try location(of: worktree, in: folder, of: directory, workspaces)
         try git(["worktree", "add", "--quiet", tracking, "-b", name, location, start.fullName], at: directory, timeout: 600)
+        return canonicalWorkspacePath(location)
       }
+      return nil
     }
   }
 
   /// Checks out a branch that is here already. Git keeps uncommitted changes, or refuses when the branch has other contents for the same file.
-  public func checkOut(_ name: String, _ destination: BranchDestination, at path: String, in workspaces: [WorkspaceRoot]) throws {
+  ///
+  /// Returns the folder of the new worktree, if there is one.
+  @discardableResult public func checkOut(_ name: String, _ destination: BranchDestination, at path: String, in workspaces: [WorkspaceRoot])
+    throws -> String?
+  {
     try write(path, in: workspaces) { directory in
       switch destination {
       case .here: try git(["switch", "--quiet", "--no-guess", name], at: directory, timeout: 600)
@@ -56,7 +74,9 @@ extension RepositoryWriter {
       case .worktree(let folder, let worktree):
         let location = try location(of: worktree, in: folder, of: directory, workspaces)
         try git(["worktree", "add", "--quiet", location, name], at: directory, timeout: 600)
+        return canonicalWorkspacePath(location)
       }
+      return nil
     }
   }
 

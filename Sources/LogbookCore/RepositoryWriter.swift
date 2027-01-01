@@ -14,7 +14,7 @@ public struct RepositoryWriter: Sendable {
   }
 
   var capture: @Sendable (_ command: Command) throws -> SubprocessOutput
-  var reader: RepositoryReader
+  public internal(set) var reader: RepositoryReader
   let now: @Sendable () -> Date
 
   public init(runtime: LogbookRuntime) {
