@@ -187,7 +187,7 @@ Conflicts are listed first in **File Status**. Each shows both versions of every
 
 **Against main** is where you review a branch. Click a line to comment on it, or press the space bar on the one that the arrow keys lead to, and tick the files you have looked at; a file you ticked is new again once the branch changes it further. A session can ask for a review with a note about what to look at, which appears above the files and beside its worktree.
 
-Nothing you write reaches the session before you press **Send Comments**. They arrive as one message in its [inbox](#cross-harness-messages-preview), and a session without an open inbox finds them when it reads its review. Its answers appear under your comments, with the commit that solved each. **Finish Without Comments** tells it that you have none. When no session works on the branch, the button copies them instead. A request shows in **Activity** too, beside the claim of the session that asked.
+Nothing you write reaches the session before you press **Send Comments**, whose button has their number, such as **Send 2 Comments**. They arrive as one message in its [inbox](#cross-harness-messages-preview), and a session without an open inbox finds them when it reads its review. Its answers appear under your comments, with the commit that solved each. **Finish Without Comments** tells it that you have none. When no session works on the branch, the button copies them instead. A request shows in **Activity** too, beside the claim of the session that asked. A comment that you delete is gone for good, so Logbook asks first.
 
 ### Run the checks
 

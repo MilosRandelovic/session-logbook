@@ -72,6 +72,10 @@ final class ReviewWindowTests: RepositoryWindowTestCase {
     XCTAssertEqual(text("review-summary"), "1 comment not sent yet.")
     XCTAssertNil(window.element("review-note"), "Its inbox is open")
     XCTAssertNil(window.element("review-run-checks"), "There are none")
+    try await window.press("line-0-3")
+    reviews.edit(try XCTUnwrap(reviews.openEditors.first), text: "And")
+    try await waitUntil { self.text("review-summary") == "1 comment not sent yet. 1 still being written." }
+    try await window.press("cancel-comment")
 
     try await window.press("edit-\(comment.id)")
     try await window.waitFor("comment-text")
@@ -86,6 +90,9 @@ final class ReviewWindowTests: RepositoryWindowTestCase {
     XCTAssertEqual(try store.mailboxSnapshot().messages.map(\.recipient.sessionID), [claim.sessionID])
     XCTAssertNil(window.element("edit-\(comment.id)"), "It was sent")
     try await window.press("delete-\(comment.id)")
+    try await waitUntil { self.window.panel.attachedSheet != nil }
+    XCTAssertEqual(reviews.snapshot.comments.count, 1, "Nothing would bring it back")
+    reviews.delete(try XCTUnwrap(reviews.deletion))
     try await waitUntil { self.reviews.snapshot.comments.isEmpty }
   }
 
@@ -122,6 +129,27 @@ final class ReviewWindowTests: RepositoryWindowTestCase {
     await window.settle()
     window.type("a b")
     try await waitUntil { self.reviews.texts[editor] == "a b" }
+    try await waitUntil { self.window.isEnabled("save-comment") }
+    try await window.press("save-comment")
+    try await waitUntil { self.reviews.openEditors.isEmpty && self.reviews.snapshot.comments.map(\.text) == ["a b"] }
+    await window.settle()
+    window.press(.downArrow)
+    await window.settle()
+    window.type(" ")
+    try await waitUntil { self.reviews.openEditors == [.new(self.subject, .init(path: "a.txt", line: 3, code: "three"))] }
+  }
+
+  func testACommentIsAddedOnceHoweverOftenTheButtonIsPressed() async throws {
+    let editor = ReviewModel.Editor.new(subject, .init(path: "a.txt", line: 2, code: "2"))
+    reviews.edit(editor, text: "Why?")
+    let saving = reviews.save(editor)
+    XCTAssertNil(reviews.save(editor))
+    reviews.edit(editor, text: "Why? It would be lost")
+    await saving?.value
+    XCTAssertEqual(try store.reviews().comments.map(\.text), ["Why?"])
+    XCTAssertTrue(reviews.openEditors.isEmpty)
+    reviews.edit(editor, text: "And")
+    XCTAssertEqual(reviews.texts[editor], "And", "It can be used again")
   }
 
   func testARequestIsSeenWhereverTheSessionWorks() async throws {

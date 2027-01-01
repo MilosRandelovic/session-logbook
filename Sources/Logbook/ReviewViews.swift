@@ -25,11 +25,13 @@ struct ReviewBar: View {
 
   var body: some View {
     let (drafts, request, recipient) = (review.drafts, request, recipient)
+    let unfinishedCount = review.model.unfinishedCount(on: review.subject)
     if request != nil || !drafts.isEmpty {
       HStack(spacing: 10) {
         if let recipient { HarnessMark(harness: recipient.harness, size: 20).accessibilityHidden(true) }
         VStack(alignment: .leading, spacing: 1) {
-          summary(drafts.count, request, recipient).lineLimit(1).truncationMode(.tail).accessibilityIdentifier("review-summary")
+          summary(drafts.count, unfinishedCount, request, recipient).lineLimit(1).truncationMode(.tail).accessibilityIdentifier(
+            "review-summary")
           if let note = note(request, recipient) {
             Text(note).font(.callout).foregroundStyle(.secondary).lineLimit(2).help(note).accessibilityIdentifier("review-note")
           }
@@ -45,8 +47,12 @@ struct ReviewBar: View {
     }
   }
 
-  private func summary(_ count: Int, _ request: ReviewRequest?, _ recipient: WorkItem?) -> Text {
-    let drafts = count == 0 ? "" : "\(count.counted("comment")) not sent yet."
+  private func summary(_ count: Int, _ unfinishedCount: Int, _ request: ReviewRequest?, _ recipient: WorkItem?) -> Text {
+    // One that isn’t added yet stays in its editor, and would be missed here.
+    let drafts = [
+      count == 0 ? nil : "\(count.counted("comment")) not sent yet.",
+      unfinishedCount == 0 ? nil : "\(unfinishedCount) still being written.",
+    ].compactMap(\.self).joined(separator: " ")
     guard let request, let recipient else { return Text(drafts) }
     let asked = Text(recipient.harness.displayHarnessName).fontWeight(.semibold)
     return Text("\(asked) asked for a review \(request.requestedAt.briefly(at: date)). \(drafts)")
@@ -97,8 +103,23 @@ struct CommentList: View {
         ).contentShape(Rectangle())
       }.buttonStyle(.plain).help([comment.position.path, comment.text, comment.answer?.text].compactMap(\.self).joined(separator: "\n\n"))
         .accessibilityLabel(comment.text).accessibilityValue(state).accessibilityIdentifier("comment-\(comment.id)").contextMenu {
-          Button("Delete") { review.model.delete(comment) }
+          Button("Delete…") { review.model.deletion = comment }
         }
+    }
+  }
+}
+
+extension View {
+  /// Asks before a comment goes, because nothing brings it back.
+  func confirmsDeletion(in model: ReviewModel) -> some View {
+    confirmationDialog(
+      "Delete this comment?", isPresented: Binding(get: { model.deletion != nil }, set: { if !$0 { model.deletion = nil } }),
+      presenting: model.deletion
+    ) { comment in
+      Button("Delete", role: .destructive) { model.delete(comment) }.accessibilityIdentifier("confirm-delete-comment")
+      Button("Cancel", role: .cancel) {}
+    } message: {
+      Text($0.sentAt == nil ? $0.text : "\($0.text)\n\nIts session can no longer read or answer it. A message that it got already stays.")
     }
   }
 }
@@ -132,7 +153,7 @@ struct CommentCard: View {
         if comment.sentAt == nil {
           Button("Edit") { review.model.edit(.existing(comment.id), text: comment.text) }.accessibilityIdentifier("edit-\(comment.id)")
         }
-        Button("Delete") { review.model.delete(comment) }.accessibilityIdentifier("delete-\(comment.id)")
+        Button("Delete…") { review.model.deletion = comment }.accessibilityIdentifier("delete-\(comment.id)")
       }.buttonStyle(.link).font(.callout)
       if isApart {
         Text("Line \(comment.position.line) has changed since. It was:").font(.callout).foregroundStyle(.secondary)
@@ -165,18 +186,18 @@ struct CommentEditor: View {
   private var isFocused: Bool { focus.wrappedValue == editor }
   private var text: String { model.texts[editor] ?? "" }
   private var isBlank: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+  private var isSaving: Bool { model.saving.contains(editor) }
   private var isNew: Bool { if case .new = editor { true } else { false } }
 
   var body: some View {
     VStack(alignment: .trailing, spacing: 8) {
       TextEditor(text: Binding(get: { text }, set: { model.edit(editor, text: $0) })).font(.body).scrollContentBackground(.hidden).focused(
         focus, equals: editor
-      ).frame(height: 48).accessibilityLabel("Comment").accessibilityIdentifier("comment-text")
+      ).frame(height: 48).disabled(isSaving).accessibilityLabel("Comment").accessibilityIdentifier("comment-text")
       HStack(spacing: 10) {
         Button("Cancel") { model.cancel(editor) }.accessibilityIdentifier("cancel-comment")
-        Button(isNew ? "Add Comment" : "Save") { model.save(editor) }.buttonStyle(.borderedProminent).disabled(isBlank).keyboardShortcut(
-          isFocused ? KeyboardShortcut(.return, modifiers: .command) : nil
-        ).accessibilityIdentifier("save-comment")
+        Button(isNew ? "Add Comment" : "Save") { model.save(editor) }.buttonStyle(.borderedProminent).disabled(isBlank || isSaving)
+          .keyboardShortcut(isFocused ? KeyboardShortcut(.return, modifiers: .command) : nil).accessibilityIdentifier("save-comment")
       }
     }.padding(10).reviewBox(Color.accentColor, background: Color(nsColor: .textBackgroundColor)).onAppear { focus.wrappedValue = editor }
       .onExitCommand { if isBlank { model.cancel(editor) } }

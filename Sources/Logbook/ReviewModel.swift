@@ -21,6 +21,10 @@ import Observation
   var pickedComment: ReviewComment.ID?
   private(set) var failure: String?
   private(set) var isSending = false
+  /// Editors whose comment is on its way into the database.
+  private(set) var saving: Set<Editor> = []
+  /// The comment that is deleted once the user agrees.
+  var deletion: ReviewComment?
   private let store: LogbookStore
   private let notify: @Sendable (_ message: SessionMessage) throws -> Void
   @ObservationIgnored private var canonicalPaths: [String: String] = [:]
@@ -48,6 +52,17 @@ import Observation
   }
 
   func comments(on subject: ReviewSubject) -> [ReviewComment] { snapshot.comments.filter { $0.subject == subject } }
+
+  /// Comments that are being written, which nobody gets until they are added.
+  func unfinishedCount(on subject: ReviewSubject) -> Int {
+    texts.count { editor, text in
+      guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+      return switch editor {
+      case .new(let other, _): other == subject
+      case .existing(let id): snapshot.comments.contains { $0.id == id && $0.subject == subject && $0.text != text }
+      }
+    }
+  }
 
   /// Claims whose session still waits for a review.
   var askingClaims: Set<WorkItem.ID> { Set(snapshot.requests.filter(\.isOpen).map(\.workID)) }
@@ -83,7 +98,8 @@ import Observation
     change { try $0.setViewed(path, contents: isViewed ? contents : nil, of: subject) }
   }
 
-  func edit(_ editor: Editor, text: String) { texts[editor] = text }
+  /// What is being saved stays as it is, because the editor closes with it.
+  func edit(_ editor: Editor, text: String) { if !saving.contains(editor) { texts[editor] = text } }
 
   func cancel(_ editor: Editor) { texts[editor] = nil }
 
@@ -99,7 +115,7 @@ import Observation
 
   /// Keeps what was written. The editor stays open with it when that fails.
   @discardableResult func save(_ editor: Editor) -> Task<Void, Never>? {
-    guard let text = texts[editor] else { return nil }
+    guard let text = texts[editor], saving.insert(editor).inserted else { return nil }
     return change {
       switch editor {
       case .new(let subject, let position): try $0.addComment(text, at: position, of: subject)
@@ -107,6 +123,8 @@ import Observation
       }
     } then: {
       self.texts[editor] = nil
+    } finally: {
+      self.saving.remove(editor)
     }
   }
 

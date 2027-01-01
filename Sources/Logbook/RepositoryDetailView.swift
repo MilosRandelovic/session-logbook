@@ -145,7 +145,8 @@ struct PlaceView: View {
           editor: editor, checkout: checkout, contents: contents,
           protectedBranch: model.settings(of: repository).protectedBranch(of: checkout), workspaces: model.workspaces)
       }
-    }.confirmsChecks(of: model.checks, in: place.checkout, workspaces: model.workspaces, preferences: preferences)
+    }.confirmsDeletion(in: model.reviews).confirmsChecks(
+      of: model.checks, in: place.checkout, workspaces: model.workspaces, preferences: preferences)
   }
 
   /// Asked once for all checkouts, with the main one.
