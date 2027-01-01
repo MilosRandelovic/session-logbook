@@ -263,6 +263,25 @@ final class RepositoryStatusTests: XCTestCase {
     XCTAssertEqual(try fixture.status().defaultBranch, "done")
   }
 
+  func testAFileThatIsForgottenOrRenamedIsOneChangeLikeInItsList() throws {
+    var fixture = try StatusFixture()
+    defer { fixture.remove() }
+    let repository = try fixture.addRepository("app")
+    let reader = RepositoryReader(runtime: fixtureRuntime)
+    let listed = {
+      let workspace = WorkspaceRoot(id: "workspace", path: fixture.root.path, name: "personal", addedAt: fixtureRuntime.now())
+      return try reader.changes(at: repository.path, in: [workspace]).count
+    }
+    try runGit(["config", "diff.renames", "false"], at: repository)
+    try runGit(["rm", "--cached", "README.md"], at: repository)
+    XCTAssertEqual(try fixture.status().checkouts.first?.changes?.count, 1)
+    XCTAssertEqual(try listed(), 1)
+    try runGit(["reset", "-q"], at: repository)
+    try runGit(["mv", "README.md", "READ.md"], at: repository)
+    XCTAssertEqual(try fixture.status().checkouts.first?.changes?.count, 1)
+    XCTAssertEqual(try listed(), 1)
+  }
+
   func testWithoutARemoteTheLocalDefaultBranchIsWhatCounts() throws {
     var fixture = try StatusFixture()
     defer { fixture.remove() }
