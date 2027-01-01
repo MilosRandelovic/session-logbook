@@ -105,6 +105,56 @@ import XCTest
     try await waitUntil { self.window.panel.attachedSheet == nil }
   }
 
+  func testReportsAProblemWithTheConfigurationInEveryTab() async throws {
+    let file = store.fixtureConfiguration.fileURL
+    let configuration = try Data(contentsOf: file)
+    try Data("version: 1\nworkspaces: nope\n".utf8).write(to: file)
+    await model.refresh()
+    open()
+    try await window.waitFor("sidebar-scan-status")
+    XCTAssertTrue(window.text(of: "sidebar-scan-status").contains("Configuration needs attention"), window.outline)
+    XCTAssertNotNil(window.element(row("app")), "What was loaded before stays")
+    tabs.open(try XCTUnwrap(model.repositories.first))
+    try await window.waitFor("checkout-main")
+    XCTAssertTrue(window.text(of: "sidebar-scan-status").contains("Configuration needs attention"), window.outline)
+    try configuration.write(to: file)
+    try await waitUntil { !self.model.isRefreshing }
+    await model.refresh()
+    try await waitUntil { self.window.element("sidebar-scan-status") == nil }
+  }
+
+  func testSaysWhyThereIsNothingToListWhenTheConfigurationHasAMistake() async throws {
+    let (store, directory) = try makeTemporaryStore(now: fixtureRuntime.now)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    self.store = store
+    let empty = makeModel()
+    await empty.refresh()
+    window = HostedView(ContentView(model: empty, preferences: preferences, reader: RepositoryReader(runtime: fixtureRuntime)))
+    try await window.waitFor("No Workspaces")
+    try Data("version: 1\nworkspaces: nope\n".utf8).write(to: store.fixtureConfiguration.fileURL)
+    await empty.refresh()
+    try await window.waitFor("Line 2: “workspaces” must be a list.")
+    XCTAssertNil(window.element("No Workspaces"))
+    await empty.cancelActions()
+  }
+
+  func testShowsWhatAScanCouldNotRead() async throws {
+    try Data().write(to: root.appendingPathComponent("library/.git/HEAD"))
+    await model.rescan()
+    open()
+    try await window.press(row("library"))
+    try await window.waitFor("Couldn’t be read")
+    XCTAssertTrue(window.text(of: "sidebar-scan-status").contains("Scan incomplete"), window.outline)
+    let windows = Set(NSApplication.shared.windows.map(ObjectIdentifier.init))
+    try await window.press("Show what couldn’t be read")
+    var details: NSWindow?
+    try await waitUntil {
+      details = NSApplication.shared.windows.first { !windows.contains(ObjectIdentifier($0)) && $0.isVisible }
+      return details != nil
+    }
+    details?.close()
+  }
+
   func testSaysWhyARepositoryHasNothingToShow() async throws {
     try FileManager.default.removeItem(at: root.appendingPathComponent("library"))
     await model.rescan()

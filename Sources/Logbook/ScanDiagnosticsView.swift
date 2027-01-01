@@ -40,7 +40,15 @@ struct ScanDiagnosticGroup: Identifiable {
 
   // Display association is lexical only and never authorizes inspection of a diagnostic path.
   private static func workspaceName(containing path: String, workspaces: [WorkspaceRoot]) -> String? {
-    workspaces.first { root in ([root.path] + root.aliases).contains { path == $0 || path.utf8.starts(with: ($0 + "/").utf8) } }?.name
+    workspaces.first { $0.isNamed(by: path) }?.name
+  }
+}
+
+extension WorkspaceRoot {
+  /// Whether a path in a diagnostic is this workspace or something in it, going by the text alone.
+  func isNamed(by path: String) -> Bool {
+    let path = macOSRootAlias(path)
+    return ([self.path] + aliases).map(macOSRootAlias).contains { path == $0 || path.utf8.starts(with: ($0 + "/").utf8) }
   }
 }
 

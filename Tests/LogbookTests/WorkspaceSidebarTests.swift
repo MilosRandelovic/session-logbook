@@ -100,7 +100,7 @@ private struct CountSidebarDiscovery: WorkDiscovering {
       XCTAssertEqual(rowText.split(separator: ",").last?.trimmingCharacters(in: .whitespaces), expectedCount, "\(rowID): \(rowText)")
     }
   }
-  func testContentViewSidebarStatusShowsModelDiagnosticInNativeAccessibility() async throws {
+  func testTheScanStatusShowsTheModelDiagnosticInNativeAccessibility() async throws {
     NSApplication.shared.finishLaunching()
     let (store, directory) = try makeTemporaryStore(now: fixtureRuntime.now)
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -111,9 +111,7 @@ private struct CountSidebarDiscovery: WorkDiscovering {
         runtime: fixtureRuntime, codexSessionsURL: directory.appendingPathComponent("empty-codex"),
         claudeProjectsURL: directory.appendingPathComponent("empty-claude")))
     await model.refresh()
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: directory.appendingPathComponent("preferences").path))
-    let host = NSHostingView(
-      rootView: activityView(model: model, preferences: defaults).sidebarStatus.padding(8).environment(\.accessibilityEnabled, true))
+    let host = NSHostingView(rootView: ScanStatusRow(model: model) {}.padding(8).environment(\.accessibilityEnabled, true))
     let panel = OffscreenPanel(
       contentRect: NSRect(origin: OffscreenPanel.origin, size: NSSize(width: 320, height: 64)), styleMask: [.borderless],
       backing: .buffered, defer: false)

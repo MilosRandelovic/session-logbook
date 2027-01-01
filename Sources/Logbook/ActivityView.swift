@@ -24,7 +24,6 @@ struct ActivityView: View {
   @State private var workspacesExpanded = true
   @Binding var collapsed: CollapsedGroups
   @State private var draggedWorkspaceID: String?
-  @State private var showingScanDiagnostics = false
   @State private var showingClaimIssues = false
   @State private var claimReviewSheet: ClaimReviewSelection?
   @State private var themeToArchive: String?
@@ -107,7 +106,7 @@ struct ActivityView: View {
       SearchField(prompt: "Find work", text: $model.searchText, identifier: "activity-search").padding(10)
       sidebarList
       Divider()
-      sidebarStatus
+      ScanStatusRow(model: model) { Text("\(model.currentCount) current").font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
     }
   }
 
@@ -183,49 +182,6 @@ struct ActivityView: View {
           }
         }
       }
-    }
-  }
-
-  @ViewBuilder var sidebarStatus: some View {
-    let scanStatus = model.sidebarScanStatus
-    switch scanStatus {
-    case .incomplete, .activityLimited:
-      Button {
-        showingScanDiagnostics = true
-      } label: {
-        scanStatusLabel(scanStatus)
-      }.buttonStyle(.plain).pointingHandCursor().help(scanStatus.help).accessibilityIdentifier("sidebar-scan-status").accessibilityHint(
-        "Show scan details. \(scanStatus.help)"
-      ).popover(isPresented: $showingScanDiagnostics, arrowEdge: .top) {
-        ScanDiagnosticsView(
-          issues: model.currentScanIssues, workspaces: model.workspaces,
-          retry: {
-            showingScanDiagnostics = false
-            model.reloadScan()
-          })
-      }
-    default: scanStatusLabel(scanStatus).help(scanStatus.help).accessibilityIdentifier("sidebar-scan-status")
-    }
-  }
-
-  private func scanStatusLabel(_ scanStatus: SidebarScanStatus) -> some View {
-    HStack(spacing: 8) {
-      Circle().fill(scanIndicatorColor(for: scanStatus)).frame(width: 7, height: 7)
-      Text(scanStatus.title).font(.caption).foregroundStyle(.secondary)
-      if case .incomplete = scanStatus { Image(systemName: "info.circle").font(.caption).foregroundStyle(.secondary) }
-      if case .activityLimited = scanStatus { Image(systemName: "info.circle").font(.caption).foregroundStyle(.secondary) }
-      Spacer()
-      Text("\(model.currentCount) current").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-    }.padding(.horizontal, 14).padding(.vertical, 10).contentShape(Rectangle()).accessibilityElement(children: .combine)
-  }
-
-  private func scanIndicatorColor(for status: SidebarScanStatus) -> Color {
-    switch status {
-    case .unconfigured: .secondary
-    case .ready: .green
-    case .scanning: .blue
-    case .incomplete, .activityLimited: .orange
-    case .storageError, .configurationError: .red
     }
   }
 
@@ -1330,7 +1286,7 @@ extension String {
   }
 }
 
-private extension View { func pointingHandCursor() -> some View { modifier(CursorModifier(cursor: .pointingHand)) } }
+extension View { func pointingHandCursor() -> some View { modifier(CursorModifier(cursor: .pointingHand)) } }
 
 private struct CursorModifier: ViewModifier {
   let cursor: NSCursor

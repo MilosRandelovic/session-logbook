@@ -46,12 +46,21 @@ struct RepositorySidebar: View {
         if !state.options.filters.isEmpty { filterChips }
       }.padding(10)
       if model.workspaces.isEmpty {
-        empty("No Workspaces", "Add a folder that holds repositories to see them here.")
+        noWorkspaces
       } else if list.isEmpty {
         empty("No Repositories Found", "No repository matches the search and filters.")
       } else {
         rows(of: list)
       }
+      ScanProblemRow(model: model)
+    }
+  }
+
+  @ViewBuilder private var noWorkspaces: some View {
+    switch model.sidebarScanStatus {
+    case .storageError(let message): empty("Couldn’t Open the Logbook", message)
+    case .configurationError(let message): empty("The Configuration Needs Attention", message)
+    default: empty("No Workspaces", "Add a folder that holds repositories to see them here.")
     }
   }
 
@@ -185,7 +194,7 @@ struct RepositorySidebar: View {
   private func hasIssues(_ workspace: WorkspaceRoot) -> Bool {
     model.currentScanIssues.contains { issue in
       switch issue.scope {
-      case .workspace(let path), .repository(let path): path == workspace.path || path.utf8.starts(with: (workspace.path + "/").utf8)
+      case .workspace(let path), .repository(let path): workspace.isNamed(by: path)
       case .general, .harnessStore: false
       }
     }

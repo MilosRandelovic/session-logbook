@@ -134,6 +134,7 @@ private struct RepositoryTabSidebar: View {
           maxWidth: .infinity, alignment: .leading
         ).padding(.horizontal, 14).padding(.vertical, 6)
       }
+      ScanProblemRow(model: model)
     }
   }
 

@@ -115,7 +115,7 @@ private struct EmptyDiagnosticHarness: HarnessActivityDiscovering {
           ?? stringValue(element, selector: #selector(NSAccessibilityProtocol.accessibilityLabel))
       }
       for expected in [
-        "Scan details", "Repository · repo", "Workspace · \(workspace.name)", canonicalPath(fixture.directory) + "/repo",
+        "Scan details", "\(workspace.name) · repo", "Workspace · \(workspace.name)", canonicalPath(fixture.directory) + "/repo",
         canonicalPath(fixture.directory), "Repository evidence unavailable", "Workspace evidence unavailable",
         kind == .inventory ? "Inventory" : "Activity",
         kind == .inventory
