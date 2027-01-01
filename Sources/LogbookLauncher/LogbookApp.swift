@@ -58,9 +58,11 @@ import SwiftUI
     if ProcessInfo.processInfo.environment["LOGBOOK_SNAPSHOT_VIEW"] == "integrations" {
       HarnessOnboardingView(model: integrations, finish: {}).background(DevelopmentWindowSnapshotter())
     } else {
-      ContentView(model: model, preferences: LiveDependencies.preferences, reader: LiveDependencies.repositoryReader).frame(
-        minWidth: 900, minHeight: 560
-      ).background(DevelopmentWindowSnapshotter()).onAppear {
+      ContentView(
+        model: model, preferences: LiveDependencies.preferences, reader: LiveDependencies.repositoryReader,
+        tab: ["LOGBOOK_SNAPSHOT_LENS", "LOGBOOK_SNAPSHOT_SEARCH"].contains { ProcessInfo.processInfo.environment[$0] != nil }
+          ? .activity : .repositories
+      ).frame(minWidth: 900, minHeight: 560).background(DevelopmentWindowSnapshotter()).onAppear {
         let environment = ProcessInfo.processInfo.environment
         guard environment["LOGBOOK_SNAPSHOT_PATH"] != nil else { return }
         if let lensName = environment["LOGBOOK_SNAPSHOT_LENS"],
@@ -90,10 +92,13 @@ private struct LogbookCommands: Commands {
 
   var body: some Commands {
     CommandGroup(replacing: .appInfo) { Button("About Logbook") { openWindow(id: "about") } }
-    CommandGroup(after: .newItem) {
+    // Without a command for a new window: two of them would save their opened tabs over each other.
+    CommandGroup(replacing: .newItem) {
       Button("Session Messages…") { openWindow(id: "messages") }
       Divider()
-      Button("Remove Selected Workspace") { model.removeSelectedWorkspace() }.disabled(model.selectedWorkspace == nil)
+      // Named, because it can be picked in a tab that isn’t in front.
+      Button(model.selectedWorkspace.map { "Remove Workspace “\($0.name)”" } ?? "Remove Workspace") { model.removeSelectedWorkspace() }
+        .disabled(model.selectedWorkspace == nil)
       Divider()
       Button("Rescan Workspaces") { model.reloadScan() }.keyboardShortcut("r", modifiers: .command)
     }
