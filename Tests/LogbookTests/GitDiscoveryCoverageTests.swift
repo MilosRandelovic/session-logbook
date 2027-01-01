@@ -635,8 +635,11 @@ final class GitDiscoveryCoverageTests: XCTestCase {
   }
 
   func testLegacyRootWorkspaceIsRejectedBeforeEnumeration() {
-    let root = WorkspaceRoot(id: "legacy", path: "/", name: "root", addedAt: fixtureRuntime.now())
-    let scan = GitDiscovery(runtime: fixtureRuntime).scanFolders(in: [root])
+    let root = WorkspaceRoot(id: "legacy", path: "/", name: "root", addedAt: fixtureRuntime.now(), repositories: ["/tmp"])
+    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    discovery.workspaceWillOpen = { XCTFail("Opened \($0.path)") }
+    discovery.directoryOpened = { XCTFail("Opened \($0.path)") }
+    let scan = discovery.scan(in: [root])
     XCTAssertTrue(scan.items.isEmpty)
     XCTAssertTrue(scan.diagnostics.contains { $0.contains("filesystem root") })
   }

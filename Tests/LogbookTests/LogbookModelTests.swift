@@ -803,7 +803,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
   func testRefreshLoadsAChangedFileAndReportsOneItCannotUseUntilItIsCorrected() async throws {
     let (store, directory) = try makeTemporaryStore(now: fixtureRuntime.now)
     defer { try? FileManager.default.removeItem(at: directory) }
-    let roots = ["first", "second"].map { directory.appendingPathComponent($0) }
+    let roots = ["first", "second", "third"].map { directory.appendingPathComponent($0) }
     for root in roots { try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true) }
     let first = try store.addWorkspace(path: roots[0].path)
     let model = LogbookModel(
@@ -811,7 +811,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     await model.refresh()
     XCTAssertEqual(model.sidebarScanStatus, .ready)
     let file = store.fixtureConfiguration.fileURL
-    try store.fixtureConfiguration.update { _ in [.addWorkspace(.init(name: "added", root: roots[1].path))] }
+    try store.fixtureConfiguration.update(for: store) { _ in [.addWorkspace(.init(name: "added", root: roots[1].path))] }
     let changed = try Data(contentsOf: file)
     await model.refresh()
     XCTAssertEqual(model.workspaces.map(\.name), [first.name, "added"])
@@ -821,14 +821,17 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     XCTAssertEqual(model.sidebarScanStatus, .configurationError("Line 2: “workspaces” must be a list."))
     XCTAssertEqual(model.workspaces.map(\.name), [first.name, "added"])
 
+    try changed.write(to: file)
+    await model.refresh()
+    XCTAssertEqual(model.sidebarScanStatus, .ready)
+
     try FileManager.default.removeItem(at: file)
+    model.addWorkspaces([roots[2]])
+    try await waitUntil { model.configurationError != nil }
+    XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), "A change must not start a file without the other workspaces")
     await model.refresh()
     guard case .configurationError(let missing) = model.sidebarScanStatus else { return XCTFail("\(model.sidebarScanStatus)") }
     XCTAssertTrue(missing.hasPrefix("There is no configuration in "), missing)
-    model.removeWorkspace(try XCTUnwrap(model.workspaces.last))
-    try await waitUntil { model.errorMessage != nil }
-    XCTAssertEqual(model.errorMessage, missing)
-    XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), "A change must not start a file without the other workspaces")
     XCTAssertEqual(model.workspaces.map(\.name), [first.name, "added"])
 
     try changed.write(to: file)

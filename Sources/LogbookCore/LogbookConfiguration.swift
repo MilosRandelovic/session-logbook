@@ -88,6 +88,19 @@ extension LogbookConfiguration {
     return LogbookConfiguration(workspaces: workspaces)
   }
 
+  /// Reading the file compares folders as they are written. Before a save they are compared with links followed, because the store refuses two
+  /// names for one folder on every load.
+  func requireSeparateFolders() throws {
+    var folders: Set<String> = []
+    for workspace in workspaces where !folders.insert(Self.resolvedFolder(workspace.root)).inserted {
+      throw ConfigurationError(line: nil, message: "“\(workspace.name)” uses the same folder as another workspace.")
+    }
+  }
+
+  package static func resolvedFolder(_ root: String) -> String {
+    URL(fileURLWithPath: expandedPath(root)).standardizedFileURL.resolvingSymlinksInPath().path
+  }
+
   private static func workspace(_ node: YAMLNode) throws -> Workspace {
     let fields = try Fields(node, name: "A workspace", allowed: ["name", "root", "defaults", "repositories"])
     let name = try fields.text("name", required: true) ?? ""

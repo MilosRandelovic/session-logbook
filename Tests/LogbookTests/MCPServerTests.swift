@@ -829,7 +829,7 @@ final class MCPServerTests: XCTestCase {
       return try XCTUnwrap(try result(for: 1, in: [response])["structuredContent"] as? [String: Any])
     }
     XCTAssertEqual(try list()["scanDiagnostics"] as? [String], ["No workspaces configured; local discovery was not run."])
-    try configuration.update { _ in
+    try configuration.update(for: store) { _ in
       [.addWorkspace(.init(name: "w", root: repository.deletingLastPathComponent().path, repositories: [.init(name: "repo")]))]
     }
     let added = try list()

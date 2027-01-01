@@ -44,49 +44,50 @@ public final class ConfigurationStore: Sendable {
     if let document = try document(for: store) { try store.apply(document.configuration) }
   }
 
-  /// Nil when there is nothing to load and nothing was loaded before. A missing or blank file while the store has workspaces throws instead: it is
-  /// more likely a file that went away than a wish to remove them all, a scan without its list of repositories would look at nothing and still
-  /// seem complete, and a change made without it would start a new file that holds nothing else.
-  public func document(for store: LogbookStore) throws -> Document? {
-    if let document = try read(), try !LogbookConfiguration.isBlank(document.text) { return document }
+  /// Nil when there is no file and nothing was loaded before. A missing or blank file while the store has workspaces throws instead: it is more
+  /// likely a file that went away than a wish to remove them all, a scan without its list of repositories would look at nothing and still seem
+  /// complete, and a change made without it would start a new file that holds nothing else.
+  private func document(for store: LogbookStore) throws -> Document? {
+    let document = try read()
+    if let document, try !LogbookConfiguration.isBlank(document.text) { return document }
     guard try store.listWorkspaces().isEmpty else {
       let path = (fileURL.path as NSString).abbreviatingWithTildeInPath
       throw ConfigurationError(
         line: nil, message: "There is no configuration in \(path). Restore the file, or add your workspaces again in Settings.")
     }
-    return nil
+    return document
   }
 
   /// The document the edit was made against is compared with the file first, so a change made elsewhere in the meantime is never overwritten.
   public func edit(_ edit: ConfigurationEdit, of document: Document?) throws -> Document {
     let edited = try LogbookConfiguration.editing(document?.text ?? "", with: edit)
-    try writing.withLock { try write(edited.text, replacing: document?.text) }
-    return Document(text: edited.text, configuration: edited.configuration)
+    return try writing.withLock { try write(edited.text, edited.configuration, replacing: document?.text) }
   }
 
-  /// Makes all the changes that `edits` works out from the file as it is now, or none of them.
-  public func update(_ edits: (_ configuration: LogbookConfiguration) throws -> [ConfigurationEdit]) throws {
+  /// Makes all the changes that `edits` works out from the file as it is now, or none of them. Like loading, it refuses a file that went away.
+  public func update(for store: LogbookStore, _ edits: (_ configuration: LogbookConfiguration) throws -> [ConfigurationEdit]) throws {
     try writing.withLock {
-      let document = try read()
-      let edits = try edits(document?.configuration ?? LogbookConfiguration())
+      let document = try document(for: store)
+      var edited = (text: document?.text ?? "", configuration: document?.configuration ?? LogbookConfiguration())
+      let edits = try edits(edited.configuration)
       guard !edits.isEmpty else { return }
-      try write(
-        try edits.reduce(document?.text ?? "") { text, edit in try LogbookConfiguration.editing(text, with: edit).text },
-        replacing: document?.text)
+      for edit in edits { edited = try LogbookConfiguration.editing(edited.text, with: edit) }
+      _ = try write(edited.text, edited.configuration, replacing: document?.text)
     }
   }
 
   public func save(_ text: String, replacing previous: String?) throws -> Document {
     let configuration = try LogbookConfiguration(text: text)
-    try writing.withLock { try write(text, replacing: previous) }
-    return Document(text: text, configuration: configuration)
+    return try writing.withLock { try write(text, configuration, replacing: previous) }
   }
 
-  private func write(_ text: String, replacing previous: String?) throws {
+  private func write(_ text: String, _ configuration: LogbookConfiguration, replacing previous: String?) throws -> Document {
     guard try readText() == previous else { throw ConfigurationError.changedElsewhere }
+    try configuration.requireSeparateFolders()
     // The file can be a link into a dotfiles repository. Replacing the link would cut that repository off from later changes.
     let destination = fileURL.resolvingSymlinksInPath()
     try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
     try Data(text.utf8).write(to: destination, options: .atomic)
+    return Document(text: text, configuration: configuration)
   }
 }

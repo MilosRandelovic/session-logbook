@@ -30,7 +30,7 @@ extension LogbookStore {
 
   /// Names the only workspace’s folder by another path in the file, which takes effect the next time the file is loaded.
   func changeFixtureRoot(to folder: URL) throws {
-    try fixtureConfiguration.update { configuration in
+    try fixtureConfiguration.update(for: self) { configuration in
       configuration.workspaces.map { ConfigurationEdit.setWorkspace($0.name, .root(folder.path)) }
     }
   }
@@ -90,6 +90,8 @@ extension GitDiscovery {
   func discoverFolders(in workspaces: [WorkspaceRoot]) -> [DiscoveredWork] { scanFolders(in: workspaces).items }
 
   private func listing(_ workspace: WorkspaceRoot) -> WorkspaceRoot {
+    // Listing the filesystem root would walk the whole Mac.
+    guard workspace.path != "/" else { return workspace }
     let folder = URL(fileURLWithPath: workspace.path)
     // Without this discovery's other observers, which are there for the scan itself.
     var listing = GitDiscovery(runtime: fixtureRuntime, maximumDepth: maximumDepth)

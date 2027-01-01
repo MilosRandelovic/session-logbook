@@ -727,43 +727,49 @@ struct CleanupPresentation: Identifiable {
 
   /// Adds each folder to the configuration with the repositories found below it, because a workspace holds only what the file lists.
   func addWorkspaces(_ urls: [URL]) {
-    changeConfiguration { [findRepositories] configuration in
+    changeConfiguration(finding: urls) { configuration, found in
       try urls.reduce(into: []) { edits, url in
         let added = edits.compactMap { edit -> LogbookConfiguration.Workspace? in
           if case .addWorkspace(let value) = edit { value } else { nil }
         }
         let workspaces = configuration.workspaces + added
         guard !workspaces.contains(where: { $0.usesFolder(url) }) else { return }
-        edits.append(.addWorkspace(try .init(folder: url, besides: workspaces, findRepositories: findRepositories)))
+        edits.append(.addWorkspace(try .init(folder: url, besides: workspaces, findRepositories: { found[$0] ?? [] })))
       }
     }
   }
 
   func removeWorkspace(_ workspace: WorkspaceRoot) {
-    changeConfiguration { configuration in
+    changeConfiguration { configuration, _ in
       configuration.workspaces.contains { $0.name == workspace.name } ? [.removeWorkspace(workspace.name)] : []
     }
   }
 
-  private func changeConfiguration(_ edits: @escaping @Sendable (_ configuration: LogbookConfiguration) throws -> [ConfigurationEdit]) {
+  private typealias ConfigurationChange =
+    @Sendable (_ configuration: LogbookConfiguration, _ found: [URL: [String]]) throws -> [ConfigurationEdit]
+
+  private func changeConfiguration(finding folders: [URL] = [], _ edits: @escaping ConfigurationChange) {
     startAction { [self] in
       do {
-        try await writeConfiguration(edits)
+        try await writeConfiguration(finding: folders, edits)
         try await refreshStoreSnapshot()
         discoveredWork.removeAll { discovery in !workspaces.contains { WorkspaceInventory.contains(discovery, in: $0) } }
         if let selectedWorkspaceID, !workspaces.contains(where: { $0.id == selectedWorkspaceID }) { self.selectedWorkspaceID = nil }
         errorMessage = nil
         await rescan()
-      } catch is CancellationError {} catch { if !Task.isCancelled { errorMessage = error.localizedDescription } }
+      } catch is CancellationError {} catch { if !Task.isCancelled { reportConfigurationChange(error) } }
     }
   }
 
-  private func writeConfiguration(_ edits: @escaping @Sendable (_ configuration: LogbookConfiguration) throws -> [ConfigurationEdit])
-    async throws
-  {
-    try await ownedBackgroundTask { [store, configuration] in
-      _ = try configuration.document(for: store)
-      try configuration.update(edits)
+  private func reportConfigurationChange(_ error: any Error) {
+    if error is ConfigurationError { configurationError = error.localizedDescription } else { errorMessage = error.localizedDescription }
+  }
+
+  private func writeConfiguration(finding folders: [URL] = [], _ edits: @escaping ConfigurationChange) async throws {
+    try await ownedBackgroundTask { [store, configuration, findRepositories] in
+      // Found before the file is locked, because a walk can take long and a change made in Settings waits for the same lock.
+      let found = try Dictionary(folders.map { ($0, try findRepositories($0)) }, uniquingKeysWith: { first, _ in first })
+      try configuration.update(for: store) { try edits($0, found) }
       try configuration.synchronize(store)
     }
     configurationError = nil
@@ -796,7 +802,7 @@ struct CleanupPresentation: Identifiable {
       await precedingOrder?.value
       do {
         try Task.checkCancellation()
-        try await writeConfiguration { configuration in
+        try await writeConfiguration { configuration, _ in
           // Workspaces the file gained since the drag keep their place after the ones that were moved.
           var names = configuration.workspaces.map(\.name)
           return orderedNames.filter(names.contains).enumerated().compactMap { index, name in
@@ -810,7 +816,7 @@ struct CleanupPresentation: Identifiable {
         errorMessage = nil
       } catch is CancellationError {} catch {
         guard workspaceOrderID == orderID, !Task.isCancelled else { return }
-        errorMessage = error.localizedDescription
+        reportConfigurationChange(error)
         try? await refreshStoreSnapshot(recovering: orderID)
       }
     }

@@ -2,6 +2,13 @@
 
 Logbook is a native macOS SwiftUI app plus a bundled stdio MCP server. It records which coding session is responsible for each in-progress repository branch or pull request.
 
+## Terms
+
+- A workspace, its root and its repositories are *configured* when the configuration file names them.
+- A workspace is *granted* once its root was found on this Mac and the real path stored. The stored path is the grant: it is what authorizes reading below the root, and it stays when a link that led to it later points elsewhere.
+- A *configured alias* is the spelling of a root that was a symlink when it was granted, kept beside the grant so paths written that way are recognized. It is not a setting in the file.
+- A workspace is *ungranted* (`isUngranted`) while it is listed but authorizes nothing: its root is not on this Mac, or an older version stored it without proof of the folder it stood for. The app shows it as Not on This Mac.
+
 ## Architecture and package boundaries
 
 - `LogbookCore` owns the durable schema and all SQLite access. Keep it independent of SwiftUI and MCP wire types.
@@ -20,7 +27,7 @@ Logbook is a native macOS SwiftUI app plus a bundled stdio MCP server. It record
 
 ## Safety invariants
 
-- The configuration file is the only source of workspaces and repositories. The store holds what was last loaded from it, so a grant and the claims it authorizes come from one transaction and a file that cannot be read leaves the last good workspaces in use. A missing or blank file counts as one that cannot be read while the store has workspaces, because it would otherwise look like a complete scan of nothing. `LogbookStore.apply` is the only production path that changes them. The app and the server call `ConfigurationStore.synchronize` before they read workspaces, and a server reports a file it could not load as a scan omission.
+- The configuration file is the only source of workspaces and repositories. The store holds what was last loaded from it, so a grant and the claims it authorizes come from one transaction and a file that cannot be read leaves the last good workspaces in use. A missing or blank file counts as one that cannot be read while the store has workspaces, because it would otherwise look like a complete scan of nothing. `LogbookStore.apply` is the only production path that changes them, and `ConfigurationStore.update(for:)` refuses a change from the sidebar in the same state, because it would start a file without the other workspaces. The app and the server call `ConfigurationStore.synchronize` before they read workspaces, and a server reports a file it could not load as a scan omission.
 - Discovery visits the repositories the configuration lists, never others it happens to pass. Walking folders is for offering repositories to add, in `GitDiscovery.repositories(below:)`. A listed repository that is absent is not an omission, because it holds no local work; one that exists but cannot be opened, or is not a Git repository, is.
 - The workspace root, not the list, is the boundary for paths: claims, worktrees and harness activity anywhere below it are authorized, so work in a repository that is not listed still shows as claimed. Resolve symlinks before accepting a root, because a symlink to `/` would bypass the filesystem-root guard. A stored canonical root is a fixed grant: discovery refuses an unavailable or redirected root rather than silently scanning its new target, and loading the file again does not move the grant. Removing the workspace from the file and adding it again does.
 - A legacy lexical workspace path cannot prove a symlink's original selection target. Keep ambiguous or unavailable legacy grants persistently inert as `isUngranted`, retaining their paths and claims until the configuration names the folder and it can be resolved. Granting it clears unproven old aliases; granting a duplicate target merges workspace identity/order and converges only newly authorized claims atomically.
@@ -157,7 +164,7 @@ Ready to close verifies the linked GitHub PR head against an authorized reposito
 
 - Claims and workspace grants used together come from one SQLite read-transaction snapshot. Never combine separate reads across grant selection and claim convergence. Scans run after that transaction is released; if grant identity changes, MCP returns a fresh committed snapshot without inferred activity and with retry diagnostics.
 - A repository filter is normalized inside the same transaction as its claims and grants, including the fresh fallback snapshot after a grant change. Workspace Codable values preserve the alias and `isUngranted` fields with backward-compatible defaults; decoding a value does not authorize a database grant.
-- Workspace rows retain their names and distinguish ungranted workspaces, shown as Not on This Mac, from fixed grants that are temporarily unavailable or redirected. An ungranted workspace is a legacy grant that cannot be proved or a configured root that is absent. Restoring the original folder or connection does not require a new authorization.
+- Workspace rows retain their names and distinguish ungranted workspaces, shown as Not on This Mac, from fixed grants that are temporarily unavailable or redirected. Restoring the original folder or connection does not require a new authorization.
 - Durable claims remain lexically associated with stored roots and configured aliases when a fixed root is unavailable or redirected, or a child path under a stable configured root is missing or unresolved, so workspace filtering and counts still show them. Under a stable grant, a child path that resolves outside the configured root remains excluded. Ungranted workspaces remain inert. This display association never authorizes I/O, discovery or inferred activity.
 - A claim's harness activity requires a matching harness and working path, and closed claims do not acquire activity after closure.
 

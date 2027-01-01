@@ -152,6 +152,26 @@ final class ConfigurationTests: XCTestCase {
     let workspace = try edit(sample, .removeWorkspace("work"))
     XCTAssertFalse(workspace.contains("# Day job"), workspace)
     XCTAssertTrue(workspace.contains("# Mine"), workspace)
+    let notes = """
+      version: 1
+      workspaces:
+        - name: a
+          root: ~/a
+          repositories:
+            - name: app
+              remote: none
+              # checks: [make test]
+            # The notes
+            - notes
+            # - disabled
+        - name: b
+          root: ~/b
+
+      """
+    let withoutNotes = try edit(notes, .removeRepository("notes", from: "a"))
+    XCTAssertEqual(withoutNotes, notes.replacingOccurrences(of: "      # The notes\n      - notes\n", with: ""))
+    let withoutB = try edit(notes, .removeWorkspace("b"))
+    XCTAssertEqual(withoutB, notes.replacingOccurrences(of: "  - name: b\n    root: ~/b\n", with: ""))
   }
 
   func testEveryEditSurvivesEveryLayout() throws {
@@ -436,7 +456,7 @@ final class ConfigurationStoreTests: XCTestCase {
     let data = Data([0x76, 0xFF, 0xFE])
     try data.write(to: file)
     XCTAssertThrowsError(try configuration.synchronize(store())) { XCTAssertTrue($0.localizedDescription.contains("isn’t UTF-8 text")) }
-    XCTAssertThrowsError(try configuration.update { _ in [.addWorkspace(.init(name: "x", root: "~/x"))] }) {
+    XCTAssertThrowsError(try configuration.update(for: store()) { _ in [.addWorkspace(.init(name: "x", root: "~/x"))] }) {
       XCTAssertTrue($0.localizedDescription.contains("isn’t UTF-8 text"))
     }
     XCTAssertEqual(try Data(contentsOf: file), data)
@@ -444,10 +464,39 @@ final class ConfigurationStoreTests: XCTestCase {
 
   func testChangesMadeAtOnceAreAllKept() throws {
     let configuration = ConfigurationStore(fileURL: file)
+    let database = store()
     DispatchQueue.concurrentPerform(iterations: 12) { index in
-      do { try configuration.update { _ in [.addWorkspace(.init(name: "w\(index)", root: "~/w\(index)"))] } } catch { XCTFail("\(error)") }
+      do { try configuration.update(for: database) { _ in [.addWorkspace(.init(name: "w\(index)", root: "~/w\(index)"))] } } catch {
+        XCTFail("\(error)")
+      }
     }
     XCTAssertEqual(Set(try XCTUnwrap(try configuration.read()).configuration.workspaces.map(\.name)), Set((0..<12).map { "w\($0)" }))
+  }
+
+  func testSeveralChangesAreAllSavedOrNone() throws {
+    let configuration = ConfigurationStore(fileURL: file)
+    try write([.init(name: "one", root: try folder("first"))])
+    let saved = try Data(contentsOf: file)
+    let added = ConfigurationEdit.addWorkspace(.init(name: "two", root: try folder("second")))
+    XCTAssertThrowsError(try configuration.update(for: store()) { _ in [added, .removeWorkspace("gone")] }) {
+      XCTAssertEqual($0.localizedDescription, "The workspace “gone” is no longer in the configuration.")
+    }
+    XCTAssertEqual(try Data(contentsOf: file), saved)
+    try configuration.update(for: store()) { _ in [added, .removeWorkspace("one")] }
+    XCTAssertEqual(try configuration.read()?.configuration.workspaces.map(\.name), ["two"])
+  }
+
+  func testASecondNameForAFolderIsRefusedBeforeItIsSaved() throws {
+    let real = try folder("real")
+    let link = directory.appendingPathComponent("link").path
+    try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: real)
+    try write([.init(name: "a", root: real), .init(name: "b", root: try folder("other"))])
+    let configuration = ConfigurationStore(fileURL: file)
+    let document = try XCTUnwrap(configuration.read())
+    XCTAssertThrowsError(try configuration.edit(.setWorkspace("b", .root(link)), of: document)) {
+      XCTAssertEqual($0.localizedDescription, "“b” uses the same folder as another workspace.")
+    }
+    XCTAssertEqual(try configuration.read(), document)
   }
 
   func testEditKeepsALinkToTheFile() throws {

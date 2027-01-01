@@ -313,10 +313,14 @@ private struct ConfigurationTextEditor {
     lines.insert(contentsOf: items.map { indent + "- " + YAMLWriter.scalar($0) }, at: entry.endLine)
   }
 
-  /// Comment lines directly above an item describe it, so they move and leave with it.
+  /// Comment lines directly above an item describe it, so they move and leave with it. One indented deeper than the item’s dash is inside the item
+  /// before it.
   private func commentStart(of node: YAMLNode) -> Int {
+    func indent(_ line: Int) -> Int { lines[line].prefix { $0 == " " }.count }
     var start = node.line
-    while start > 0, lines[start - 1].trimmingCharacters(in: .whitespaces).hasPrefix("#") { start -= 1 }
+    while start > 0, lines[start - 1].trimmingCharacters(in: .whitespaces).hasPrefix("#"), indent(start - 1) <= indent(node.line) {
+      start -= 1
+    }
     return start
   }
 
