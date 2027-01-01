@@ -15,7 +15,8 @@ extension WorkDiscovering {
       finished.signal()
     }
     finished.wait()
-    return result.withLock { $0 } ?? DiscoveryScan(items: [], diagnostics: [])
+    guard let scan = result.withLock({ $0 }) else { preconditionFailure("The scan is stored before the wait for it ends.") }
+    return scan
   }
 }
 
