@@ -286,7 +286,8 @@ extension RepositoryBrowser {
   /// The picked file. While nothing is picked or the picked one is gone, it is the first one in which something was found, or else the first.
   var file: ChangedFile? {
     let files = files
-    return files.first { $0.id == pickedFile } ?? files.first { found.contains($0.path) } ?? files.first
+    return files.first { $0.id == pickedFile } ?? files.first { $0.path == pickedFile?.path } ?? files.first { found.contains($0.path) }
+      ?? files.first
   }
 
   func load(_ source: Source?, finding found: Set<String> = [], in workspaces: [WorkspaceRoot]) async {

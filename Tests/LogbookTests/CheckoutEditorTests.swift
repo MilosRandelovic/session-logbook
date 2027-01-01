@@ -391,6 +391,15 @@ import XCTest
     try await window.press("file-notes.txt")
     try await window.press("toggle-file-notes.txt")
     try await waitUntil { self.window.isSelected("staged-notes.txt") }
+    try await waitUntil { !self.editor[self.work].isWorking }
+    let lock = String(
+      decoding: try fixtureGit(["rev-parse", "--path-format=absolute", "--git-path", "index.lock"], at: URL(fileURLWithPath: work)),
+      as: UTF8.self
+    ).trimmingCharacters(in: .newlines)
+    try Data().write(to: URL(fileURLWithPath: lock))
+    try await window.press("toggle-staged-notes.txt")
+    try await window.waitFor("edit-failure")
+    XCTAssertTrue(window.isSelected("staged-notes.txt"), "It is still there")
   }
 
   func testTheEditMenuForgetsACheckoutThatIsNoLongerShown() async throws {
