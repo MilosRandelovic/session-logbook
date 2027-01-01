@@ -408,13 +408,8 @@ final class SessionActivityTests: XCTestCase {
   func testTheArrowKeysAndCleanUpWorkInTheTab() async throws {
     open()
     tabs.open(try XCTUnwrap(model.repositories.first))
-    try await window.press("branch-local:main")
-    try await waitUntil { self.window.isSelected("branch-local:main") }
-    // The list takes keys a moment after it was clicked. The last row stays selected however often the key is pressed.
-    try await waitUntil {
-      self.window.press(.downArrow)
-      return self.window.isSelected("branch-local:work")
-    }
+    try await window.moveKeyboard(to: "branch-local:main")
+    try await window.press(.downArrow) { self.window.isSelected("branch-local:work") }
     try await window.choose("Clean Up…", from: "worktree-\(work)")
     try await waitUntil { self.window.panel.attachedSheet != nil }
     XCTAssertEqual(model.cleanupPresentation?.scope, .entry(repository: app, branch: "work", worktreePath: work))

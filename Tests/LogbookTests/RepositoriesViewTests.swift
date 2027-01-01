@@ -67,19 +67,19 @@ import XCTest
     try Data("new\n".utf8).write(to: root.appendingPathComponent("app-work/other.txt"))
     await model.rescan()
     open()
-    try await window.press(row("app"))
+    try await window.moveKeyboard(to: row("app"))
     try await window.press(.downArrow) { self.window.isSelected("worktree-\(self.work)") }
     browser.section = .changes
-    try await window.press("file-notes.txt")
+    try await window.moveKeyboard(to: "file-notes.txt")
     try await window.press(.downArrow) { self.window.isSelected("file-other.txt") }
     try await window.press(.upArrow) { self.window.isSelected("file-notes.txt") }
     browser.section = .history
-    try await window.press("history-uncommitted:\(work)")
+    try await window.moveKeyboard(to: "history-uncommitted:\(work)")
     let head = try XCTUnwrap(model.repositories.first?.main?.status.head)
     try await window.press(.downArrow) { self.window.isSelected("history-\(head)") }
     try await window.press(.upArrow) { self.window.isSelected("history-uncommitted:\(self.work)") }
 
-    try await window.press("worktree-\(work)")
+    try await window.moveKeyboard(to: "worktree-\(work)")
     try await window.press(.upArrow) { self.window.isSelected(self.row("app")) }
     try await window.press(.downArrow) { self.window.isSelected("worktree-\(self.work)") }
     try await window.press(.returnKey) { self.window.isSelected("tab-\(self.entry("app").id)") }
@@ -115,6 +115,18 @@ import XCTest
     try await window.press("worktree-\(work)")
     try await waitUntil { isVisible(heads[1]) && !isVisible(heads[0]) }
     XCTAssertTrue(window.isSelected("history-\(heads[1])"))
+
+    // A scan that adds a row leaves the list where it was scrolled to.
+    try await window.waitFor("file-README.md")
+    await window.settle()
+    window.scrollToTop(around: "history-\(heads[1])")
+    try await waitUntil { isVisible(heads[0]) && !isVisible(heads[1]) }
+    try Data("new\n".utf8).write(to: app.appendingPathComponent("new.txt"))
+    await model.rescan()
+    try await window.waitFor("history-uncommitted:\(self.app)")
+    await window.settle()
+    XCTAssertTrue(isVisible(heads[0]))
+    XCTAssertFalse(isVisible(heads[1]))
   }
 
   func testSaysThatACheckoutHasNoCommitYet() async throws {

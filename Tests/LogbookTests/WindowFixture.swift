@@ -63,6 +63,34 @@ import XCTest
     _ = element(name)?.perform(#selector(NSAccessibilityProtocol.accessibilityPerformPress))
   }
 
+  /// Presses a row and waits until its list has the keyboard, which SwiftUI moves when the main thread has nothing else to do. A key sent
+  /// before that would still go to another list.
+  func moveKeyboard(to name: String, file: StaticString = #filePath, line: UInt = #line) async throws {
+    try await press(name, file: file, line: line)
+    await settle()
+  }
+
+  /// Waits until the main thread has had nothing to do twice, by when SwiftUI has carried out what a change leads to.
+  func settle() async {
+    for _ in 1...2 {
+      await withCheckedContinuation { continuation in
+        let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, false, .max) { _, _ in
+          continuation.resume()
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+      }
+    }
+  }
+
+  /// Scrolls the list that an element is in back to its top.
+  func scrollToTop(around name: String) {
+    func lists(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(lists) }
+    guard let content = panel.contentView, let location = location(of: name) else { return }
+    guard let list = lists(content).last(where: { $0.bounds.contains($0.convert(location, from: nil)) }) else { return }
+    list.contentView.scroll(to: .zero)
+    list.reflectScrolledClipView(list.contentView)
+  }
+
   /// Chooses from the menu that a secondary click on an element brings up, without showing the menu.
   func choose(_ title: String, from name: String, file: StaticString = #filePath, line: UInt = #line) async throws {
     // A row has its menu only after it was laid out.
@@ -131,13 +159,10 @@ import XCTest
 
   func press(_ key: Key) { send(key.characters, keyCode: key.rawValue) }
 
-  /// Presses a key again when it did nothing, because a list gets the keyboard only some time after a click in it.
-  func press(_ key: Key, until isDone: @MainActor () -> Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
-    for _ in 1...20 where !isDone() {
-      press(key)
-      for _ in 1...50 where !isDone() { try await Task.sleep(for: .milliseconds(20)) }
-    }
-    XCTAssertTrue(isDone(), file: file, line: line)
+  /// Once only, so that a key that gets lost is noticed.
+  func press(_ key: Key, until isDone: @escaping @MainActor () -> Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
+    press(key)
+    try await waitUntil(file: file, line: line) { isDone() }
   }
   func type(_ text: String) { for character in text { send(String(character), keyCode: 0) } }
 
@@ -264,12 +289,6 @@ actor HeldDiscovery: WorkDiscovering {
 
   func release() {
     isHeld = false
-    finishOne()
-  }
-
-  /// Ends the scan that waits, and holds the next one.
-  func finishOne() {
-    isWaiting = false
     waiting?.resume()
     waiting = nil
   }
