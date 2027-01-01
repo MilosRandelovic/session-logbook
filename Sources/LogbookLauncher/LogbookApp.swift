@@ -4,6 +4,7 @@ import LogbookLive
 import SwiftUI
 
 @main struct LogbookApp: App {
+  @NSApplicationDelegateAdaptor private var delegate: ApplicationDelegate
   @State private var model: LogbookModel
   @State private var workspaceSettings: WorkspaceSettingsModel
   @State private var messages = LiveDependencies.makeMessages()
@@ -85,6 +86,11 @@ import SwiftUI
     }
     #endif
   }
+}
+
+/// Keeps the app running after its main window is closed. SwiftUI may otherwise quit an app whose main scene is a single `Window`.
+private final class ApplicationDelegate: NSObject, NSApplicationDelegate {
+  func applicationShouldTerminateAfterLastWindowClosed(_ application: NSApplication) -> Bool { false }
 }
 
 private struct LogbookCommands: Commands {
