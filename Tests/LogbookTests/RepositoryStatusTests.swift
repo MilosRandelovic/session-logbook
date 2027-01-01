@@ -282,6 +282,40 @@ final class RepositoryStatusTests: XCTestCase {
     XCTAssertEqual(try listed(), 1)
   }
 
+  func testFilesThatTheUserIgnoresEverywhereAreNoChange() throws {
+    var fixture = try StatusFixture()
+    defer { fixture.remove() }
+    let repository = try fixture.addRepository("app")
+    let home = fixture.root.appendingPathComponent("home")
+    try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+    try Data("[include]\n  path = more\n".utf8).write(to: home.appendingPathComponent(".gitconfig"))
+    try Data("[core]\n  excludesFile = ~/ignored everywhere\n".utf8).write(to: home.appendingPathComponent("more"))
+    try Data("*.log\n".utf8).write(to: home.appendingPathComponent("ignored everywhere"))
+    try Data("*.tmp\n".utf8).write(to: home.appendingPathComponent("ignored here"))
+    for name in ["a.log", "a.tmp", "folder/b.log", "folder/b.tmp"] {
+      let file = repository.appendingPathComponent(name)
+      try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try Data("text\n".utf8).write(to: file)
+    }
+    let runtime = LogbookRuntime(
+      now: fixtureRuntime.now, monotonicNow: fixtureRuntime.monotonicNow, wait: fixtureRuntime.wait, sleep: fixtureRuntime.sleep,
+      environment: fixtureRuntime.environment.merging(["HOME": home.path]) { $1 })
+    let reader = RepositoryReader(runtime: runtime)
+    let workspace = WorkspaceRoot(id: "workspace", path: fixture.root.path, name: "personal", addedAt: fixtureRuntime.now())
+    let folder = ChangedFile(path: "folder/", kind: .untracked)
+    let count = { try fixture.status(GitDiscovery(runtime: runtime)).checkouts.first?.changes?.count }
+
+    XCTAssertEqual(try reader.changes(at: repository.path, in: [workspace]).map(\.path), ["a.tmp", "folder/"])
+    XCTAssertEqual(try reader.difference(of: folder, at: repository.path, in: [workspace]), .folder(["folder/b.tmp"]))
+    XCTAssertEqual(try count(), 2)
+
+    // A repository can have a list of its own in place of the user’s.
+    try runGit(["config", "core.excludesFile", home.appendingPathComponent("ignored here").path], at: repository)
+    XCTAssertEqual(try reader.changes(at: repository.path, in: [workspace]).map(\.path), ["a.log", "folder/"])
+    XCTAssertEqual(try reader.difference(of: folder, at: repository.path, in: [workspace]), .folder(["folder/b.log"]))
+    XCTAssertEqual(try count(), 2)
+  }
+
   func testACommitInAnotherEncodingHidesNoBranch() throws {
     var fixture = try StatusFixture()
     defer { fixture.remove() }

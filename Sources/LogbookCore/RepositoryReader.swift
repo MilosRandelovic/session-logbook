@@ -13,8 +13,9 @@ public struct RepositoryReader: Sendable {
       environment["GIT_CEILING_DIRECTORIES"] = query.directory.url.deletingLastPathComponent().path
       // In a partial clone, Git would otherwise fetch what is missing and store it in the repository.
       environment["GIT_NO_LAZY_FETCH"] = "1"
+      let ignored = GitDiscoveryEnvironment.ignoreSetting(for: query, runtime: runtime)
       return try SubprocessCapture(runtime: runtime).run(
-        executable: URL(fileURLWithPath: "/usr/bin/git"), arguments: Self.fixedArguments + query.arguments, timeout: 20,
+        executable: URL(fileURLWithPath: "/usr/bin/git"), arguments: Self.fixedArguments + ignored + query.arguments, timeout: 20,
         maximumOutputBytes: 4 * 1_024 * 1_024, workingDirectoryDescriptor: query.directory.descriptor, environment: environment,
         afterLaunch: nil)
     }

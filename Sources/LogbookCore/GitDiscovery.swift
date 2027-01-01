@@ -28,8 +28,9 @@ public struct GitDiscovery: Sendable {
     self.concurrentRepositories = concurrentRepositories
     self.now = runtime.now
     self.capture = { query in
-      try SubprocessCapture(runtime: runtime).run(
-        executable: URL(fileURLWithPath: "/usr/bin/git"), arguments: ["-C", "."] + query.arguments, timeout: 20,
+      let ignored = GitDiscoveryEnvironment.ignoreSetting(for: query, runtime: runtime)
+      return try SubprocessCapture(runtime: runtime).run(
+        executable: URL(fileURLWithPath: "/usr/bin/git"), arguments: ["-C", "."] + ignored + query.arguments, timeout: 20,
         workingDirectoryDescriptor: query.directory.descriptor,
         environment: GitDiscoveryEnvironment.restricted(inherited: runtime.environment), afterLaunch: nil)
     }

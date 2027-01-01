@@ -14,6 +14,7 @@ Notable changes to Logbook are recorded here. It was called Session Logbook up t
 - **Rescan Workspaces** (⌘R) takes the place of **Refresh Logbook** and always scans again, however recent the last scan is.
 - A branch without a checkout that is merged on `origin` and not pulled yet no longer counts as unclaimed work, in the app and in what the MCP server lists.
 - A branch whose last commit has a message that isn't UTF-8 no longer hides all branches of its repository.
+- Files that your own Git configuration ignores in every repository no longer count as changes.
 - The default branch of a repository is found also when only `origin` has it.
 - A scan reads several repositories at the same time, so a long list appears sooner.
 
