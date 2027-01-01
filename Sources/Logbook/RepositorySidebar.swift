@@ -346,7 +346,7 @@ extension CheckoutEditor.Round {
       return URL(fileURLWithPath: path).lastPathComponent
     }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     let shown = names.prefix(5).joined(separator: ", ") + (names.count > 5 ? " and \(names.count - 5) more" : "")
-    return "\(action.action.name) didn’t work in \(names.count) of \(count): \(shown). Each says why when you select it."
+    return "\(action.checkoutAction.name) didn’t work in \(names.count) of \(count): \(shown). Each says why when you select it."
   }
 }
 

@@ -246,7 +246,7 @@ public struct RepositoryWriter: Sendable {
       let amending = last != nil
       let previous = try head(of: directory)
       if let last {
-        guard last == previous else { throw LogbookError.isNotLastCommit }
+        guard last == previous else { throw LogbookError.notLastCommit }
         guard try !isOnRemote(last, at: directory) else {
           throw LogbookError.invalid("The last commit is on a remote already, so others can have it. Make a new one instead.")
         }

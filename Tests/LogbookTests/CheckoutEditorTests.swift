@@ -133,7 +133,7 @@ import XCTest
     editor.changed = { changes += 1 }
     editor[work].message = "Mine"
     try await amend()
-    XCTAssertEqual(editor[work].failure, LogbookError.isNotLastCommit.localizedDescription, "The user has not seen what it would change")
+    XCTAssertEqual(editor[work].failure, LogbookError.notLastCommit.localizedDescription, "The user has not seen what it would change")
     XCTAssertFalse(editor[work].isAmending)
     XCTAssertEqual(editor[work].message, "Mine")
     XCTAssertEqual(changes, 1, "The window shows it now")

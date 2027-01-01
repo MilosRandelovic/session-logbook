@@ -21,7 +21,7 @@ struct ChangesView: View {
   /// The review of these changes, where they are to be commented on.
   var review: Review?
   /// Who works where these changes are, when that isn’t said above everything.
-  var worker: WorkingBar?
+  var workingBar: WorkingBar?
   /// Shows where the lines of a file come from, where that is offered.
   var inspect: ((_ inspection: FileInspection) -> Void)?
   @FocusState private var isListFocused: Bool
@@ -227,7 +227,7 @@ struct ChangesView: View {
 
   private var difference: some View {
     VStack(spacing: 0) {
-      worker
+      workingBar
       if let contents, let source, let file = browser.file, file.kind == .conflicted, let checkout {
         ConflictView(
           file: file, subject: .init(source: source, file: file.id), conflict: browser.conflict,

@@ -105,7 +105,7 @@ import Observation
   enum SharedAction {
     case fetch, pull
 
-    var action: CheckoutAction {
+    var checkoutAction: CheckoutAction {
       switch self {
       case .fetch: .fetch
       case .pull: .pull
@@ -206,7 +206,7 @@ import Observation
   }
 
   private func continueRound(in workspace: String, of workspaces: [WorkspaceRoot]) async {
-    while let repository = rounds[workspace]?.waiting.popLast(), let action = rounds[workspace]?.action.action {
+    while let repository = rounds[workspace]?.waiting.popLast(), let action = rounds[workspace]?.action.checkoutAction {
       for path in repository {
         // The user can have begun something there, or in another one, and two can’t fetch into the same repository at once.
         while let task = repository.lazy.compactMap({ self.tasks[$0] }).first { await task.value }
@@ -260,7 +260,7 @@ import Observation
       guard let last, self[path].amended == commit else { return }
       guard last.id == commit else {
         self[path].stopAmending()
-        self[path].failure = LogbookError.isNotLastCommit.localizedDescription
+        self[path].failure = LogbookError.notLastCommit.localizedDescription
         return changed()
       }
       self[path].suggest(last.message, for: .amending)
