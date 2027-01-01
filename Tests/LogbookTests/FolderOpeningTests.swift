@@ -15,6 +15,13 @@ final class FolderLocationTests: XCTestCase {
     }
     try ScriptFixture.makeDirectory(workspace.appendingPathComponent("app/inner/Sources"))
     try Data("gitdir: elsewhere\n".utf8).write(to: workspace.appendingPathComponent("app/inner/.git"))
+    for (name, main) in [
+      ("worktree", workspace.path + "/app/.git/worktrees"), ("relative", "../app/.git/worktrees"),
+      ("foreign", root.path + "/other/app/.git/worktrees"), ("submodule", "../app/.git/modules"),
+    ] {
+      try ScriptFixture.makeDirectory(workspace.appendingPathComponent(name))
+      try Data("gitdir: \(main)/\(name)\n".utf8).write(to: workspace.appendingPathComponent(name + "/.git"))
+    }
     for (name, target) in [("linked", "work/app/Sources"), ("escape", "other/app")] {
       try FileManager.default.createSymbolicLink(
         at: workspace.appendingPathComponent(name), withDestinationURL: root.appendingPathComponent(target))
@@ -24,7 +31,10 @@ final class FolderLocationTests: XCTestCase {
     for (folder, expected) in [
       ("work/app", .checkout(app)), ("work/app/Sources/Deep", .checkout(app)), ("work/linked", .checkout(app)),
       ("work/app/inner/Sources", .checkout(app + "/inner")), ("work/plain", .workspace), ("work", .workspace), ("other/app", .outside),
-      ("work/escape", .outside), ("work/missing", .outside), ("work/../other/app", .outside),
+      ("work/worktree", .checkout(workspace.path + "/worktree", main: app)),
+      ("work/relative", .checkout(workspace.path + "/relative", main: app)), ("work/foreign", .checkout(workspace.path + "/foreign")),
+      ("work/submodule", .checkout(workspace.path + "/submodule")), ("work/escape", .outside), ("work/missing", .outside),
+      ("work/../other/app", .outside),
     ] as [(String, FolderLocation)] {
       XCTAssertEqual(FolderLocation(root.appendingPathComponent(folder), workspaces: workspaces), expected, folder)
     }
@@ -172,10 +182,45 @@ private actor HeldDiscovery: WorkDiscovering {
     try runGit(["worktree", "add", "-q", "-b", "new", new.path], at: root.appendingPathComponent("app"))
     open("app-new")
     // The folder is looked for once before the scan that can't know it ends.
-    try await Task.sleep(for: .milliseconds(100))
+    let before = model.reviewRevision
+    try await waitUntil { self.model.reviewRevision > before }
     await discovery.release()
     try await waitUntil { self.window.isSelected("worktree-\(new.path)") }
     XCTAssertNil(window.panel.attachedSheet)
+  }
+
+  func testASecondFolderWaitsForAScanOfItsOwn() async throws {
+    let discovery = HeldDiscovery()
+    await model.cancelActions()
+    model = makeModel(discovery: discovery)
+    await model.refresh()
+    try initializeRepository(at: root.appendingPathComponent("new"))
+    open()
+    try await window.waitFor(row("app"))
+    await discovery.hold()
+    open("new")
+    while await !discovery.isWaiting { try await Task.sleep(for: .milliseconds(5)) }
+    let second = root.appendingPathComponent("app-second")
+    try runGit(["worktree", "add", "-q", "-b", "second", second.path], at: root.appendingPathComponent("app"))
+    let before = model.reviewRevision
+    open("app-second")
+    try await waitUntil { self.model.reviewRevision > before }
+    await discovery.release()
+    try await waitUntil { self.window.isSelected("worktree-\(second.path)") }
+    XCTAssertNil(window.panel.attachedSheet)
+  }
+
+  func testOffersTheMainCheckoutOfAWorktree() async throws {
+    let new = root.appendingPathComponent("new")
+    try initializeRepository(at: new)
+    let worktree = root.appendingPathComponent("new-work")
+    try runGit(["worktree", "add", "-q", "-b", "side", worktree.path], at: new)
+    open()
+    open("new-work")
+    try await answer("“new” Isn’t in Logbook", with: "Add Repository")
+    try await waitUntil { self.window.isSelected("tab-\(self.entry("new").id)") && self.window.isSelected("worktree-\(worktree.path)") }
+    XCTAssertEqual(
+      try store.fixtureConfiguration.read()?.configuration.workspaces.first?.repositories.map(\.name), ["app", "library", "new"])
   }
 
   func testOffersToAddARepositoryThatIsNotListed() async throws {
