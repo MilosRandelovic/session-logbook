@@ -19,7 +19,7 @@ struct HistoryTable: Equatable {
   let rows: [Row]
   let graph: CommitGraph
   let hasMore: Bool
-  /// The commits it starts from are still the same: those of the checkouts, or in the history of a single branch that branch’s own. What it
+  /// The commits it starts from are still the same: those of the checkouts or, in the history of a single branch, that branch’s own. What it
   /// starts from by name can have moved.
   private let isCurrent: Bool
 

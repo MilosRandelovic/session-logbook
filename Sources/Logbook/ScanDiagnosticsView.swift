@@ -45,8 +45,8 @@ struct ScanDiagnosticGroup: Identifiable {
 }
 
 extension [WorkspaceRoot] {
-  /// Those a diagnostic is about: all that list its repository, or else the innermost one around its path. This goes by the text alone and
-  /// never authorizes looking at the path.
+  /// Those a diagnostic is about: all that list the repository at its path, or else the innermost one around that path. No workspace lists a
+  /// worktree, so its problem goes to the one it is in. This goes by the text alone and never authorizes looking at the path.
   func concerned(by scope: ScanDiagnostic.Scope) -> [WorkspaceRoot] {
     switch scope {
     case .general, .harnessStore: return []

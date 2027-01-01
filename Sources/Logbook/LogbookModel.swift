@@ -240,8 +240,7 @@ struct CleanupPresentation: Identifiable {
   }
   /// What the scan couldn’t read of a workspace. Limited activity only concerns what sessions did.
   func unreadParts(of workspace: WorkspaceRoot) -> [ScanDiagnostic] {
-    currentScanIssues.filter { issue in issue.kind == .inventory && workspaces.concerned(by: issue.scope).contains { $0.id == workspace.id }
-    }
+    currentScanIssues.filter { $0.kind == .inventory && workspaces.concerned(by: $0.scope).map(\.id).contains(workspace.id) }
   }
   var activityEvaluationDate: Date { now() }
   private var scopedInventory: WorkspaceInventory.Contents {

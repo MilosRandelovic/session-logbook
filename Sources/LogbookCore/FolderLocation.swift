@@ -3,7 +3,7 @@ import Foundation
 
 /// Where a folder is that someone wants to see or that a claim names.
 public enum FolderLocation: Equatable, Sendable {
-  /// In none of the workspaces, or not there at all.
+  /// In none of the workspaces, not there at all, or not an absolute path, as in some older claims.
   case outside
   /// In a workspace, but not in a repository. That includes a worktree whose main checkout was in a workspace and is gone,
   /// because Git can’t read it.
@@ -46,7 +46,8 @@ public enum FolderLocation: Equatable, Sendable {
     folder.authorizedRoot.flatMap { try? OwnedDirectory.open(path: $0).descendantAncestry(to: folder.path) }
   }
 
-  /// A folder in a main checkout, and a file in a worktree or a submodule. Nil where there is no checkout.
+  /// A folder in a main checkout that holds its own Git folder, and a file in a worktree, a submodule or a checkout whose Git folder is
+  /// elsewhere. Nil where there is no checkout.
   private static func kindOfGit(in folder: OwnedDirectory) -> mode_t? {
     (try? folder.information(named: ".git")).map { $0.st_mode & S_IFMT }
   }
