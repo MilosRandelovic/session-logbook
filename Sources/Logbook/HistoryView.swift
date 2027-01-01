@@ -31,7 +31,7 @@ struct HistoryView: View {
         } else if let table {
           HistoryRows(
             table: table, place: place.id, selection: row?.id, showsCheckouts: !repository.worktrees.isEmpty, date: date,
-            select: { browser.pickedRow = $0 }, move: { move(isDown: $0, in: table) }, showMore: browser.showMoreHistory)
+            select: { browser.pickedRow = $0 }, picked: { picked(in: table)?.id }, showMore: browser.showMoreHistory)
         } else {
           Color.clear
         }
@@ -52,13 +52,6 @@ struct HistoryView: View {
 
   private func picked(in table: HistoryTable) -> HistoryTable.Row? {
     table.rows.first { $0.id == browser.pickedRow } ?? table.initialRow(for: place)
-  }
-
-  /// A key can come again before the view was updated, so this asks for what is picked by now.
-  private func move(isDown: Bool, in table: HistoryTable) -> HistoryTable.Row.ID? {
-    guard let next = table.rows.map(\.id).neighbour(of: picked(in: table)?.id, isBelow: isDown) else { return nil }
-    browser.pickedRow = next
-    return next
   }
 
   private func changes(of row: HistoryTable.Row?) -> some View {
@@ -83,8 +76,8 @@ private struct HistoryRows: View {
   let showsCheckouts: Bool
   let date: Date
   let select: (_ row: HistoryTable.Row.ID) -> Void
-  /// Gives the row it moved to.
-  let move: (_ isDown: Bool) -> HistoryTable.Row.ID?
+  /// The selection by now, which can be newer than the one this was drawn with.
+  let picked: () -> HistoryTable.Row.ID?
   let showMore: () -> Void
   @FocusState private var isFocused: Bool
 
@@ -115,9 +108,9 @@ private struct HistoryRows: View {
               ProgressView().controlSize(.small).frame(height: 30).id("more-\(table.rows.count)").onAppear(perform: showMore)
             }
           }
-        }.focusable().focusEffectDisabled().focused($isFocused).onMoveCommand { direction in
-          if let isDown = direction.isDown, let next = move(isDown) { proxy.scrollTo(next) }
-        }.onChange(of: place, initial: true) { if let selection { proxy.scrollTo(selection, anchor: .center) } }
+        }.movesWithArrowKeys($isFocused, in: proxy, rows: { table.rows.map(\.id) }, picked: picked, pick: select).onChange(
+          of: place, initial: true
+        ) { if let selection { proxy.scrollTo(selection, anchor: .center) } }
       }
     }
   }

@@ -130,12 +130,12 @@ struct RepositorySidebar: View {
             }
           }
         }.padding(.horizontal, 8).padding(.bottom, 10)
-      }.focusable().focusEffectDisabled().focused($isListFocused).onMoveCommand { direction in
-        // A key can come again before the view was updated, so this asks for what is picked by now. So does Return.
-        let shown = browser.shownSubject(in: model.repositories)
-        guard let isDown = direction.isDown, let next = visibleRows(of: list).neighbour(of: shown, isBelow: isDown) else { return }
-        act(on: next) { browser.show($1, of: $0) }
-        proxy.scrollTo(next)
+      }.movesWithArrowKeys($isListFocused, in: proxy) {
+        visibleRows(of: list)
+      } picked: {
+        browser.shownSubject(in: model.repositories)
+      } pick: {
+        act(on: $0) { browser.show($1, of: $0) }
       }.onKeyPress(.return) {
         guard let shown = browser.shownSubject(in: model.repositories) else { return .ignored }
         act(on: shown, open)

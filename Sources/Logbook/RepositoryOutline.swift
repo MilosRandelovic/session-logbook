@@ -90,8 +90,6 @@ struct RepositoryOutline: Equatable {
     isSearching || section.startsExpanded != toggled.contains(section.id)
   }
 
-  /// The item above or below another one, among those that can be seen.
-  func neighbour(of item: Item?, isBelow: Bool, toggled: Set<String>) -> Item? {
-    sections.filter { isExpanded($0, toggled: toggled) }.flatMap(\.rows).map(\.id).neighbour(of: item, isBelow: isBelow)
-  }
+  /// Those in the sections that aren’t folded.
+  func visibleItems(toggled: Set<String>) -> [Item] { sections.filter { isExpanded($0, toggled: toggled) }.flatMap(\.rows).map(\.id) }
 }

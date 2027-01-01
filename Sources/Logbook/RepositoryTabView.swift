@@ -117,13 +117,12 @@ private struct RepositoryTabSidebar: View {
           ScrollView {
             LazyVStack(alignment: .leading, spacing: 1) { ForEach(outline.sections) { section($0, of: outline, selection: selection) } }
               .padding(.horizontal, 8).padding(.bottom, 10)
-          }.focusable().focusEffectDisabled().focused($isListFocused).onMoveCommand { direction in
-            // A key can come again before the view was updated, so this asks for what is picked by now.
-            guard let isDown = direction.isDown,
-              let next = outline.neighbour(of: tab.selection(in: repository), isBelow: isDown, toggled: toggled)
-            else { return }
-            tab.show(next, in: repository)
-            proxy.scrollTo(next)
+          }.movesWithArrowKeys($isListFocused, in: proxy) {
+            outline.visibleItems(toggled: toggled)
+          } picked: {
+            tab.selection(in: repository)
+          } pick: {
+            tab.show($0, in: repository)
           }
         }
       }

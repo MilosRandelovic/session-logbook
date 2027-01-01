@@ -82,12 +82,12 @@ struct ChangesView: View {
             }
             if let comparison = contents.comparison, comparison.ahead > 0 { commits(of: comparison) }
           }.padding(8)
-        }.focusable().focusEffectDisabled().focused($isListFocused).onMoveCommand { direction in
-          guard let isDown = direction.isDown, let next = contents.files.map(\.id).neighbour(of: browser.file?.id, isBelow: isDown) else {
-            return
-          }
-          browser.pickedFile = next
-          proxy.scrollTo(next)
+        }.movesWithArrowKeys($isListFocused, in: proxy) {
+          contents.files.map(\.id)
+        } picked: {
+          browser.file?.id
+        } pick: {
+          browser.pickedFile = $0
         }
       }
     } else {

@@ -80,7 +80,7 @@ final class RepositoryOutlineTests: XCTestCase {
   func testTheArrowKeysPassOverWhatIsFolded() {
     let outline = RepositoryOutline(
       repository: repository("app"), branches: [branch("main"), branch("origin/main", isRemote: true)], stashes: [stash])
-    let next = { (item: RepositoryOutline.Item?, isBelow: Bool) in outline.neighbour(of: item, isBelow: isBelow, toggled: []) }
+    let next = { (item: RepositoryOutline.Item?, isBelow: Bool) in outline.visibleItems(toggled: []).neighbour(of: item, isBelow: isBelow) }
     XCTAssertEqual(next(.checkout("/work/app"), true), .checkout("/work/app-side"))
     XCTAssertEqual(next(.branch("local:main"), true), .stash("s"), "The remote is folded")
     XCTAssertEqual(next(.stash("s"), true), .stash("s"))
@@ -88,7 +88,8 @@ final class RepositoryOutlineTests: XCTestCase {
     XCTAssertEqual(next(.checkout("/work/app"), false), .checkout("/work/app"))
     XCTAssertEqual(next(.branch("remote:origin/main"), true), .checkout("/work/app"))
     XCTAssertEqual(next(nil, false), .stash("s"))
-    XCTAssertEqual(outline.neighbour(of: .checkout("/work/app"), isBelow: true, toggled: ["checkouts", "branches"]), .stash("s"))
+    XCTAssertEqual(
+      outline.visibleItems(toggled: ["checkouts", "branches"]).neighbour(of: .checkout("/work/app"), isBelow: true), .stash("s"))
   }
 }
 
@@ -414,10 +415,13 @@ final class SessionActivityTests: XCTestCase {
   }
 
   func testTheArrowKeysAndCleanUpWorkInTheTab() async throws {
+    try runGit(["branch", "zoo"], at: root.appendingPathComponent("app"))
     open()
     tabs.open(try XCTUnwrap(model.repositories.first))
     try await window.moveKeyboard(to: "branch-local:main")
-    try await window.press(.downArrow) { self.window.isSelected("branch-local:work") }
+    window.press(.downArrow)
+    try await window.press(.downArrow) { self.window.isSelected("branch-local:zoo") }
+    try await window.press(.upArrow) { self.window.isSelected("branch-local:work") }
     try await window.choose("Clean Up…", from: "worktree-\(work)")
     try await waitUntil { self.window.panel.attachedSheet != nil }
     XCTAssertEqual(model.cleanupPresentation?.scope, .entry(repository: app, branch: "work", worktreePath: work))

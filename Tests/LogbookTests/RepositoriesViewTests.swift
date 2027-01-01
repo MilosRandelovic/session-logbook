@@ -86,6 +86,26 @@ import XCTest
     try await waitUntil { self.window.isSelected("worktree-\(self.work)") }
   }
 
+  func testEveryKeyMovesOnAlsoWhenTwoComeAtOnce() async throws {
+    for name in ["other.txt", "third.txt"] { try Data("new\n".utf8).write(to: root.appendingPathComponent("app-work/" + name)) }
+    try runGit(["commit", "--allow-empty", "-q", "-m", "Second"], at: root.appendingPathComponent("app"))
+    await model.rescan()
+    open()
+    let pressTwice = { (row: String) in
+      self.window.press(.downArrow)
+      try await self.window.press(.downArrow) { self.window.isSelected(row) }
+    }
+    try await window.moveKeyboard(to: row("app"))
+    try await pressTwice(row("library"))
+    try await window.press("worktree-\(work)")
+    browser.section = .changes
+    try await window.moveKeyboard(to: "file-notes.txt")
+    try await pressTwice("file-third.txt")
+    browser.section = .history
+    try await window.moveKeyboard(to: "history-uncommitted:\(work)")
+    try await pressTwice("history-\(try XCTUnwrap(model.repositories.first?.worktrees.first?.status.head))")
+  }
+
   func testAWorktreeThatIsGoneGivesWayToTheMainCheckoutUntilItIsBack() async throws {
     let app = root.appendingPathComponent("app")
     open()
