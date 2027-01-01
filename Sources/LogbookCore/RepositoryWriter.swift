@@ -107,7 +107,7 @@ public struct RepositoryWriter: Sendable {
   }
 
   /// Without this, a file that was only touched would count as changed. Git reports those that did change with a status of their own.
-  func refresh(_ directory: OwnedDirectory) throws { try git(["update-index", "-q", "--refresh"], at: directory, acceptedStatus: 1) }
+  func refresh(_ directory: OwnedDirectory) throws { try git(["update-index", "--refresh"], at: directory, acceptedStatus: 1) }
 
   /// The files in new folders in place of these, without what Git ignores there, such as a worktree or a `.env`.
   private func single(_ files: [ChangedFile], at directory: OwnedDirectory) throws -> [ChangedFile] {

@@ -1320,6 +1320,13 @@ final class RepositorySyncTests: XCTestCase {
     XCTAssertEqual(text("README.md"), "aside\n")
   }
 
+  func testAProgramThatHasTheIndexIsNamedAsTheReason() throws {
+    try fixture.write("aside\n", to: "README.md")
+    _ = try stash()
+    try fixture.write("", to: ".git/index.lock")
+    assertRefuses("Another program is changing what is staged here", try apply(stashes()[0]))
+  }
+
   func testWhatAStashCouldNotBringBackIsNotPutAside() throws {
     for name in ["file", "folder/file", "kept"] { try fixture.write("old\n", to: name) }
     try fixture.commit("Before")
