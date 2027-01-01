@@ -292,6 +292,13 @@ final class RepositoryReaderTests: XCTestCase {
     }
   }
 
+  func testAFileThatGitWasToldToForgetIsListedOnce() throws {
+    let fixture = try ReaderFixture()
+    defer { fixture.remove() }
+    try runGit(["rm", "-q", "--cached", "README.md"], at: fixture.repository)
+    XCTAssertEqual(try fixture.changes(), [ChangedFile(path: "README.md", kind: .untracked)])
+  }
+
   func testReadingAFileThatWasOnlyTouchedLeavesTheIndexAsItWas() throws {
     let fixture = try ReaderFixture()
     defer { fixture.remove() }

@@ -94,7 +94,9 @@ enum RepositoryContentsParser {
       }
       files.append(ChangedFile(path: path, previousPath: previousPath, kind: kind))
     }
-    return files
+    // A file that Git was told to forget and that is still there is listed as deleted and as untracked.
+    let untracked = Set(files.filter { $0.kind == .untracked }.map(\.path))
+    return files.filter { $0.kind == .untracked || !untracked.contains($0.path) }
   }
 
   static func difference(_ output: Data) throws -> FileDifference {
