@@ -88,13 +88,14 @@ extension LogbookConfiguration {
     return LogbookConfiguration(workspaces: workspaces)
   }
 
-  /// Reading the file compares folders as they are written. Before a save they are compared with links followed, because the store refuses two
-  /// names for one folder on every load.
-  func requireSeparateFolders() throws {
-    var folders: Set<String> = []
-    for workspace in workspaces where !folders.insert(Self.resolvedFolder(workspace.root)).inserted {
-      throw ConfigurationError(line: nil, message: "“\(workspace.name)” uses the same folder as another workspace.")
-    }
+  /// Reading the file compares folders as they are written. A root that a change brings in is compared with links followed too, because the store
+  /// refuses two names for one folder on every load. Roots that were there before are left alone: the store keeps the folder it granted when a
+  /// link is pointed elsewhere, so the file still loads, and refusing it here would stop every other change.
+  func requireSeparateFolders(changing earlier: LogbookConfiguration?) throws {
+    let known = Set(earlier?.workspaces.map(\.root) ?? [])
+    let folders = workspaces.map { Self.resolvedFolder($0.root) }
+    for (workspace, folder) in zip(workspaces, folders) where !known.contains(workspace.root) && folders.count(where: { $0 == folder }) > 1
+    { throw ConfigurationError.sameFolder(workspace.name) }
   }
 
   package static func resolvedFolder(_ root: String) -> String {

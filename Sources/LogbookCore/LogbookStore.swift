@@ -361,9 +361,7 @@ public final class LogbookStore: Sendable {
           let root = LogbookConfiguration.expandedPath(workspace.root)
           let granted = try fetchWorkspaces(database).first { !$0.isUngranted && Self.hasRoot($0, root) }
           let stored = try granted ?? grantIfPresent(database, root: root, name: workspace.name)
-          guard kept.insert(stored.id).inserted else {
-            throw ConfigurationError(line: nil, message: "“\(workspace.name)” uses the same folder as another workspace.")
-          }
+          guard kept.insert(stored.id).inserted else { throw ConfigurationError.sameFolder(workspace.name) }
           try execute(
             database, sql: "UPDATE workspaces SET name = ?, sort_order = ? WHERE id = ?", values: [workspace.name, order, stored.id])
           try execute(database, sql: "DELETE FROM workspace_repositories WHERE workspace_id = ?", values: [stored.id])

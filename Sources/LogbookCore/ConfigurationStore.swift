@@ -3,6 +3,10 @@ import Foundation
 public extension ConfigurationError {
   static let changedElsewhere = ConfigurationError(
     line: nil, message: "The configuration file was changed elsewhere. Logbook has loaded it again; make your change once more.")
+
+  static func sameFolder(_ workspace: String) -> ConfigurationError {
+    ConfigurationError(line: nil, message: "“\(workspace)” uses the same folder as another workspace.")
+  }
 }
 
 /// The configuration file on disk. The app and every server process read the same one. Only the app writes it by convention, and the user may
@@ -83,7 +87,7 @@ public final class ConfigurationStore: Sendable {
 
   private func write(_ text: String, _ configuration: LogbookConfiguration, replacing previous: String?) throws -> Document {
     guard try readText() == previous else { throw ConfigurationError.changedElsewhere }
-    try configuration.requireSeparateFolders()
+    try configuration.requireSeparateFolders(changing: previous.flatMap { try? LogbookConfiguration(text: $0) })
     // The file can be a link into a dotfiles repository. Replacing the link would cut that repository off from later changes.
     let destination = fileURL.resolvingSymlinksInPath()
     try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)

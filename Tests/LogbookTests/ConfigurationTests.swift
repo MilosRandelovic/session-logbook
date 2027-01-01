@@ -588,6 +588,22 @@ final class ConfigurationStoreTests: XCTestCase {
     XCTAssertEqual(try configuration.read(), document)
   }
 
+  func testALinkPointedAtAnotherWorkspaceDoesNotStopOtherChanges() throws {
+    let (first, second) = (try folder("first"), try folder("second"))
+    let link = directory.appendingPathComponent("link").path
+    try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: first)
+    let store = store()
+    let configuration = ConfigurationStore(fileURL: file)
+    try write([.init(name: "linked", root: link), .init(name: "b", root: second)])
+    try configuration.synchronize(store)
+    try FileManager.default.removeItem(atPath: link)
+    try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: second)
+    try configuration.update(for: store) { _ in [.setWorkspace("b", .name("renamed"))] }
+    try configuration.synchronize(store)
+    XCTAssertEqual(try store.listWorkspaces().map(\.name), ["linked", "renamed"])
+    XCTAssertEqual(try store.listWorkspaces().map(\.path), [first, second])
+  }
+
   func testEditKeepsALinkToTheFile() throws {
     let target = directory.appendingPathComponent("dotfiles.yml")
     try Data(LogbookConfiguration.emptyText.utf8).write(to: target)
