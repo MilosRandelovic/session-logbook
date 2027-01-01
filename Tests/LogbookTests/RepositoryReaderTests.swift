@@ -261,6 +261,37 @@ final class RepositoryReaderTests: XCTestCase {
     XCTAssertEqual(try difference("folder/"), .folder(["folder/one", "folder/two"]))
   }
 
+  func testAnUntrackedLinkShowsWhereItLeadsAndNothingOfWhatIsThere() throws {
+    let fixture = try ReaderFixture()
+    defer { fixture.remove() }
+    let outside = URL(fileURLWithPath: canonicalPath(try makeTemporaryDirectory(prefix: "RepositoryReaderOutside")))
+    defer { try? FileManager.default.removeItem(at: outside) }
+    // Git looks for a file of this name in a folder that it compares with nothing.
+    let secret = outside.appendingPathComponent("null")
+    try Data("secret\n".utf8).write(to: secret)
+    try fixture.write("kept\n", to: "folder/kept")
+    try fixture.commit("Before")
+    for (name, target) in [("folder/to a file", secret), ("to a folder", outside)] {
+      try FileManager.default.createSymbolicLink(at: fixture.repository.appendingPathComponent(name), withDestinationURL: target)
+    }
+    let changes = try fixture.changes()
+    XCTAssertEqual(changes.map(\.path), ["folder/to a file", "to a folder"])
+    XCTAssertEqual(try changes.map { numbered(try fixture.difference(of: $0)) }, [[". 1 +\(secret.path)"], [". 1 +\(outside.path)"]])
+    XCTAssertThrowsError(try fixture.difference(of: ChangedFile(path: "to a folder/null", kind: .untracked)), "A link on the way")
+  }
+
+  func testAnUntrackedFileThatCannotBeReadSaysWhy() throws {
+    let fixture = try ReaderFixture()
+    defer { fixture.remove() }
+    try fixture.write("closed\n", to: "closed")
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: fixture.repository.appendingPathComponent("closed").path)
+    for (name, reason) in [("closed", "Permission denied"), ("gone", "Could not access './gone'")] {
+      XCTAssertThrowsError(try fixture.difference(of: ChangedFile(path: name, kind: .untracked)), name) {
+        XCTAssertTrue($0.localizedDescription.contains(reason), "\($0)")
+      }
+    }
+  }
+
   func testAConflictedFileShowsItsMarkers() throws {
     let fixture = try ReaderFixture()
     defer { fixture.remove() }

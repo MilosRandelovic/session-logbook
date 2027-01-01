@@ -66,6 +66,10 @@ public struct RepositoryReader: Sendable {
         return .folder(RepositoryContentsParser.paths(files))
       }
       if file.kind == .untracked {
+        // Git shows a tracked link as the path it leads to, but follows an untracked one to a folder, and reads a file there.
+        if let target = try directory.linkTarget(relativePath: file.path) {
+          return .text([.init(heading: "", lines: [.init(kind: .added, text: target, newNumber: 1)])])
+        }
         return try difference(
           ["diff", "--no-index"] + Self.comparisonOptions + Self.patchOptions + ["--", "/dev/null", "./" + file.path], at: directory,
           differenceStatus: 1)
@@ -213,7 +217,9 @@ public struct RepositoryReader: Sendable {
 
   private func git(_ arguments: [String], at directory: OwnedDirectory, acceptedStatus: Int32 = 0) throws -> Data {
     let result = try capture(GitDiscoveryQuery(directory: directory, arguments: arguments))
-    guard result.status == 0 || result.status == acceptedStatus else {
+    // Git also ends with the accepted status when it couldn’t read something, and then prints nothing but a message.
+    let hasFailed = result.standardOutput.isEmpty && !result.standardError.isEmpty
+    guard result.status == 0 || (result.status == acceptedStatus && !hasFailed) else {
       let reason = String(decoding: result.standardError, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
       throw LogbookError.invalid(reason.isEmpty ? "Git couldn’t read \(directory.url.path)." : reason)
     }

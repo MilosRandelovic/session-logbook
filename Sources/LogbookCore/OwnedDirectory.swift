@@ -235,6 +235,21 @@ final class OwnedDirectory: @unchecked Sendable {
     return FileHandle(fileDescriptor: file, closeOnDealloc: true)
   }
 
+  /// Where the link at a path below this directory leads, or nil when there is no link. No link on the way to it is followed.
+  func linkTarget(relativePath: String) throws -> String? {
+    let components = Self.pathComponents(relativePath)
+    guard let name = components.last else { return nil }
+    let parent = try components.dropLast().reduce(self) { try $0.child(named: $1) }
+    guard let information = try parent.information(named: name), information.st_mode & S_IFMT == S_IFLNK else { return nil }
+    var target = [CChar](repeating: 0, count: Int(PATH_MAX))
+    let length = readlinkat(parent.descriptor, name, &target, target.count)
+    guard length >= 0 else {
+      let errorNumber = errno
+      throw Self.posixError(operation: "Read link \(name) in \(parent.url.path)", errorNumber: errorNumber)
+    }
+    return String(decoding: target.prefix(length).map(UInt8.init(bitPattern:)), as: UTF8.self)
+  }
+
   func modificationDate(relativePath: String) throws -> Date? { try modificationObservation(relativePath: relativePath)?.date }
 
   func modificationObservation(
