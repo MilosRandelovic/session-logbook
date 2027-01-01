@@ -19,17 +19,31 @@ struct WindowTabStrip: View {
         fixedTab("Activity", symbol: "waveform.path.ecg", .activity, current)
         if !repositories.isEmpty { Divider().frame(height: 20).padding(.horizontal, 8).padding(.bottom, 11) }
       }.layoutPriority(1)
-      ForEach(tabs.listed(in: repositories), id: \.tab.id) { tab, repository in
-        RepositoryTabButton(
-          repository: repository, isSelected: current == .repository(tab.id), select: { tabs.selection = .repository(tab.id) },
-          close: { tabs.close(tab.id, in: repositories) })
-      }
+      ViewThatFits(in: .horizontal) {
+        repositoryTabs(current)
+        ScrollViewReader { proxy in
+          ScrollView(.horizontal) { repositoryTabs(current) }.scrollIndicators(.never).frame(height: TabShape.height).onChange(
+            of: current, initial: true
+          ) { proxy.scrollTo(current) }
+        }
+      }.layoutPriority(0.5)
       if !repositories.isEmpty { openMenu.layoutPriority(1) }
       Spacer(minLength: 0)
       searchButton.layoutPriority(1)
     }.padding(.leading, isFullScreen ? 12 : 92).padding(.trailing, 12).frame(height: Self.height, alignment: .bottom).background(
       Color.sidebarBackground.overlay(Color.primary.opacity(0.04))
     ).overlay(alignment: .bottom) { Divider() }
+  }
+
+  private func repositoryTabs(_ current: WindowTab) -> some View {
+    HStack(alignment: .bottom, spacing: 2) {
+      ForEach(tabs.listed(in: repositories), id: \.tab.id) { tab, repository in
+        RepositoryTabButton(
+          repository: repository, isSelected: current == .repository(tab.id), select: { tabs.selection = .repository(tab.id) },
+          close: { tabs.close(tab.id, in: repositories) }
+        ).id(WindowTab.repository(tab.id))
+      }
+    }
   }
 
   private func fixedTab(_ title: String, symbol: String, _ tab: WindowTab, _ current: WindowTab) -> some View {
@@ -95,7 +109,7 @@ private struct RepositoryTabButton: View {
           .contentShape(Rectangle())
       }.buttonStyle(.plain).keyboardShortcut(isSelected ? KeyboardShortcut("w") : nil).help("Close tab").accessibilityLabel(
         "Close \(repository.name)")
-    }.frame(minWidth: 64, maxWidth: 184).frame(height: TabShape.height).background(TabShape(isSelected: isSelected)).help(
+    }.frame(minWidth: 72, idealWidth: 72, maxWidth: 184).frame(height: TabShape.height).background(TabShape(isSelected: isSelected)).help(
       repository.path.abbreviatedPath)
   }
 }

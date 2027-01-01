@@ -71,7 +71,8 @@ import XCTest
     menu.performActionForItem(at: menu.indexOfItem(withTitle: title))
   }
 
-  private func location(of name: String) -> NSPoint? {
+  /// The middle of an element in the window.
+  func location(of name: String) -> NSPoint? {
     let selector = NSSelectorFromString("accessibilityFrame")
     guard let element = element(name) else { return nil }
     let frame = unsafeBitCast(element.method(for: selector), to: (@convention(c) (NSObject, Selector) -> NSRect).self)(element, selector)

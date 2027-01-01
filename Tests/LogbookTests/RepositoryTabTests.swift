@@ -239,6 +239,30 @@ final class SessionActivityTests: XCTestCase {
 }
 
 /// The opened tab of `app`, in the window the Repositories tab is tested in.
+@MainActor final class WindowTabStripTests: XCTestCase {
+  func testTheSearchStaysInTheWindowHoweverManyTabsAreOpen() async throws {
+    let repositories = (1...40).map { RepositoryEntry(workspaceID: "personal", path: "/work/repository-\($0)") }
+    let directory = try makeTemporaryDirectory(prefix: "WindowTabStrip")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    for count in [2, 40] {
+      let preferences = try XCTUnwrap(UserDefaults(suiteName: directory.appendingPathComponent("\(count)").path))
+      let tabs = OpenedTabs(reader: RepositoryReader(runtime: fixtureRuntime), preferences: preferences)
+      for repository in repositories.prefix(count) { tabs.open(repository) }
+      let strip = WindowTabStrip(tabs: tabs, workspaces: [], repositories: repositories, isFullScreen: false, search: {})
+      let window = HostedView(strip, width: 900, height: 60)
+      defer { window.close() }
+      let last = "tab-\(repositories[count - 1].id)"
+      try await window.waitFor(last)
+      let search = try XCTUnwrap(window.location(of: "window-search-open")?.x)
+      XCTAssertEqual(search, 900 - 12 - 75, accuracy: 2, "\(count) tabs")
+      try await waitUntil { window.location(of: last).map { (300...search).contains($0.x) } == true }
+      XCTAssertTrue(window.isSelected(last))
+      let activity = try XCTUnwrap(window.location(of: "tab-activity")?.x)
+      XCTAssertTrue((200...300).contains(activity), "\(activity)")
+    }
+  }
+}
+
 @MainActor final class RepositoryTabViewTests: RepositoryWindowTestCase {
   private var tab: String { "tab-\(entry("app").id)" }
 
