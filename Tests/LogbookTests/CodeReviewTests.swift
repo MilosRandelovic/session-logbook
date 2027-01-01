@@ -224,8 +224,8 @@ final class CodeReviewTests: XCTestCase {
 
   func testQuotesLongLinesInPart() {
     let comment = ReviewComment(
-      id: "1", subject: subject, place: .init(path: "a", isRemoved: true, line: 2, code: String(repeating: "x", count: 300)), text: "Why?",
-      createdAt: fixture.clock())
+      id: "1", subject: subject, position: .init(path: "a", isRemoved: true, line: 2, code: String(repeating: "x", count: 300)),
+      text: "Why?", createdAt: fixture.clock())
     XCTAssertEqual(ReviewMessage.quoted(comment), "a, removed line 2:\n> \(String(repeating: "x", count: 200))…\nWhy?")
   }
 

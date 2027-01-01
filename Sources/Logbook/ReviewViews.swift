@@ -85,7 +85,7 @@ struct CommentList: View {
   var body: some View {
     let comments = review.comments.inReadingOrder
     ForEach(comments.filter { !$0.isSolved } + comments.filter(\.isSolved)) { comment in
-      let state = comment.state(isChanged: paths.contains(comment.place.path))
+      let state = comment.state(isChanged: paths.contains(comment.position.path))
       Button {
         select(comment)
       } label: {
@@ -95,7 +95,7 @@ struct CommentList: View {
         }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6).padding(.vertical, 5).background(
           review.model.pickedComment == comment.id ? Color.accentColor.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 6)
         ).contentShape(Rectangle())
-      }.buttonStyle(.plain).help([comment.place.path, comment.text, comment.answer?.text].compactMap(\.self).joined(separator: "\n\n"))
+      }.buttonStyle(.plain).help([comment.position.path, comment.text, comment.answer?.text].compactMap(\.self).joined(separator: "\n\n"))
         .accessibilityLabel(comment.text).accessibilityValue(state).accessibilityIdentifier("comment-\(comment.id)").contextMenu {
           Button("Delete") { review.model.delete(comment) }
         }
@@ -106,7 +106,7 @@ struct CommentList: View {
 extension ReviewComment {
   /// How far it is, in a few words.
   func state(isChanged: Bool = true) -> String {
-    let place = isChanged ? "line \(place.line)" : "its file is no longer changed"
+    let place = isChanged ? "line \(position.line)" : "its file is no longer changed"
     guard let answer else { return "\(sentAt == nil ? "Not sent" : "Sent"), \(place)" }
     let name = answer.harness.displayHarnessName
     guard answer.isSolved else { return "Answered by \(name), \(place)" }
@@ -135,8 +135,8 @@ struct CommentCard: View {
         Button("Delete") { review.model.delete(comment) }.accessibilityIdentifier("delete-\(comment.id)")
       }.buttonStyle(.link).font(.callout)
       if isApart {
-        Text("Line \(comment.place.line) has changed since. It was:").font(.callout).foregroundStyle(.secondary)
-        Text(comment.place.code).font(.callout.monospaced()).lineLimit(3)
+        Text("Line \(comment.position.line) has changed since. It was:").font(.callout).foregroundStyle(.secondary)
+        Text(comment.position.code).font(.callout.monospaced()).lineLimit(3)
       }
       Text(comment.text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
       if let answer = comment.answer {

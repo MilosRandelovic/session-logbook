@@ -118,21 +118,21 @@ private struct HunkList: View {
     var remarks = Remarks()
     guard let review else { return remarks }
     let placement = CommentPlacement(hunks)
-    let add = { (place: ReviewComment.Place, row: (_ isApart: Bool) -> Row) in
-      if let line = placement.line(of: place) {
+    let add = { (position: ReviewComment.Position, row: (_ isApart: Bool) -> Row) in
+      if let line = placement.line(of: position) {
         remarks.byLine[line, default: []].append(row(false))
       } else {
         remarks.apart.append(row(true))
       }
     }
-    for comment in review.comments where comment.place.path == file.path {
+    for comment in review.comments where comment.position.path == file.path {
       remarks.comments[comment.id] = comment
       let editor = ReviewModel.Editor.existing(comment.id)
       let isEdited = review.model.openEditors.contains(editor)
-      add(comment.place) { isEdited ? .editor(editor, isApart: $0) : .comment(comment.id, isApart: $0) }
+      add(comment.position) { isEdited ? .editor(editor, isApart: $0) : .comment(comment.id, isApart: $0) }
     }
     for editor in review.model.openEditors {
-      if case .new(review.subject, let place) = editor, place.path == file.path { add(place) { .editor(editor, isApart: $0) } }
+      if case .new(review.subject, let position) = editor, position.path == file.path { add(position) { .editor(editor, isApart: $0) } }
     }
     return remarks
   }
@@ -172,9 +172,9 @@ private struct HunkList: View {
   @ViewBuilder private func line(_ index: Int, in hunk: Int) -> some View {
     let (lines, picked) = (hunks[hunk].lines, selection.lines(in: hunk))
     let line = DifferenceLine(line: lines[index], language: language)
-    if let review, let place = lines[index].place(in: file.path) {
+    if let review, let position = lines[index].position(in: file.path) {
       CommentableLine(identifier: "line-\(hunk)-\(index)") {
-        review.model.toggleEditor(at: place, of: review.subject)
+        review.model.toggleEditor(at: position, of: review.subject)
       } content: {
         line
       }

@@ -67,7 +67,7 @@ final class ReviewWindowTests: RepositoryWindowTestCase {
     try await write("Why a number?", on: "line-0-2")
     try await window.waitFor("review-summary")
     let comment = try XCTUnwrap(reviews.snapshot.comments.first)
-    XCTAssertEqual(comment.place, .init(path: "a.txt", line: 2, code: "2"))
+    XCTAssertEqual(comment.position, .init(path: "a.txt", line: 2, code: "2"))
     XCTAssertEqual(comment.subject, subject)
     XCTAssertEqual(text("review-summary"), "1 comment not sent yet.")
     XCTAssertNil(window.element("review-note"), "Its inbox is open")

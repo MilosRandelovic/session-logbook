@@ -23,7 +23,7 @@ public enum FileConflict: Equatable, Sendable {
   public enum Side: Sendable { case ours, theirs }
 
   /// The same lines were changed on both sides.
-  public struct Place: Equatable, Sendable {
+  public struct Part: Equatable, Sendable {
     /// Where it starts in the file, counted from 1.
     public let line: Int
     public let ours: [String]
@@ -36,7 +36,7 @@ public enum FileConflict: Equatable, Sendable {
     }
   }
 
-  case places([Place])
+  case parts([Part])
   /// It has no marks of Git in it any more.
   case edited
   /// Only one of the two files can be used. A side that deleted it has none.
@@ -47,7 +47,7 @@ public enum ConflictChoice: Sendable { case ours, theirs, both }
 
 /// A file with the marks that Git leaves around what it couldn’t merge. It keeps every byte.
 struct ConflictedText {
-  struct Place {
+  struct Part {
     /// All of its lines, with the marks.
     let range: Range<Int>
     let ours: Range<Int>
@@ -55,7 +55,7 @@ struct ConflictedText {
   }
 
   let lines: [Data]
-  private(set) var places: [Place] = []
+  private(set) var parts: [Part] = []
 
   /// Marks that don’t belong together are text to this, as they are to Git.
   init(_ contents: Data) {
@@ -68,7 +68,7 @@ struct ConflictedText {
       case UInt8(ascii: "=") where start != nil && middle == nil: middle = index
       case UInt8(ascii: ">"):
         if let start, let middle {
-          places.append(Place(range: start..<(index + 1), ours: (start + 1)..<(base ?? middle), theirs: (middle + 1)..<index))
+          parts.append(Part(range: start..<(index + 1), ours: (start + 1)..<(base ?? middle), theirs: (middle + 1)..<index))
         }
         (start, base, middle) = (nil, nil, nil)
       default: break
@@ -84,22 +84,22 @@ struct ConflictedText {
     return next == nil || next == UInt8(ascii: " ") || next == UInt8(ascii: "\r") ? first : nil
   }
 
-  var shown: [FileConflict.Place] {
-    places.map { place in
+  var shown: [FileConflict.Part] {
+    parts.map { part in
       let text = { (range: Range<Int>) in lines[range].map { String(decoding: $0, as: UTF8.self) } }
-      return .init(line: place.range.lowerBound + 1, ours: text(place.ours), theirs: text(place.theirs))
+      return .init(line: part.range.lowerBound + 1, ours: text(part.ours), theirs: text(part.theirs))
     }
   }
 
   func solving(_ index: Int, with choice: ConflictChoice) -> Data {
-    let place = places[index]
+    let part = parts[index]
     let chosen =
       switch choice {
-      case .ours: Array(lines[place.ours])
-      case .theirs: Array(lines[place.theirs])
-      case .both: Array(lines[place.ours]) + lines[place.theirs]
+      case .ours: Array(lines[part.ours])
+      case .theirs: Array(lines[part.theirs])
+      case .both: Array(lines[part.ours]) + lines[part.theirs]
       }
-    return Data((lines[..<place.range.lowerBound] + chosen + lines[place.range.upperBound...]).joined(separator: Data("\n".utf8)))
+    return Data((lines[..<part.range.lowerBound] + chosen + lines[part.range.upperBound...]).joined(separator: Data("\n".utf8)))
   }
 }
 
@@ -205,22 +205,22 @@ extension RepositoryReader {
       !contents.prefix(8_000).contains(0)
     else { return (whole, nil) }
     let text = ConflictedText(contents)
-    return (text.places.isEmpty ? .edited : .places(text.shown), text)
+    return (text.parts.isEmpty ? .edited : .parts(text.shown), text)
   }
 }
 
 extension RepositoryWriter {
   /// Puts the chosen lines in the place of a conflict. Once no other is left in the file, it is staged as solved.
   public func solve(
-    _ place: FileConflict.Place, with choice: ConflictChoice, in file: ChangedFile, at path: String, in workspaces: [WorkspaceRoot]
+    _ part: FileConflict.Part, with choice: ConflictChoice, in file: ChangedFile, at path: String, in workspaces: [WorkspaceRoot]
   ) throws -> UndoableChange {
     try write(path, in: workspaces) { directory in
-      guard let text = try reader.conflict(in: file, at: directory).text, let index = text.shown.firstIndex(of: place) else {
+      guard let text = try reader.conflict(in: file, at: directory).text, let index = text.shown.firstIndex(of: part) else {
         throw LogbookError.invalid("\(file.path) has changed in the meantime. Look at it again first.")
       }
       let (before, after) = (Data(text.lines.joined(separator: Data("\n".utf8))), text.solving(index, with: choice))
       try directory.replaceContents(at: file.path, with: after)
-      guard text.places.count == 1 else { return UndoableChange(.solved(.init(path: file.path, before: before, after: after, index: []))) }
+      guard text.parts.count == 1 else { return UndoableChange(.solved(.init(path: file.path, before: before, after: after, index: []))) }
       let entries = try self.index(at: directory)
       try git(["add", "--", file.path], at: directory)
       let changes = entries.changes(to: try self.index(at: directory))

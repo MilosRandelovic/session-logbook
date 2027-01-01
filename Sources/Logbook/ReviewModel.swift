@@ -6,7 +6,7 @@ import Observation
 @MainActor @Observable final class ReviewModel {
   /// A comment that is being written.
   enum Editor: Hashable {
-    case new(ReviewSubject, ReviewComment.Place)
+    case new(ReviewSubject, ReviewComment.Position)
     case existing(ReviewComment.ID)
   }
 
@@ -85,8 +85,8 @@ import Observation
   func cancel(_ editor: Editor) { texts[editor] = nil }
 
   /// Opens the editor for a line, or closes it again while nothing is written there.
-  func toggleEditor(at place: ReviewComment.Place, of subject: ReviewSubject) {
-    let editor = Editor.new(subject, place)
+  func toggleEditor(at position: ReviewComment.Position, of subject: ReviewSubject) {
+    let editor = Editor.new(subject, position)
     switch texts[editor] {
     case nil: texts[editor] = ""
     case "": texts[editor] = nil
@@ -99,7 +99,7 @@ import Observation
     guard let text = texts[editor] else { return nil }
     return change {
       switch editor {
-      case .new(let subject, let place): try $0.addComment(text, at: place, of: subject)
+      case .new(let subject, let position): try $0.addComment(text, at: position, of: subject)
       case .existing(let id): try $0.changeComment(id, to: text)
       }
     } then: {
@@ -156,22 +156,24 @@ struct CommentPlacement {
   init(_ hunks: [FileDifference.Hunk]) {
     for hunk in hunks.indices {
       for index in hunks[hunk].lines.indices {
-        guard let place = hunks[hunk].lines[index].place(in: "") else { continue }
-        lines[Text(isRemoved: place.isRemoved, code: place.code), default: []].append((Line(hunk: hunk, index: index), place.line))
+        guard let position = hunks[hunk].lines[index].position(in: "") else { continue }
+        lines[Text(isRemoved: position.isRemoved, code: position.code), default: []].append((Line(hunk: hunk, index: index), position.line))
       }
     }
   }
 
   /// The nearest line that says the same. Nil when there is none any more.
-  func line(of place: ReviewComment.Place) -> Line? {
-    lines[Text(isRemoved: place.isRemoved, code: place.code)]?.min { abs($0.number - place.line) < abs($1.number - place.line) }?.line
+  func line(of position: ReviewComment.Position) -> Line? {
+    lines[Text(isRemoved: position.isRemoved, code: position.code)]?.min {
+      abs($0.number - position.line) < abs($1.number - position.line)
+    }?.line
   }
 }
 
 extension FileDifference.Line {
   /// Nil for a line without a number, which Git prints about the end of a file.
-  func place(in path: String) -> ReviewComment.Place? {
+  func position(in path: String) -> ReviewComment.Position? {
     let isRemoved = kind == .removed
-    return (isRemoved ? oldNumber : newNumber).map { ReviewComment.Place(path: path, isRemoved: isRemoved, line: $0, code: text) }
+    return (isRemoved ? oldNumber : newNumber).map { ReviewComment.Position(path: path, isRemoved: isRemoved, line: $0, code: text) }
   }
 }

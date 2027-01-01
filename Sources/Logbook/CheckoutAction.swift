@@ -18,7 +18,7 @@ enum CheckoutAction: Equatable, Sendable {
   case update
   case merge(Branch.Reference, by: MergeMethod)
   case cancel(UnfinishedMerge)
-  case solve(FileConflict.Place, with: ConflictChoice, in: ChangedFile)
+  case solve(FileConflict.Part, with: ConflictChoice, in: ChangedFile)
   case choose(FileConflict.Side, for: ChangedFile)
 
   case stash(String)

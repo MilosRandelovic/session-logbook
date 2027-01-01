@@ -143,7 +143,7 @@ struct ChangesView: View {
         ? (file.kind == .conflicted ? .conflict : .solved)
         : contents?.comparison?.conflicts.contains(file.path) == true ? .expected : found.contains(file.path) ? .found : nil
       ChangedFileRow(
-        file: file, mark: mark, commentCount: review?.comments.count { !$0.isSolved && $0.place.path == file.path } ?? 0,
+        file: file, mark: mark, commentCount: review?.comments.count { !$0.isSolved && $0.position.path == file.path } ?? 0,
         isSelected: browser.file?.id == file.id, isBusy: isBusy, box: canToggle && !areConflicts ? box(of: file) : nil,
         discard: edit.flatMap { edit in file.canBeDiscarded ? { edit(.discard([file])) } : nil }, inspect: inspection(of: file)
       ) {
@@ -179,7 +179,7 @@ struct ChangesView: View {
 
   private func show(_ comment: ReviewComment) {
     review?.model.pickedComment = comment.id
-    browser.pickedFile = .init(path: comment.place.path)
+    browser.pickedFile = .init(path: comment.position.path)
   }
 
   private func inspection(of file: ChangedFile) -> (() -> Void)? {

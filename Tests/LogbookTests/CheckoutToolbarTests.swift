@@ -65,7 +65,7 @@ final class CheckoutToolsTests: XCTestCase {
     new.name = "feature/drift"
     XCTAssertEqual(
       action(), .createBranch("feature/drift", from: .init(name: "main"), .worktree(folder: ".worktrees", name: "feature-drift")))
-    new.place = .here
+    new.destination = .here
     XCTAssertEqual(action(), .createBranch("feature/drift", from: .init(name: "main"), .here))
     new.name = "origin/new"
     XCTAssertNotNil(action(), "A remote branch doesn’t take the name")
@@ -85,10 +85,10 @@ final class CheckoutToolsTests: XCTestCase {
     new.name = "feature/drift"
     (settings.worktrees, settings.workspace) = ("~/trees", "personal")
     XCTAssertEqual(text(main), "The worktree will be in ~/trees/drift, as config.yml says for personal.")
-    new.place = .here
+    new.destination = .here
     XCTAssertEqual(text(main), "The main checkout changes to the new branch. Uncommitted changes stay as they are.")
     XCTAssertEqual(text(work), "This worktree changes to the new branch. Uncommitted changes stay as they are.")
-    new.place = .nowhere
+    new.destination = .nowhere
     XCTAssertEqual(text(work), "The branch is made, and every checkout stays as it is.")
   }
 
@@ -140,7 +140,7 @@ final class CheckoutToolsTests: XCTestCase {
 
   func testAMergeStartsOnlyWhereItCanEnd() {
     let clean = MergePreview(commitCount: 2, fileCount: 3)
-    let conflicted = MergePreview(commitCount: 2, fileCount: 3, conflicts: [.init(path: "a", placeCount: 1)])
+    let conflicted = MergePreview(commitCount: 2, fileCount: 3, conflicts: [.init(path: "a", partCount: 1)])
     XCTAssertEqual(MergeMethod.allCases.map { $0.canStart(clean) }, [true, true, true])
     XCTAssertEqual(MergeMethod.allCases.map { $0.canStart(conflicted) }, [true, false, true])
     XCTAssertEqual(MergeMethod.allCases.map { $0.canStart(.init(commitCount: 0, fileCount: 0)) }, [false, false, false])

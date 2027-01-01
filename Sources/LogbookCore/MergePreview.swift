@@ -5,11 +5,11 @@ public struct MergePreview: Equatable, Sendable {
   public struct Conflict: Equatable, Sendable {
     public let path: String
     /// Nil when only one of the two files can be used as a whole.
-    public let placeCount: Int?
+    public let partCount: Int?
 
-    public init(path: String, placeCount: Int?) {
+    public init(path: String, partCount: Int?) {
       self.path = path
-      self.placeCount = placeCount
+      self.partCount = partCount
     }
   }
 
@@ -46,7 +46,7 @@ extension RepositoryReader {
     let conflicts = try trying(toMerge: tip, into: head, at: directory) { tree, conflicts, storage in
       conflicts.map { path in
         let text = (try? git(["cat-file", "blob", "\(tree):\(path)"], at: directory, storage: storage)).map(ConflictedText.init)
-        return MergePreview.Conflict(path: path, placeCount: text.flatMap { $0.places.isEmpty ? nil : $0.places.count })
+        return MergePreview.Conflict(path: path, partCount: text.flatMap { $0.parts.isEmpty ? nil : $0.parts.count })
       }
     }
     return MergePreview(commitCount: commits, fileCount: max(changed.count, conflicts.count), conflicts: conflicts)

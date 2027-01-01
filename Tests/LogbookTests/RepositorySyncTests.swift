@@ -60,9 +60,9 @@ final class RepositorySyncTests: XCTestCase {
   private func conflict(_ path: String) throws -> FileConflict {
     try fixture.reader.conflict(in: file(path), at: place.path, in: place.workspaces)
   }
-  private func places(_ path: String) throws -> [FileConflict.Place] {
-    guard case .places(let places) = try conflict(path) else { return [] }
-    return places
+  private func parts(_ path: String) throws -> [FileConflict.Part] {
+    guard case .parts(let parts) = try conflict(path) else { return [] }
+    return parts
   }
 
   // MARK: Remotes
@@ -185,7 +185,7 @@ final class RepositorySyncTests: XCTestCase {
     try makeConflict()
     let objects = { [self] in try git("count-objects", "-v") }
     let before = try objects()
-    XCTAssertEqual(try preview("side"), MergePreview(commitCount: 1, fileCount: 2, conflicts: [.init(path: "file", placeCount: 2)]))
+    XCTAssertEqual(try preview("side"), MergePreview(commitCount: 1, fileCount: 2, conflicts: [.init(path: "file", partCount: 2)]))
     XCTAssertEqual(try objects(), before)
     XCTAssertEqual(try status(), [])
     XCTAssertEqual(try preview("main"), MergePreview(commitCount: 0, fileCount: 0, isFastForward: true))
@@ -194,7 +194,7 @@ final class RepositorySyncTests: XCTestCase {
 
     try git("rm", "--quiet", "file")
     try fixture.commit("Delete")
-    XCTAssertEqual(try preview("side").conflicts, [.init(path: "file", placeCount: nil)])
+    XCTAssertEqual(try preview("side").conflicts, [.init(path: "file", partCount: nil)])
   }
 
   func testMergingCanBeUndoneUntilItIsPushed() throws {
@@ -490,26 +490,26 @@ final class RepositorySyncTests: XCTestCase {
     try makeConflict()
     XCTAssertEqual(try merge("side"), .conflicts)
     XCTAssertEqual(try unfinished(), UnfinishedMerge(kind: .merge, source: "side", message: "Merge branch 'side'"))
-    let found = try places("file")
+    let found = try parts("file")
     XCTAssertEqual(found, [.init(line: 2, ours: ["main"], theirs: ["side"]), .init(line: 12, ours: ["main too"], theirs: ["side too"])])
-    let solve = { [self] (place: FileConflict.Place, choice: ConflictChoice) in
-      try writer.solve(place, with: choice, in: file("file"), at: self.place.path, in: self.place.workspaces)
+    let solve = { [self] (part: FileConflict.Part, choice: ConflictChoice) in
+      try writer.solve(part, with: choice, in: file("file"), at: self.place.path, in: self.place.workspaces)
     }
     let first = try solve(found[0], .both)
-    XCTAssertEqual(try places("file").map(\.line), [9])
+    XCTAssertEqual(try parts("file").map(\.line), [9])
     XCTAssertEqual(try fixture.reader.solvedConflicts(at: place.path, in: place.workspaces), [])
     assertRefuses("has changed in the meantime", try solve(found[0], .ours))
-    let second = try solve(try places("file")[0], .theirs)
+    let second = try solve(try parts("file")[0], .theirs)
     XCTAssertEqual(text("file"), "1\nmain\nside\n3\n4\n5\n6\n7\nside too\n9\n")
     XCTAssertEqual(try status(), ["M  file", "A  new"], "It is staged once nothing is left to solve")
     XCTAssertEqual(try fixture.reader.solvedConflicts(at: place.path, in: place.workspaces), ["file"])
     assertRefuses("is solved already", try conflict("file"))
 
     try undo(second)
-    XCTAssertEqual(try places("file").map(\.line), [9])
+    XCTAssertEqual(try parts("file").map(\.line), [9])
     XCTAssertEqual(try status(), ["UU file", "A  new"])
     try undo(first)
-    XCTAssertEqual(try places("file"), found)
+    XCTAssertEqual(try parts("file"), found)
     try writer.cancel(try XCTUnwrap(unfinished()), at: place.path, in: place.workspaces)
     XCTAssertEqual(try status(), [])
     XCTAssertNil(try unfinished())
@@ -520,7 +520,7 @@ final class RepositorySyncTests: XCTestCase {
     _ = try merge("side")
     let url = fixture.repository.appendingPathComponent("file")
     try FileManager.default.setAttributes([.posixPermissions: 0o754], ofItemAtPath: url.path)
-    let change = try writer.solve(places("file")[0], with: .ours, in: file("file"), at: place.path, in: place.workspaces)
+    let change = try writer.solve(parts("file")[0], with: .ours, in: file("file"), at: place.path, in: place.workspaces)
     XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int, 0o754)
     try fixture.write("by hand\n", to: "file")
     XCTAssertEqual(try conflict("file"), .edited)
@@ -887,7 +887,7 @@ final class RepositorySyncTests: XCTestCase {
     try fixture.commit("Later")
     XCTAssertEqual(try writer.apply(stashes()[0], deleting: true, at: place.path, in: place.workspaces), .conflicts)
     XCTAssertEqual(try stashes().count, 1)
-    XCTAssertEqual(try places("README.md").map(\.theirs), [["aside"]])
+    XCTAssertEqual(try parts("README.md").map(\.theirs), [["aside"]])
   }
 
   func testStagedChangesThatNoLongerFitComeBackUnstaged() throws {

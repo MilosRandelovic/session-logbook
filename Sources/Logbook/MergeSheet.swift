@@ -122,7 +122,7 @@ private struct MergePreviewBox: View {
       ForEach(preview.conflicts, id: \.path) { conflict in
         row {
           Text(conflict.path.pathComponents.last ?? conflict.path).help(conflict.path)
-          Text(conflict.placeCount.map { "in \($0.counted("place"))" } ?? "as a whole").foregroundStyle(.secondary)
+          Text(conflict.partCount.map { "in \($0.counted("place"))" } ?? "as a whole").foregroundStyle(.secondary)
         } note: {
           Text("Conflict").font(.caption.weight(.semibold)).foregroundStyle(.orange).padding(.horizontal, 7).padding(.vertical, 2)
             .background(Color.orange.opacity(0.14), in: Capsule())

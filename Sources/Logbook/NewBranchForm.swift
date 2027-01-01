@@ -3,7 +3,7 @@ import SwiftUI
 
 /// What is written down for a new branch.
 struct NewBranch: Equatable {
-  enum Place: String, CaseIterable, Identifiable {
+  enum Destination: String, CaseIterable, Identifiable {
     case worktree = "In a New Worktree"
     case here = "Here"
     case nowhere = "Not Yet"
@@ -12,22 +12,22 @@ struct NewBranch: Equatable {
 
   var name = ""
   var start: Branch.Reference?
-  var place = Place.worktree
+  var destination = Destination.worktree
 
   private var trimmedName: String { name.trimmingCharacters(in: .whitespaces) }
 
   /// Nil while something is missing.
   func action(in repository: RepositoryEntry, branches: [Branch], settings: LogbookConfiguration.Settings) -> CheckoutAction? {
     guard !trimmedName.isEmpty, let start, !isTaken(among: branches) else { return nil }
-    return .createBranch(trimmedName, from: start, Self.destination(place, of: trimmedName, in: repository, settings: settings))
+    return .createBranch(trimmedName, from: start, Self.destination(destination, of: trimmedName, in: repository, settings: settings))
   }
 
   func isTaken(among branches: [Branch]) -> Bool { branches.contains { !$0.isRemote && $0.name == trimmedName } }
 
-  static func destination(_ place: Place, of branch: String, in repository: RepositoryEntry, settings: LogbookConfiguration.Settings)
+  static func destination(_ choice: Destination, of branch: String, in repository: RepositoryEntry, settings: LogbookConfiguration.Settings)
     -> BranchDestination
   {
-    switch place {
+    switch choice {
     case .here: .here
     case .nowhere: .nowhere
     case .worktree: .worktree(for: branch, besides: repository.worktrees.map(\.id), settings: settings)
@@ -43,7 +43,7 @@ struct NewBranch: Equatable {
   }
 
   func explanation(in repository: RepositoryEntry, checkout: CheckoutEntry, settings: LogbookConfiguration.Settings) -> String {
-    switch place {
+    switch destination {
     case .worktree:
       guard case .worktree(let folder, let name) = Self.destination(.worktree, of: trimmedName, in: repository, settings: settings) else {
         return ""
@@ -110,9 +110,8 @@ struct NewBranchForm: View {
         }
         GridRow {
           label("Check out")
-          Picker("Check out", selection: $branch.place) { ForEach(NewBranch.Place.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(
-            .segmented
-          ).labelsHidden().accessibilityIdentifier("new-branch-place")
+          Picker("Check out", selection: $branch.destination) { ForEach(NewBranch.Destination.allCases) { Text($0.rawValue).tag($0) } }
+            .pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("new-branch-destination")
         }
         GridRow {
           Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
@@ -202,8 +201,8 @@ struct BranchActions: View {
     }
   }
 
-  private func checkOut(_ name: String, _ place: NewBranch.Place, in path: String) {
-    let destination = NewBranch.destination(place, of: name, in: repository, settings: model.settings(of: repository))
+  private func checkOut(_ name: String, _ choice: NewBranch.Destination, in path: String) {
+    let destination = NewBranch.destination(choice, of: name, in: repository, settings: model.settings(of: repository))
     editor.perform(
       branch.isRemote ? .createBranch(name, from: branch.reference, destination) : .checkOut(name, destination), in: path,
       of: model.workspaces)

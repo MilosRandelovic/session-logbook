@@ -50,10 +50,10 @@ private struct ReviewPayload: Encodable {
 
     init(_ comment: ReviewComment) {
       commentId = comment.id
-      path = comment.place.path
-      line = comment.place.line
-      isRemovedLine = comment.place.isRemoved
-      code = comment.place.code
+      path = comment.position.path
+      line = comment.position.line
+      isRemovedLine = comment.position.isRemoved
+      code = comment.position.code
       text = comment.text
       sentAt = comment.sentAt
       solved = comment.isSolved

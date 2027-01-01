@@ -25,7 +25,7 @@ public struct ReviewSubject: Codable, Hashable, Sendable {
 
 /// What the user says about one line that a branch changes.
 public struct ReviewComment: Codable, Equatable, Identifiable, Sendable {
-  public struct Place: Codable, Hashable, Sendable {
+  public struct Position: Codable, Hashable, Sendable {
     public let path: String
     /// The line is one that the branch removes, and `line` counts in the file as it was.
     public let isRemoved: Bool
@@ -53,7 +53,7 @@ public struct ReviewComment: Codable, Equatable, Identifiable, Sendable {
 
   public let id: String
   public let subject: ReviewSubject
-  public let place: Place
+  public let position: Position
   public fileprivate(set) var text: String
   public let createdAt: Date
   /// Nil while only the user can see it.
@@ -156,14 +156,14 @@ extension LogbookStore {
 
   // MARK: What the user does
 
-  @discardableResult public func addComment(_ text: String, at place: ReviewComment.Place, of subject: ReviewSubject) throws
+  @discardableResult public func addComment(_ text: String, at position: ReviewComment.Position, of subject: ReviewSubject) throws
     -> ReviewComment
   {
     let text = try validComment(text)
     return try changeReviews { database in
       let count = Int(try scalarString(database, sql: "SELECT COUNT(*) FROM review_comments", values: []) ?? "0") ?? 0
       guard count < Self.maximumComments else { throw LogbookError.invalid("There are too many comments. Delete some that are solved.") }
-      let comment = ReviewComment(id: UUID().uuidString.lowercased(), subject: subject, place: place, text: text, createdAt: now())
+      let comment = ReviewComment(id: UUID().uuidString.lowercased(), subject: subject, position: position, text: text, createdAt: now())
       try save(comment, in: database)
       return comment
     }
@@ -361,7 +361,7 @@ extension [ReviewComment] {
   /// By file and line, as one reads them.
   public var inReadingOrder: [ReviewComment] {
     enumerated().sorted { left, right in
-      let (one, other) = (left.element.place, right.element.place)
+      let (one, other) = (left.element.position, right.element.position)
       if one.path != other.path { return one.path < other.path }
       return (one.line, left.offset) < (other.line, right.offset)
     }.map(\.element)
@@ -395,8 +395,8 @@ public enum ReviewMessage {
 
   /// One comment with the line it is about.
   public static func quoted(_ comment: ReviewComment) -> String {
-    let place = comment.place
-    let code = place.code.count > 200 ? place.code.prefix(200) + "…" : place.code[...]
-    return "\(place.path), \(place.isRemoved ? "removed line" : "line") \(place.line):\n> \(code)\n\(comment.text)"
+    let position = comment.position
+    let code = position.code.count > 200 ? position.code.prefix(200) + "…" : position.code[...]
+    return "\(position.path), \(position.isRemoved ? "removed line" : "line") \(position.line):\n> \(code)\n\(comment.text)"
   }
 }

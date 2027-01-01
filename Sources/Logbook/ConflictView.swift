@@ -57,7 +57,7 @@ struct ConflictView: View {
 
   private var summary: String {
     switch conflict.value(for: subject) {
-    case .places(let places)?: places.count.counted("place") + " to solve"
+    case .parts(let parts)?: parts.count.counted("place") + " to solve"
     case .edited?: "Edited"
     case .whole?: "One of the two has to be chosen"
     case nil: ""
@@ -66,17 +66,17 @@ struct ConflictView: View {
 
   @ViewBuilder private func content(_ conflict: FileConflict) -> some View {
     switch conflict {
-    case .places(let places):
-      ForEach(Array(places.enumerated()), id: \.element.line) { index, place in
+    case .parts(let parts):
+      ForEach(Array(parts.enumerated()), id: \.element.line) { index, part in
         card {
           HStack {
-            Text("\(index + 1) of \(places.count), line \(place.line)").font(.callout.monospaced()).foregroundStyle(.secondary)
+            Text("\(index + 1) of \(parts.count), line \(part.line)").font(.callout.monospaced()).foregroundStyle(.secondary)
             Spacer()
-            button("Use Both", .solve(place, with: .both, in: file), identifier: "both-\(index)")
+            button("Use Both", .solve(part, with: .both, in: file), identifier: "both-\(index)")
           }.padding(.horizontal, 12).frame(height: 36)
-          side(sides.ours, place.ours, .green) { button("Use This", .solve(place, with: .ours, in: file), identifier: "ours-\(index)") }
-          side(sides.theirs, place.theirs, .blue) {
-            button("Use This", .solve(place, with: .theirs, in: file), identifier: "theirs-\(index)")
+          side(sides.ours, part.ours, .green) { button("Use This", .solve(part, with: .ours, in: file), identifier: "ours-\(index)") }
+          side(sides.theirs, part.theirs, .blue) {
+            button("Use This", .solve(part, with: .theirs, in: file), identifier: "theirs-\(index)")
           }
         }
       }
