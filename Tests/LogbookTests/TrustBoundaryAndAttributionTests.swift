@@ -30,7 +30,7 @@ final class TrustBoundaryAndAttributionTests: XCTestCase {
     let message = "Relative \(field) must not start native resolution"
     let actual = workspacePathResolution(caller, grants: [grant]) { _ in XCTAssert(false, message) }
     XCTAssertEqual(Array(actual.path.utf8), Array(caller.utf8), "Relative \(field) must retain exact literal metadata")
-    XCTAssertEqual(actual.authorization, .unconfigured, "Relative \(field) must remain unconfigured")
+    XCTAssertEqual(actual.authorization, .noMatchingGrant, "Relative \(field) must match no grant")
     XCTAssertNil(actual.authorizedRoot)
     let allowed = expectation(description: "Absolute control must start native resolution")
     allowed.assertForOverFulfill = true
@@ -259,11 +259,11 @@ final class TrustBoundaryAndAttributionTests: XCTestCase {
       WorkspacePathGrant(lexicalPath: selectedAlias.path, canonicalRoot: root),
     ]
     for (path, reason) in [
-      (unselectedAlias.path, WorkspacePathAuthorization.unconfigured), (selected.appendingPathComponent("missing").path, .unresolved),
+      (unselectedAlias.path, WorkspacePathAuthorization.noMatchingGrant), (selected.appendingPathComponent("missing").path, .unresolved),
       (escapingAlias.path, .outside),
     ] {
       let resolution = expectation(description: "Native resolution for \(reason)")
-      resolution.isInverted = reason == .unconfigured
+      resolution.isInverted = reason == .noMatchingGrant
       resolution.assertForOverFulfill = true
       let result = workspacePathResolution(path, grants: grants) { observedPath in
         XCTAssertEqual(observedPath, URL(fileURLWithPath: path).standardizedFileURL.path)

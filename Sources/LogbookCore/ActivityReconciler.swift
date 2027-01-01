@@ -103,7 +103,7 @@ public struct ActivityReconciler: Sendable {
 
   private func matchingPath(_ path: String, grants: [WorkspacePathGrant]) -> String? {
     guard standardizedPath(path) != nil else { return nil }
-    // Unconfigured/unavailable metadata stays lexical; only current stable grants permit resolution.
+    // A path under no stable grant stays lexical; only current stable grants permit resolution.
     return standardizedPath(workspacePathResolution(path, grants: grants).path)
   }
 

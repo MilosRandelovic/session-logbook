@@ -53,10 +53,10 @@ final class NativePathBoundaryTests: XCTestCase {
     XCTAssertTrue(
       workspacePathResolution(try ownedDecoratedPath(missing), grants: grants).authorization == .unresolved,
       "Decorated caller reaches resolution")
-    XCTAssertTrue(workspacePathResolution(try ownedDecoratedPath(missing) + "\0", grants: grants).authorization == .unconfigured)
+    XCTAssertTrue(workspacePathResolution(try ownedDecoratedPath(missing) + "\0", grants: grants).authorization == .noMatchingGrant)
     XCTAssertTrue(
       workspacePathResolution(try ownedDecoratedPath(missing), grants: [WorkspacePathGrant(lexicalPath: "/", canonicalRoot: "/")])
-        .authorization == .unconfigured)
+        .authorization == .noMatchingGrant)
   }
 
   func testDecoratedResolverLexicalGrantEligibility() throws {
@@ -174,7 +174,7 @@ final class NativePathBoundaryTests: XCTestCase {
       grants: [
         WorkspacePathGrant(lexicalPath: "/", canonicalRoot: "/"), WorkspacePathGrant(lexicalPath: repository.path, canonicalRoot: "/"),
       ], resolutionWillStart: { _ in calls.set(.distantFuture) })
-    XCTAssertTrue(refused.authorization == .unconfigured)
+    XCTAssertTrue(refused.authorization == .noMatchingGrant)
     XCTAssertEqual(calls(), .distantPast, "Filesystem root grant must refuse before realpath")
     let escaped = workspacePathResolution(
       link.path, grants: [WorkspacePathGrant(lexicalPath: selected.path, canonicalRoot: canonicalPath(selected))],
@@ -209,7 +209,7 @@ final class NativePathBoundaryTests: XCTestCase {
       let resolution = workspacePathResolution(lexicalRoot + "/\u{0301}child", grants: grants)
       XCTAssertTrue(resolution.authorization == .inside, "Lexical decorated descendant authorized")
       XCTAssertEqual(resolution.path, canonicalPath(child))
-      XCTAssertTrue(workspacePathResolution(lexicalRoot + "sibling/child", grants: grants).authorization == .unconfigured)
+      XCTAssertTrue(workspacePathResolution(lexicalRoot + "sibling/child", grants: grants).authorization == .noMatchingGrant)
     }
   }
 

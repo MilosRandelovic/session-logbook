@@ -24,7 +24,7 @@ public func pathIsAssociatedWithWorkspace(_ path: String, workspace: WorkspaceRo
   return authorization == .inside || authorization == .unresolved
 }
 
-enum WorkspacePathAuthorization { case unconfigured, unresolved, outside, inside }
+enum WorkspacePathAuthorization { case noMatchingGrant, unresolved, outside, inside }
 
 struct WorkspacePathGrant {
   let lexicalPath: String
@@ -64,7 +64,7 @@ func workspacePathAuthorization(_ path: String, workspaces: [String], aliases: [
 func workspacePathResolution(_ path: String, grants: [WorkspacePathGrant], resolutionWillStart: (@Sendable (_ path: String) -> Void)? = nil)
   -> WorkspacePathResolution
 {
-  guard path.utf8.first == 0x2F, !path.utf8.contains(0) else { return .metadataOnly(path: path, reason: .unconfigured) }
+  guard path.utf8.first == 0x2F, !path.utf8.contains(0) else { return .metadataOnly(path: path, reason: .noMatchingGrant) }
   let lexicalPath = URL(fileURLWithPath: path).standardizedFileURL.path
   let lexicalIdentity = macOSRootAlias(lexicalPath)
   let validGrants = grants.filter { grant in
@@ -77,7 +77,7 @@ func workspacePathResolution(_ path: String, grants: [WorkspacePathGrant], resol
     let lexicalRoot = macOSRootAlias(URL(fileURLWithPath: grant.lexicalPath).standardizedFileURL.path)
     return lexicalIdentity == lexicalRoot || lexicalIdentity.utf8.starts(with: (lexicalRoot + "/").utf8)
   }
-  guard !matchingGrants.isEmpty else { return .metadataOnly(path: lexicalPath, reason: .unconfigured) }
+  guard !matchingGrants.isEmpty else { return .metadataOnly(path: lexicalPath, reason: .noMatchingGrant) }
   guard let resolvedPath = resolvedWorkspacePath(lexicalPath, resolutionWillStart: resolutionWillStart) else {
     return .metadataOnly(path: lexicalPath, reason: .unresolved)
   }
@@ -106,6 +106,7 @@ private func resolvedWorkspacePath(_ path: String, resolutionWillStart: (@Sendab
 }
 
 extension WorkspaceRoot {
+  /// True while the workspace is granted and the stored path is still a real folder that no link redirects.
   public var hasStablePath: Bool {
     guard path.utf8.first == 0x2F, !path.utf8.contains(0) else { return false }
     let root = URL(fileURLWithPath: path).standardizedFileURL
