@@ -781,6 +781,9 @@ extension XCTestCase {
     XCTAssertEqual(review.restricting(.repository("/repo")), .reviewedClaims([firstTarget, themeTarget, branchTarget, checkoutTarget]))
     XCTAssertEqual(
       review.restricting(.entry(repository: "/repo", branch: "é", worktreePath: "/wt")), .reviewedClaims([firstTarget, themeTarget]))
+    XCTAssertEqual(
+      review.restricting(.merged([CleanupTarget(repositoryPath: "/repo", branch: "é", worktreePath: "/wt")], in: "a")),
+      .reviewedClaims([firstTarget, themeTarget]))
   }
 
   func testReviewedCleanupPreviewsOnlyChosenLocalResourcesAndKeepsClaimsOpen() async throws {

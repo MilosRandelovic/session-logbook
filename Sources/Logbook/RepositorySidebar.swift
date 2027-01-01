@@ -121,7 +121,12 @@ struct RepositorySidebar: View {
             let isCollapsed = state.collapsedWorkspaces.contains(section.workspace.path)
             WorkspaceHeader(
               section: section, isExpanded: !isCollapsed, unread: model.unreadParts(of: section.workspace), isScanning: model.isDiscovering,
-              toggle: { state.toggle(workspace: section.workspace) }, rescan: model.reloadScan)
+              date: model.activityEvaluationDate, round: editor.rounds[section.id], toggle: { state.toggle(workspace: section.workspace) },
+              rescan: model.reloadScan, perform: { editor.perform($0, inAll: $1, of: section.workspace, workspaces: model.workspaces) },
+              cleanUp: { model.showCleanup(.merged($0, in: section.workspace.name)) })
+            if let round = editor.rounds[section.id], round.isOver {
+              FailureNote(text: round.explanation) { editor.dismissRound(in: section.workspace) }.padding(.vertical, 4)
+            }
             if !isCollapsed {
               ForEach(section.rows) { row in repositoryRows(row, shown: shown) }
               if !section.unlisted.isEmpty { unlistedRows(section.unlisted) }
@@ -246,12 +251,18 @@ private struct WorkspaceHeader: View {
   let isExpanded: Bool
   let unread: [ScanDiagnostic]
   let isScanning: Bool
+  let date: Date
+  /// What goes on in all of it, or failed in some.
+  let round: CheckoutEditor.Round?
   let toggle: () -> Void
   let rescan: () -> Void
+  let perform: (_ action: CheckoutAction, _ checkouts: [String]) -> Void
+  let cleanUp: (_ worktrees: [CleanupTarget]) -> Void
   @State private var showsUnread = false
 
   var body: some View {
-    HStack(spacing: 6) {
+    let (fetched, behind, pulled, merged) = (section.fetched, section.behind, section.pulled(at: date), section.merged)
+    HStack(spacing: 8) {
       Button(action: toggle) {
         HStack(spacing: 6) {
           DisclosureMark(isExpanded: isExpanded)
@@ -282,17 +293,51 @@ private struct WorkspaceHeader: View {
             ? "1 repository has another remote than in config.yml"
             : "\(section.otherRemoteCount) repositories have another remote than in config.yml")
       }
-      Button(action: rescan) { Image(systemName: "arrow.clockwise").foregroundStyle(.secondary) }.buttonStyle(.plain).disabled(isScanning)
-        .help("Read the repositories again").accessibilityLabel("Read the repositories again")
-      if section.behindCount > 0 {
-        Label("\(section.behindCount)", systemImage: "arrow.down").foregroundStyle(.orange).help(
-          section.behindCount == 1 ? "1 repository is behind its remote" : "\(section.behindCount) repositories are behind their remote")
+      if !fetched.isEmpty {
+        button(
+          section.isPart ? "Fetch the \(fetched.count) shown in \(name)" : "Fetch all in \(name)", "arrow.triangle.2.circlepath",
+          .secondary, starts: .fetch, identifier: "fetch-all"
+        ) { perform(.fetch, fetched) }
       }
-      if section.mergedCount > 0 {
-        Label("\(section.mergedCount)", systemImage: "trash").foregroundStyle(.green).help(
-          section.mergedCount == 1 ? "1 branch is merged" : "\(section.mergedCount) branches are merged")
+      if !behind.isEmpty {
+        button(
+          pulled.count == behind.count
+            ? "Pull \(behind.count) behind in \(name)"
+            : "Pull \(pulled.count) of \(behind.count) behind in \(name). The others have commits of their own, or a session at work.",
+          "arrow.down", .orange, count: behind.count, starts: .pull, identifier: "pull-all"
+        ) { perform(.pull, pulled) }.disabled(pulled.isEmpty)
+      }
+      if !merged.isEmpty {
+        button(
+          "Clean up \(merged.count.counted("merged worktree")) in \(name)", "trash", .green, count: merged.count, identifier: "clean-up-all"
+        ) { cleanUp(merged) }
       }
     }.labelStyle(CountLabelStyle()).font(.callout).padding(.horizontal, 6).frame(height: 30).padding(.top, 4)
+  }
+
+  private var name: String { section.workspace.name }
+
+  private func button(
+    _ title: String, _ symbol: String, _ color: Color, count: Int = 0, starts action: CheckoutAction? = nil, identifier: String,
+    perform: @escaping () -> Void
+  ) -> some View {
+    let isRunning = round?.isOver == false
+    return Button(action: perform) {
+      HStack(spacing: 2) {
+        if isRunning, round?.action == action { ProgressView().controlSize(.mini) } else { Image(systemName: symbol) }
+        if count > 0 { Text("\(count)").fontWeight(.semibold) }
+      }.foregroundStyle(color).contentShape(Rectangle())
+    }.buttonStyle(.plain).disabled(action != nil && isRunning).help(title).accessibilityLabel(title).accessibilityIdentifier(
+      "\(identifier)-\(section.id)")
+  }
+}
+
+extension CheckoutEditor.Round {
+  /// What is said once it is over and something didn’t work.
+  var explanation: String {
+    let names = failed.map { URL(fileURLWithPath: $0).lastPathComponent }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    let shown = names.prefix(5).joined(separator: ", ") + (names.count > 5 ? " and \(names.count - 5) more" : "")
+    return "\(action.name) didn’t work in \(names.count) of \(count): \(shown). Each says why when you select it."
   }
 }
 

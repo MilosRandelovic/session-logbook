@@ -147,8 +147,42 @@ final class RepositoryListTests: XCTestCase {
     XCTAssertEqual(names(list(repositories, filter: .merged, options: hidden)), ["app"], "Hidden worktrees still count")
     XCTAssertEqual(names(list(repositories, options: hidden)), ["app", "busy", "quiet", "unknown"])
     let section = list(repositories).sections[0]
-    XCTAssertEqual(section.behindCount, 1)
-    XCTAssertEqual(section.mergedCount, 1)
+    XCTAssertEqual(section.behind.map(\.id), ["/work/busy"])
+    XCTAssertEqual(section.merged, [CleanupTarget(repositoryPath: "/work/app", branch: "two", worktreePath: "/work/app-two")])
+    XCTAssertEqual([section.isPart, list(repositories, filter: .behind).sections[0].isPart], [false, true])
+  }
+
+  func testAWorkspacePullsOnlyWhatNeedsNoQuestion() {
+    let behind = { (ahead: Int) in CheckoutStatus.Upstream(name: "origin/main", ahead: ahead, behind: 2) }
+    let section = list([
+      repository(
+        "app", main: checkout("/work/app", upstream: behind(0)), worktrees: [checkout("/work/app-one", branch: "one", upstream: behind(0))]),
+      repository("both", main: checkout("/work/both", upstream: behind(1))),
+      repository("busy", main: checkout("/work/busy", upstream: behind(0), claims: [claim()])),
+      repository("local", main: checkout("/work/local"), remotes: []), RepositoryEntry(workspaceID: "personal", path: "/work/unread"),
+    ]).sections[0]
+    XCTAssertEqual(section.behind.map(\.id), ["/work/app", "/work/app-one", "/work/both", "/work/busy"])
+    XCTAssertEqual(section.pulled(at: now), ["/work/app", "/work/app-one"])
+    XCTAssertEqual(section.fetched, ["/work/app", "/work/both", "/work/busy"])
+    XCTAssertFalse(section.isPart)
+  }
+
+  func testWhatIsDoneInAWorkspaceLeavesOutWhatIsNotShown() {
+    let behind = CheckoutStatus.Upstream(name: "origin/main", ahead: 0, behind: 2)
+    let repositories = [
+      repository(
+        "app", main: checkout("/work/app", upstream: behind),
+        worktrees: ["one", "two", "twofold"].map { checkout("/work/app-" + $0, branch: $0, upstream: behind, merged: $0 != "twofold") }),
+      repository("library", main: checkout("/work/library", upstream: behind)),
+    ]
+    let section = list(repositories, search: "two").sections[0]
+    XCTAssertTrue(section.isPart)
+    XCTAssertEqual(section.fetched, ["/work/app"])
+    XCTAssertEqual(section.pulled(at: now), ["/work/app", "/work/app-two", "/work/app-twofold"])
+    XCTAssertEqual(section.merged, [CleanupTarget(repositoryPath: "/work/app", branch: "two", worktreePath: "/work/app-two")])
+    let withoutWorktrees = list(repositories, options: options { $0.showsWorktrees = false }).sections[0]
+    XCTAssertEqual(withoutWorktrees.pulled(at: now), ["/work/app", "/work/library"])
+    XCTAssertEqual(withoutWorktrees.merged, [])
   }
 
   func testEachViewOptionLeavesOutWhatItSays() {

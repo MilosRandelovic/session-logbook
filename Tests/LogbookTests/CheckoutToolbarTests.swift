@@ -467,6 +467,54 @@ final class CheckoutToolsTests: XCTestCase {
     try await window.waitFor("worktree-" + canonicalWorkspacePath(app + "/.worktrees/drift"))
   }
 
+  func testAWorkspaceIsFetchedPulledAndCleanedUpAtOnce() async throws {
+    let id = try XCTUnwrap(model.workspaces.first).id
+    try git("remote", "add", "origin", root.path + "/gone.git", at: path("library"))
+    try commit("more\n", to: "more.txt", "More", at: work)
+    try git("push", "-q", "origin", "work:main")
+    try git("update-ref", "refs/remotes/origin/main", "main")
+    await model.rescan()
+    open()
+    try await window.press(row("app"))
+    try await window.waitFor("tool-fetch")
+    XCTAssertNil(window.element("pull-all-\(id)"), "Nobody knows yet")
+    try await window.press("fetch-all-\(id)")
+    try await window.waitFor("Fetch didn’t work in 1 of 2: library. Each says why when you select it.")
+    try await window.press("dismiss-failure")
+    try await waitUntil { self.window.element("dismiss-failure") == nil }
+    try await window.press(row("library"))
+    try await waitUntil { self.window.text(of: "edit-failure").first?.contains("gone.git") == true }
+
+    try await window.press("pull-all-\(id)")
+    try await waitUntil { self.editor.rounds.isEmpty && !self.editor[self.app].steps.isEmpty }
+    XCTAssertEqual(try git("rev-parse", "main"), try git("rev-parse", "work"))
+    XCTAssertNil(editor[app].announcement, "Nobody is looking at it")
+    XCTAssertEqual(editor[app].steps.map(\.action), [.pull])
+    try await window.press("clean-up-all-\(id)")
+    _ = try await waitForSheet()
+    XCTAssertEqual(
+      model.cleanupPresentation?.scope, .merged([CleanupTarget(repositoryPath: app, branch: "work", worktreePath: work)], in: "personal"))
+    try await waitUntil { self.model.cleanupCandidates.contains { $0.kind == .worktree && $0.branch == "work" } }
+    model.dismissCleanup()
+  }
+
+  func testAPullOfManyLeavesAMergeToTheUser() async throws {
+    try commit("more\n", to: "more.txt", "More", at: work)
+    try git("push", "-q", "origin", "work:main")
+    try commit("mine\n", to: "mine.txt", "Mine", at: app)
+    await model.rescan()
+    open()
+    let workspace = try XCTUnwrap(model.workspaces.first)
+    let round = editor.perform(.pull, inAll: [app], of: workspace, workspaces: model.workspaces)
+    XCTAssertNil(editor.perform(.fetch, inAll: [app], of: workspace, workspaces: model.workspaces), "One at a time")
+    await round?.value
+    XCTAssertNil(editor[app].merge, "No sheet appears by itself")
+    XCTAssertEqual(editor[app].failure, "Both sides have new commits. Choose Pull to see how they can be merged.")
+    XCTAssertEqual(editor.rounds[workspace.id]?.failed, [app])
+    editor.dismissRound(in: workspace)
+    XCTAssertEqual(editor.rounds, [:])
+  }
+
   func testABranchFromTheListIsCheckedOutAndMerged() async throws {
     try git("branch", "ready", "main")
     try commit("more\n", to: "more.txt", "More", at: work)

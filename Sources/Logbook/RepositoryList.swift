@@ -126,10 +126,36 @@ struct RepositoryList: Equatable {
     let workspace: WorkspaceRoot
     let rows: [Row]
     let unlisted: [UnlistedRepository]
+    /// Whether the search or the filters leave out some of its repositories.
+    let isPart: Bool
     var id: String { workspace.id }
     var otherRemoteCount: Int { rows.count { $0.repository.remoteDifference != nil } }
-    var behindCount: Int { rows.count { RepositoryStatusFilter.behind.includes($0.repository.checkouts, at: .distantPast) } }
-    var mergedCount: Int { rows.reduce(0) { $0 + $1.repository.checkouts.count(where: \.status.isMerged) } }
+
+    /// The main checkouts that have a remote to ask.
+    var fetched: [String] {
+      rows.map(\.repository).filter { $0.main?.status.location == .inWorkspace && $0.status?.remotes?.isEmpty == false }.map(\.path)
+    }
+
+    /// The checkouts that lack commits of their upstream.
+    var behind: [CheckoutEntry] { checkouts.filter { RepositoryStatusFilter.behind.includes($0, at: .distantPast) } }
+
+    /// Those of them that can have the commits without a question. One with commits of its own needs a merge, and files aren’t to change under
+    /// a session at work.
+    func pulled(at date: Date) -> [String] {
+      behind.filter { $0.status.location == .inWorkspace && $0.status.upstream?.ahead == 0 && !$0.isActive(at: date) }.map(\.id)
+    }
+
+    /// The worktrees that are of no more use.
+    var merged: [CleanupTarget] {
+      rows.flatMap { row in
+        row.worktrees.filter(\.status.isMerged).map {
+          CleanupTarget(repositoryPath: row.repository.path, branch: $0.status.branch, worktreePath: $0.id)
+        }
+      }
+    }
+
+    /// Only what is shown, so that nothing happens to a worktree that a filter leaves out.
+    private var checkouts: [CheckoutEntry] { rows.flatMap { row in (row.repository.main.map { [$0] } ?? []) + row.worktrees } }
   }
 
   let sections: [Section]
@@ -148,7 +174,8 @@ struct RepositoryList: Equatable {
     // A repository nobody has listed has no status to filter by.
     let showsUnlisted = filter == .all && options.filters(among: workspaces).allSatisfy { $0.id == .workspaces }
     sections = workspaces.filter { !options.hiddenWorkspaces.contains($0.path) }.map { workspace in
-      let rows = (byWorkspace[workspace.id] ?? []).filter { options.includes($0, at: date) }.compactMap { repository -> Row? in
+      let listed = byWorkspace[workspace.id] ?? []
+      let rows = listed.filter { options.includes($0, at: date) }.compactMap { repository -> Row? in
         let isFound = found([repository.name, repository.main?.status.branch])
         let worktrees = repository.worktrees.filter {
           filter.includes($0, at: date) && (isFound || found([repository.name, $0.status.branch]))
@@ -159,7 +186,8 @@ struct RepositoryList: Equatable {
       }
       return Section(
         workspace: workspace, rows: rows.sorted { options.isOrderedBefore($0.repository, $1.repository) },
-        unlisted: showsUnlisted ? (unlistedByWorkspace[workspace.id] ?? []).filter { found([$0.name]) } : [])
+        unlisted: showsUnlisted ? (unlistedByWorkspace[workspace.id] ?? []).filter { found([$0.name]) } : [],
+        isPart: rows.count < listed.count)
     }
   }
 

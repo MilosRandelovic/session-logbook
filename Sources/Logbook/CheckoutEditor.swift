@@ -89,7 +89,19 @@ import Observation
     }
   }
 
+  /// The same action in several checkouts of a workspace.
+  struct Round: Equatable {
+    let action: CheckoutAction
+    let count: Int
+    fileprivate var waiting: [String]
+    /// Where it didn’t work. Each of them says why.
+    fileprivate(set) var failed: [String] = []
+    fileprivate(set) var isOver = false
+  }
+
   private var checkouts: [String: Checkout] = [:]
+  /// By the workspace.
+  private(set) var rounds: [String: Round] = [:]
   private let reader: RepositoryReader
   private let writer: RepositoryWriter
   @ObservationIgnored private var nextStep = 0
@@ -151,6 +163,38 @@ import Observation
       succeeded(outcome)
     }
   }
+
+  /// Does the same in several checkouts, a few at a time, because a server doesn’t take many connections at once. What can’t be done without a
+  /// question is left to the user.
+  @discardableResult func perform(_ action: CheckoutAction, inAll paths: [String], of workspace: WorkspaceRoot, workspaces: [WorkspaceRoot])
+    -> Task<Void, Never>?
+  {
+    let id = workspace.id
+    guard !paths.isEmpty, rounds[id]?.isOver != false else { return nil }
+    rounds[id] = Round(action: action, count: paths.count, waiting: paths.reversed())
+    return Task {
+      await withTaskGroup(of: Void.self) { group in for _ in 0..<4 { group.addTask { await self.continueRound(in: id, of: workspaces) } } }
+      self.rounds[id]?.isOver = true
+      if self.rounds[id]?.failed.isEmpty == true { self.rounds[id] = nil }
+    }
+  }
+
+  private func continueRound(in workspace: String, of workspaces: [WorkspaceRoot]) async {
+    while let path = rounds[workspace]?.waiting.popLast(), let action = rounds[workspace]?.action {
+      let work = perform(action, in: path, of: workspaces) { outcome in
+        // Nobody is looking at most of them.
+        self[path].announcement = nil
+        guard outcome.merge != nil else { return }
+        self[path].merge = nil
+        self[path].failure = "Both sides have new commits. Choose \(action.name) to see how they can be merged."
+      }
+      guard let work else { continue }
+      await work.value
+      if self[path].failure != nil { rounds[workspace]?.failed.append(path) }
+    }
+  }
+
+  func dismissRound(in workspace: WorkspaceRoot) { if rounds[workspace.id]?.isOver == true { rounds[workspace.id] = nil } }
 
   @discardableResult func clone(_ address: String, to path: String, of workspaces: [WorkspaceRoot]) -> Task<Void, Never>? {
     let clone = perform(.clone(address), in: path, of: workspaces)

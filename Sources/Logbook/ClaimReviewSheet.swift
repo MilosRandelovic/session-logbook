@@ -20,6 +20,13 @@ struct ClaimReviewSelection: Identifiable {
 
   func cleanupScope(for ids: Set<String>) -> CleanupScope? { CleanupScope.reviewed(rows.filter { ids.contains($0.id) }) }
 
+  private func rows(about target: CleanupTarget) -> [ReviewedClaim] {
+    rows.filter { row in
+      row.item.repositoryPath == target.repositoryPath && target.branch.map { row.item.branch.utf8.elementsEqual($0.utf8) } == true
+        && row.item.worktreePath == target.worktreePath
+    }
+  }
+
   func restricting(_ scope: CleanupScope) -> CleanupScope {
     let matches: [ReviewedClaim]
     switch scope {
@@ -27,10 +34,8 @@ struct ClaimReviewSelection: Identifiable {
     case .theme(let theme): matches = rows.filter { $0.item.theme == theme }
     case .repository(let path): matches = rows.filter { $0.item.repositoryPath == path }
     case .entry(let repository, let branch, let path):
-      matches = rows.filter { row in
-        row.item.repositoryPath == repository && branch.map { row.item.branch.utf8.elementsEqual($0.utf8) } == true
-          && row.item.worktreePath == path
-      }
+      matches = rows(about: CleanupTarget(repositoryPath: repository, branch: branch, worktreePath: path))
+    case .merged(let targets, _): matches = targets.flatMap(rows(about:))
     }
     return CleanupScope.reviewed(matches) ?? .reviewedClaims([])
   }

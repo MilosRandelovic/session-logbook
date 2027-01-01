@@ -98,6 +98,8 @@ enum CleanupScope: Equatable, Sendable {
   case repository(String)
   case entry(repository: String, branch: String?, worktreePath: String? = nil)
   case reviewedClaims([CleanupTarget])
+  /// The worktrees of a workspace whose branches are merged.
+  case merged([CleanupTarget], in: String)
 
   static func reviewed(_ rows: [ReviewedClaim]) -> Self? {
     let targets = rows.compactMap { row -> CleanupTarget? in
@@ -112,6 +114,7 @@ enum CleanupScope: Equatable, Sendable {
     switch self {
     case .reviewedClaims: "Reviewed Claims"
     case .theme(let name): name
+    case .merged(_, let workspace): workspace
     case .repository(let path): URL(fileURLWithPath: path).lastPathComponent
     case .entry(_, let branch, let path): branch ?? path.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Local worktree"
     }
@@ -612,7 +615,7 @@ struct CleanupPresentation: Identifiable {
         let targets: [CleanupTarget] = try await ownedBackgroundTask {
           let targets: [CleanupTarget]
           switch scope {
-          case .reviewedClaims(let reviewed): targets = reviewed
+          case .reviewedClaims(let listed), .merged(let listed, _): targets = listed
           case .theme(let name):
             targets = snapshot.items.filter { $0.theme == name }.map {
               CleanupTarget(repositoryPath: $0.repositoryPath, branch: $0.branch, worktreePath: $0.worktreePath)
