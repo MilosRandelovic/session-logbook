@@ -5,7 +5,8 @@ import SwiftUI
 struct CheckoutTools: Equatable {
   enum Tool: Hashable {
     case commit
-    case pull
+    /// How many commits it would get, as far as the last fetch knows.
+    case pull(Int)
     /// How many commits it would send.
     case push(Int)
     case publish(Int)
@@ -40,16 +41,18 @@ struct CheckoutTools: Equatable {
     }
     let hasRemote = repository.status?.remotes?.isEmpty == false
     exchange =
-      if let upstream = status.upstream, !upstream.isGone { [.commit, .pull, .push(upstream.ahead), .fetch] } else if !hasRemote {
-        [.commit]
-      } else if status.branch == nil || !status.hasCommits { [.commit, .fetch] } else if repository.isDefaultBranch(status.branch) {
-        [.commit, .publish(0), .fetch]
-      } else { [.commit, .update, .publish(status.aheadOfDefault ?? 0)] }
+      if let upstream = status.upstream, !upstream.isGone {
+        [.commit, .pull(upstream.behind), .push(upstream.ahead), .fetch]
+      } else if !hasRemote { [.commit] } else if status.branch == nil || !status.hasCommits {
+        [.commit, .fetch]
+      } else if repository.isDefaultBranch(status.branch) { [.commit, .publish(0), .fetch] } else {
+        [.commit, .update, .publish(status.aheadOfDefault ?? 0)]
+      }
     guard status.hasCommits else {
       arrangement = cleanUp
       return
     }
-    arrangement = (checkout.id == repository.path ? [.branch] : []) + (status.branch == nil ? [] : [.merge]) + [.stash] + cleanUp
+    arrangement = [.branch] + (status.branch == nil ? [] : [.merge]) + [.stash] + cleanUp
   }
 }
 
@@ -88,7 +91,8 @@ struct CheckoutToolbar: View {
       self.button(tool, "Commit", "smallcircle.filled.circle", "Look at what is changed, and commit it", showsTitle) {
         browser.section = .changes
       }
-    case .pull: self.button(tool, "Pull", "arrow.down", "Get the newer commits of \(upstreamName)", showsTitle) { perform(.pull) }
+    case .pull(let count):
+      self.button(tool, "Pull", "arrow.down", "Get the newer commits of \(upstreamName)", count: count, showsTitle) { perform(.pull) }
     case .push(let count):
       self.button(tool, "Push", "arrow.up", "Send the commits to \(upstreamName)", count: count, showsTitle) {
         request(.push(checkout.status.branch ?? "", to: upstreamName))

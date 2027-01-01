@@ -32,14 +32,14 @@ final class CheckoutToolsTests: XCTestCase {
 
   func testOffersWhatACheckoutCanDo() {
     let own = Upstream(name: "origin/main", ahead: 2, behind: 1)
-    XCTAssertEqual(tools(checkout("/r/app", "main", upstream: own)), [[.commit, .pull, .push(2), .fetch], [.branch, .merge, .stash]])
-    XCTAssertEqual(tools(checkout("/r/work", "work", ahead: 5)), [[.commit, .update, .publish(5)], [.merge, .stash, .cleanUp]])
+    XCTAssertEqual(tools(checkout("/r/app", "main", upstream: own)), [[.commit, .pull(1), .push(2), .fetch], [.branch, .merge, .stash]])
+    XCTAssertEqual(tools(checkout("/r/work", "work", ahead: 5)), [[.commit, .update, .publish(5)], [.branch, .merge, .stash, .cleanUp]])
     let gone = Upstream(name: "origin/work", ahead: 0, behind: 0, isGone: true)
     XCTAssertEqual(tools(checkout("/r/work", "work", upstream: gone))[0], [.commit, .update, .publish(0)])
     XCTAssertEqual(tools(checkout("/r/app", "main"))[0], [.commit, .publish(0), .fetch], "It can’t be updated from itself")
     XCTAssertEqual(tools(checkout("/r/app", "main"), remotes: []), [[.commit], [.branch, .merge, .stash]])
     XCTAssertEqual(tools(checkout("/r/app", "main"), remotes: nil)[0], [.commit], "Git couldn’t say")
-    XCTAssertEqual(tools(checkout("/r/work", nil)), [[.commit, .fetch], [.stash, .cleanUp]])
+    XCTAssertEqual(tools(checkout("/r/work", nil)), [[.commit, .fetch], [.branch, .stash, .cleanUp]])
     XCTAssertEqual(tools(checkout("/r/work", "work", location: .unreachable)), [[], [.cleanUp]])
     let empty = CheckoutEntry(status: CheckoutStatus(path: "/r/app", branch: "main", head: String(repeating: "0", count: 40)))
     XCTAssertEqual(tools(empty), [[.commit, .fetch], []])
@@ -416,7 +416,7 @@ final class CheckoutToolsTests: XCTestCase {
       .commit("m", amending: nil, on: nil), .fetch, .pull, .push("a", to: nil), .update, .merge(main, by: .rebase), .stash(""),
       .createBranch("a", from: main, .here), here, .discard([]),
     ]
-    let tools: [CheckoutTools.Tool] = [.commit, .fetch, .pull, .push(1), .update, .merge, .stash]
+    let tools: [CheckoutTools.Tool] = [.commit, .fetch, .pull(0), .push(1), .update, .merge, .stash]
     XCTAssertEqual(tools.map { started($0, actions) }, actions.prefix(7).map { [$0] })
     XCTAssertEqual(started(.publish(0), actions), [actions[3]])
     XCTAssertEqual(started(.branch, actions), [actions[7], here])
