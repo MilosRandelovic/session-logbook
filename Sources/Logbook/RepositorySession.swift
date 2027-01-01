@@ -65,3 +65,16 @@ struct RepositorySession: Identifiable, Equatable, Sendable {
     return "\(harness.displayHarnessName), \(state) \((item?.closedAt ?? lastActivityAt).briefly(at: date))"
   }
 }
+
+extension [RepositoryEntry] {
+  /// Where a claim is to be seen: the checkout it works in, or its session when it has none.
+  func place(of item: WorkItem) -> (repository: RepositoryEntry, item: RepositoryOutline.Item)? {
+    for repository in self {
+      for session in repository.sessions {
+        guard let claim = session.claims.first(where: { $0.item.id == item.id }) else { continue }
+        return (repository, claim.checkout.map(RepositoryOutline.Item.checkout) ?? .session(session.id))
+      }
+    }
+    return nil
+  }
+}

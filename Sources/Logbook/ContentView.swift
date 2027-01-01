@@ -29,7 +29,7 @@ package struct ContentView: View {
         search: { isSearching.toggle() })
       switch tabs.current(in: model.repositories) {
       case .repositories: RepositoriesView(model: model, browser: tabs.browser, preferences: preferences) { tabs.open($0, at: $1) }
-      case .activity: ActivityView(model: model, preferences: preferences, collapsed: $collapsed)
+      case .activity: ActivityView(model: model, preferences: preferences, collapsed: $collapsed) { tabs.open($0, showing: $1) }
       case .repository(let id):
         if let (tab, repository) = tabs.listed(in: model.repositories).first(where: { $0.tab.id == id }) {
           RepositoryTabView(model: model, tab: tab, repository: repository, preferences: preferences).id(id)

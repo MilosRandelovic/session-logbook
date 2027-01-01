@@ -81,3 +81,9 @@ package struct SessionMessageComposer: View {
     "\(contact.sessionTitle ?? discoveredTitle(contact.address) ?? contact.summary) · \(contact.address.harness.displayHarnessName) · \(contact.address.sessionID.suffix(8))"
   }
 }
+
+extension OpenWindowAction {
+  @MainActor func composeMessage(toHarness harness: String, sessionID: String) {
+    self(id: "compose-message", value: SessionAddress(harness: harness, sessionID: sessionID).key)
+  }
+}

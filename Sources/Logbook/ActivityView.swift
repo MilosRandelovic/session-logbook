@@ -4,7 +4,16 @@ import SwiftUI
 
 private struct ActivityEvaluationDateKey: EnvironmentKey { static let defaultValue = Date(timeIntervalSince1970: 0) }
 
+private struct OpenClaimKey: EnvironmentKey {
+  static let defaultValue: @MainActor @Sendable (_ item: WorkItem) -> (@MainActor () -> Void)? = { _ in nil }
+}
+
 private extension EnvironmentValues {
+  /// Nil for a claim whose repository isn’t listed or wasn’t read yet.
+  var openClaim: @MainActor @Sendable (_ item: WorkItem) -> (@MainActor () -> Void)? {
+    get { self[OpenClaimKey.self] }
+    set { self[OpenClaimKey.self] = newValue }
+  }
   var activityEvaluationDate: Date {
     get { self[ActivityEvaluationDateKey.self] }
     set { self[ActivityEvaluationDateKey.self] = newValue }
@@ -20,6 +29,8 @@ struct CollapsedGroups: Equatable {
 /// Claims and sessions across every workspace.
 struct ActivityView: View {
   @Bindable var model: LogbookModel
+  /// Opens a repository in a tab of its own.
+  let open: @MainActor (_ repository: RepositoryEntry, _ item: RepositoryOutline.Item) -> Void
   private let preferences: UserDefaults
   @State private var workspacesExpanded = true
   @Binding var collapsed: CollapsedGroups
@@ -34,8 +45,12 @@ struct ActivityView: View {
   @AppStorage private var sessionSortCriterion: SessionSortCriterion
   @AppStorage private var sessionSortDirection: SortDirection
 
-  init(model: LogbookModel, preferences: UserDefaults, collapsed: Binding<CollapsedGroups>) {
+  init(
+    model: LogbookModel, preferences: UserDefaults, collapsed: Binding<CollapsedGroups>,
+    open: @escaping @MainActor (_ repository: RepositoryEntry, _ item: RepositoryOutline.Item) -> Void
+  ) {
     self.model = model
+    self.open = open
     self.preferences = preferences
     self._collapsed = collapsed
     self._pinnedThemesOnly = AppStorage(wrappedValue: false, "pinnedThemesOnly", store: preferences)
@@ -334,7 +349,11 @@ struct ActivityView: View {
         archivedThemes: model.archivedThemes, showingReviewedClaims: model.selectedAttention == .readyToClose,
         reviewedClaim: { model.selectedAttention == .readyToClose ? model.readyClaim($0) : nil }, cleanup: showCleanup,
         archive: { theme, archived in if archived { themeToArchive = theme } else { model.setThemeArchived(theme, archived: false) } },
-        association: { model.checkoutAssociation(for: $0) }))
+        association: { model.checkoutAssociation(for: $0) })
+    ).environment(\.openClaim) { item in
+      guard let (repository, place) = model.repositories.place(of: item) else { return nil }
+      return { open(repository, place) }
+    }
   }
 
   private func showCleanup(_ scope: CleanupScope) {
@@ -821,7 +840,7 @@ private struct SessionCard: View {
         }
         Spacer()
         Button("Message Session…", systemImage: "bubble.left") {
-          openWindow(id: "compose-message", value: SessionAddress(harness: group.harness, sessionID: group.sessionID).key)
+          openWindow.composeMessage(toHarness: group.harness, sessionID: group.sessionID)
         }.labelStyle(.iconOnly).help("Message this session")
         if group.isDrifted(at: activityEvaluationDate) {
           Label("Session drifted", systemImage: "arrow.triangle.2.circlepath").font(.caption.weight(.medium)).foregroundStyle(.orange)
@@ -1018,6 +1037,7 @@ private struct WorkItemRow: View {
   @Environment(\.openWindow) private var openWindow
   @Environment(\.maintenanceActions) private var maintenance
   @Environment(\.activityEvaluationDate) private var activityEvaluationDate
+  @Environment(\.openClaim) private var openClaim
   let item: WorkItem
   let showTheme: Bool
   let showSession: Bool
@@ -1033,6 +1053,11 @@ private struct WorkItemRow: View {
           Text(item.summary).font(.body.weight(.medium)).lineLimit(2)
           Spacer(minLength: 12)
           StatusBadge(status: item.status, activityState: item.activityState(at: activityEvaluationDate))
+          if let open = openClaim(item) {
+            Button("Open", action: open).buttonStyle(.link).help("Open it in the tab of its repository").accessibilityLabel(
+              "Open \(item.branch) in \(item.repositoryName)"
+            ).accessibilityIdentifier("open-claim-\(item.id)")
+          }
         }
 
         HStack(spacing: 7) {
@@ -1047,7 +1072,7 @@ private struct WorkItemRow: View {
           if showTheme { Chip(text: item.theme, symbol: "square.grid.2x2") }
           if showSession {
             Button {
-              openWindow(id: "compose-message", value: SessionAddress(harness: item.harness, sessionID: item.sessionID).key)
+              openWindow.composeMessage(toHarness: item.harness, sessionID: item.sessionID)
             } label: {
               Chip(text: item.sessionLabel, symbol: "bubble.left")
             }.buttonStyle(.plain).pointingHandCursor().help("Message session · \(item.sessionID)").accessibilityIdentifier(

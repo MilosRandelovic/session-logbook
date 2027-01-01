@@ -26,6 +26,7 @@ import XCTest
     try await window.waitFor("No Changes")
     XCTAssertNil(window.element("Branches"))
     browser.section = .branches
+    try await window.press(row("app"))
     try await window.waitFor("branch-local:work")
     XCTAssertNil(window.element("Against main"))
     XCTAssertNil(window.element("clean-up"))
@@ -158,6 +159,20 @@ import XCTest
       return details != nil
     }
     details?.close()
+  }
+
+  func testAClaimInActivityOpensTheCheckoutItWorksIn() async throws {
+    let claim = try XCTUnwrap(model.items.first)
+    _ = try registerWork(in: store, sessionID: "other", repositoryPath: root.appendingPathComponent("new").path, branch: "main")
+    await model.refresh()
+    open()
+    tabs.selection = .activity
+    try await window.waitFor("activity-search")
+    let other = try XCTUnwrap(model.items.first { $0.id != claim.id })
+    XCTAssertNil(window.element("open-claim-\(other.id)"), "Its repository isn’t listed")
+    try await window.press("open-claim-\(claim.id)")
+    try await waitUntil { self.window.isSelected("worktree-\(self.work)") }
+    XCTAssertEqual(tabs.selection, .repository(entry("app").id))
   }
 
   func testSaysWhyARepositoryHasNothingToShow() async throws {

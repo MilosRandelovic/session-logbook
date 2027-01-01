@@ -11,7 +11,7 @@ import XCTest
 }
 
 @MainActor func activityView(model: LogbookModel, preferences: UserDefaults) -> ActivityView {
-  ActivityView(model: model, preferences: preferences, collapsed: .constant(CollapsedGroups()))
+  ActivityView(model: model, preferences: preferences, collapsed: .constant(CollapsedGroups())) { _, _ in }
 }
 
 /// A view in a window that nobody sees, driven through what it offers to assistive technology.
