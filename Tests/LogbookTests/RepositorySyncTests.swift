@@ -1214,6 +1214,9 @@ final class RepositorySyncTests: XCTestCase {
     try fixture.write("/secret\n", to: ".git/info/exclude")
     try fixture.write("mine\n", to: "secret")
     assertRefuses("secret isn’t in Git", try apply(stashes()[0]))
+    assertRefuses(
+      "secret isn’t in Git",
+      try writer.answering { $0[0] == "merge-tree" ? 129 : nil }.apply(stashes()[0], deleting: false, at: place.path, in: place.workspaces))
     assertRefuses("secret isn’t in Git", try undo(change))
     XCTAssertEqual(text("secret"), "mine\n")
   }
