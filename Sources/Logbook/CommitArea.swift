@@ -6,8 +6,7 @@ struct CommitArea: View {
   let editor: CheckoutEditor
   let checkout: CheckoutEntry
   let contents: ChangesBrowser.Contents
-  /// The checked out branch, when the configuration protects it.
-  let protectedBranch: String?
+  let protection: BranchProtection?
   let workspaces: [WorkspaceRoot]
 
   private var state: CheckoutEditor.Checkout { editor[checkout.id] }
@@ -38,7 +37,7 @@ struct CommitArea: View {
           ).accessibilityIdentifier("amend")
         }
         Button(contents.unfinished?.commitTitle ?? "Commit") {
-          editor.commit(on: checkout.status.branch, onProtected: protectedBranch, in: checkout.id, of: workspaces)
+          editor.commit(on: checkout.status.branch, protection: protection, in: checkout.id, of: workspaces)
         }.buttonStyle(.borderedProminent).keyboardShortcut(.return, modifiers: .command).disabled(
           !state.hasMessage || state.isWorking || contents.conflictCount > 0 || !hasSomething
         ).accessibilityIdentifier("commit")

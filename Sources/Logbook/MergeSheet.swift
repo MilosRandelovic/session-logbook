@@ -47,6 +47,9 @@ struct MergeSheet: View {
         }
       }
       MergePreviewBox(preview: preview, failure: browser.merge.failure(for: subject), isChosen: selection != nil)
+      if let protection = model.protection(of: checkout.status.branch, in: repository) {
+        Label(protection.reason, systemImage: "lock").font(.callout).accessibilityIdentifier("merge-protection")
+      }
       Text(footnote(preview)).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).frame(
         maxWidth: .infinity, alignment: .topLeading
       ).accessibilityIdentifier("merge-footnote")

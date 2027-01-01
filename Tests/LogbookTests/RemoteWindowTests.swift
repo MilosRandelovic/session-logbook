@@ -6,8 +6,8 @@ import XCTest
 
 /// Repositories that are not as the configuration has them: with another remote, or not on this Mac.
 final class RemoteWindowTests: RepositoryWindowTestCase {
-  private var workspace: String { model.configured.workspaces.first { $0.repositories.contains { $0.name == "app" } }?.name ?? "" }
-  private var listed: [LogbookConfiguration.Repository] { model.configured.workspaces.flatMap(\.repositories) }
+  private var workspace: String { model.configured?.workspaces.first { $0.repositories.contains { $0.name == "app" } }?.name ?? "" }
+  private var listed: [LogbookConfiguration.Repository] { model.configured?.workspaces.flatMap(\.repositories) ?? [] }
   private func text(_ name: String) -> String? { window.text(of: name).first }
 
   @discardableResult private func git(_ arguments: String..., at place: String? = nil) throws -> String {

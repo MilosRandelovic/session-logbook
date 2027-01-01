@@ -171,14 +171,15 @@ extension CheckoutAction {
   }
 
   /// Nil for something that doesn’t need to be asked about. What can be undone isn’t asked about.
-  func question(onProtected branch: String?) -> Question? {
-    let protected = branch.map { "\($0) is protected in config.yml." }
+  func question(about protection: BranchProtection?) -> Question? {
     switch self {
     case .commit:
-      return protected.map { Question(title: $0, explanation: "Commit to it all the same?", confirm: "Commit Anyway", cancel: "Cancel") }
+      return protection.map {
+        Question(title: $0.reason, explanation: "Commit to it all the same?", confirm: "Commit Anyway", cancel: "Cancel")
+      }
     case .push(let branch, let upstream):
-      return protected.map {
-        Question(title: $0, explanation: "Push to \(upstream ?? branch) all the same?", confirm: "Push Anyway", cancel: "Cancel")
+      return protection.map {
+        Question(title: $0.reason, explanation: "Push to \(upstream ?? branch) all the same?", confirm: "Push Anyway", cancel: "Cancel")
       }
     case .cancel(let unfinished):
       let noun = unfinished.kind.noun
@@ -187,6 +188,20 @@ extension CheckoutAction {
         explanation: "The files go back to how they were before it. What you solved since then is lost, and can’t be brought back.",
         confirm: "Cancel \(noun.capitalized)", cancel: "Keep It", isDestructive: true)
     default: return nil
+    }
+  }
+}
+
+/// Why something should not happen to a branch without a question.
+enum BranchProtection: Equatable {
+  case protected(_ branch: String)
+  /// The configuration file couldn’t be read since Logbook was opened.
+  case unknown(_ branch: String)
+
+  var reason: String {
+    switch self {
+    case .protected(let branch): "\(branch) is protected in config.yml."
+    case .unknown(let branch): "\(branch) can be protected, but config.yml couldn’t be read."
     }
   }
 }

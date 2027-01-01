@@ -142,8 +142,8 @@ struct PlaceView: View {
       if let contents, let checkout = place.checkout, contents.canCommit(in: checkout.status) {
         Divider()
         CommitArea(
-          editor: editor, checkout: checkout, contents: contents,
-          protectedBranch: model.settings(of: repository).protectedBranch(of: checkout), workspaces: model.workspaces)
+          editor: editor, checkout: checkout, contents: contents, protection: model.protection(of: checkout.status.branch, in: repository),
+          workspaces: model.workspaces)
       }
     }.confirmsDeletion(in: model.reviews).confirmsChecks(
       of: model.checks, in: place.checkout, workspaces: model.workspaces, preferences: preferences)

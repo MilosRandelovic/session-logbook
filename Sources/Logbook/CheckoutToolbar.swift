@@ -135,7 +135,7 @@ struct CheckoutToolbar: View {
   private var upstreamName: String { checkout.status.upstream?.name ?? "the remote" }
   private func perform(_ action: CheckoutAction) { editor.perform(action, in: checkout.id, of: model.workspaces) }
   private func request(_ action: CheckoutAction) {
-    editor.request(action, onProtected: settings.protectedBranch(of: checkout), in: checkout.id, of: model.workspaces)
+    editor.request(action, protection: model.protection(of: checkout.status.branch, in: repository), in: checkout.id, of: model.workspaces)
   }
 
   private func button(
@@ -158,11 +158,6 @@ struct CheckoutToolbar: View {
       .accessibilityValue(count > 0 ? count.counted("commit") : "").accessibilityIdentifier(
         "tool-" + title.lowercased().replacingOccurrences(of: " ", with: "-"))
   }
-}
-
-extension LogbookConfiguration.Settings {
-  /// The name of its branch when that is a protected one.
-  func protectedBranch(of checkout: CheckoutEntry) -> String? { isProtected(checkout.status.branch) ? checkout.status.branch : nil }
 }
 
 private struct StashForm: View {

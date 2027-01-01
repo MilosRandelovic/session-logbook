@@ -173,7 +173,8 @@ struct CleanupPresentation: Identifiable {
   @ObservationIgnored private let findRepositories: @Sendable (_ folder: URL) throws -> [String]
   private(set) var configurationError: String?
   /// What the file said when it could last be read.
-  private(set) var configured = LogbookConfiguration()
+  /// Nil until the file could be read. The workspaces of an earlier one are in use then, but nobody knows what it says about them.
+  private(set) var configured: LogbookConfiguration?
   /// Repositories whose remote the user wants to decide about later, for as long as Logbook is running.
   var postponedRemotes: Set<RepositoryEntry.ID> = []
   /// Why the last change from the sidebar was not saved. Separate from `configurationError`, which every refresh decides again, so the reason
@@ -345,7 +346,7 @@ struct CleanupPresentation: Identifiable {
         defer { inventoryPrepared?(.store) }
         return WorkspaceInventory(
           items: snapshot.items, workspaces: snapshot.workspaces, discoveries: discoveries, repositories: statuses,
-          harnessActivity: activity, configuration: configured, at: now())
+          harnessActivity: activity, configuration: configured ?? LogbookConfiguration(), at: now())
       }
       guard request == storeRequest, orderID == nil || orderID == workspaceOrderID else { return }
       try Task.checkCancellation()
@@ -460,7 +461,7 @@ struct CleanupPresentation: Identifiable {
             defer { inventoryPrepared?(.scan) }
             return WorkspaceInventory(
               items: items, workspaces: roots, discoveries: scan.0.items, repositories: scan.0.repositories, harnessActivity: scan.1.items,
-              configuration: configured, at: now())
+              configuration: configured ?? LogbookConfiguration(), at: now())
           }
         } catch { return }
         guard !Task.isCancelled else { return }
@@ -691,8 +692,10 @@ struct CleanupPresentation: Identifiable {
       return
     }
     let currentIDs = Set(cleanupCandidates.map(\.id))
-    let selected = selected.filter { $0.canSelect && currentIDs.contains($0.id) }
-    guard !selected.isEmpty else { return }
+    // The configuration can have changed since the sheet was opened.
+    let chosen = protecting(selected.filter { $0.canSelect && currentIDs.contains($0.id) })
+    let selected = chosen.filter(\.canSelect)
+    guard !chosen.isEmpty else { return }
     cleanupTask?.cancel()
     isCheckingCleanupMerges = false
     isExecutingCleanup = true
@@ -701,7 +704,7 @@ struct CleanupPresentation: Identifiable {
       do {
         let dependent = selected.filter { $0.verifiedMerge != nil }
         var verified = selected.filter { $0.verifiedMerge == nil }
-        var refused: [LocalCleanupResult] = []
+        var refused = chosen.filter { !$0.canSelect }.map { $0.refusal($0.blockers.last ?? "") }
         if !dependent.isEmpty {
           let snapshot = try await ownedBackgroundTask { [store] in try store.snapshot() }
           let report = try await reviewService?.check(
@@ -854,15 +857,25 @@ struct CleanupPresentation: Identifiable {
   }
 
   func settings(of repository: RepositoryEntry) -> LogbookConfiguration.Settings {
-    configured.settings(ofRepositoryAt: repository.path, in: workspaces.first { $0.id == repository.workspaceID })
+    (configured ?? LogbookConfiguration()).settings(
+      ofRepositoryAt: repository.path, in: workspaces.first { $0.id == repository.workspaceID })
+  }
+
+  /// Nil for a branch that isn’t protected.
+  func protection(of branch: String?, in repository: RepositoryEntry) -> BranchProtection? {
+    guard let branch else { return nil }
+    guard configured != nil else { return .unknown(branch) }
+    return settings(of: repository).isProtected(branch) ? .protected(branch) : nil
   }
 
   /// Clean Up knows the default branch by itself, and the others only from the configuration.
   private func protecting(_ candidates: [LocalCleanupCandidate]) -> [LocalCleanupCandidate] {
     candidates.map { candidate in
       let repository = repositories.first { canonicalWorkspacePath($0.path) == canonicalWorkspacePath(candidate.repositoryPath) }
-      guard candidate.kind == .branch, let repository, settings(of: repository).isProtected(candidate.branch) else { return candidate }
-      return candidate.blocked("The configuration protects this branch.")
+      guard candidate.kind == .branch, let repository, let protection = protection(of: candidate.branch, in: repository) else {
+        return candidate
+      }
+      return candidate.blocked(protection.reason)
     }
   }
 

@@ -115,8 +115,29 @@ extension XCTestCase {
     let calls = await api.calls
     XCTAssertEqual(calls, 1)
     let branch = try XCTUnwrap(model.cleanupCandidates.first { $0.kind == .branch && $0.branch == claim.branch })
-    XCTAssertEqual(branch.blockers, ["The configuration protects this branch."])
+    XCTAssertEqual(branch.blockers, ["\(claim.branch) is protected in config.yml."])
     XCTAssertFalse(branch.canSelect)
+    await model.cancelActions()
+  }
+
+  func testABranchThatIsProtectedWhileTheSheetIsOpenStays() async throws {
+    let f = try MaintenanceFixture()
+    defer { f.clean() }
+    try f.addCheckout()
+    let branch = "feature/finished"
+    let model = model(f, api: ControlledReviewMerge(nil))
+    await model.refresh()
+    model.showCleanup(.repository(f.repository.path))
+    try await waitUntil { !model.isPreparingCleanup && !model.isCheckingCleanupMerges }
+    let chosen = model.cleanupCandidates.filter(\.canSelect)
+    XCTAssertEqual(Set(chosen.map(\.kind)), [.branch, .worktree])
+    try f.store.fixtureConfiguration.update(for: f.store) { [.setWorkspace($0.workspaces[0].name, .protectedBranches([branch]))] }
+    await model.refresh()
+    model.executeCleanup(ids: Set(chosen.map(\.id)))
+    try await waitUntil { !model.isExecutingCleanup && !model.cleanupResults.isEmpty }
+    XCTAssertTrue(try f.branchExists())
+    XCTAssertEqual(model.cleanupResults.filter { !$0.succeeded }.map(\.message), ["\(branch) is protected in config.yml."])
+    XCTAssertEqual(model.cleanupResults.count, 2, "The worktree can still go")
     await model.cancelActions()
   }
 
