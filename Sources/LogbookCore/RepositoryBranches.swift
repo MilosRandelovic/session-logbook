@@ -147,6 +147,7 @@ extension RepositoryWriter {
       guard try !isEndedByCommit(at: directory) else {
         throw LogbookError.invalid("Something is being merged here. Commit it or cancel it first.")
       }
+      try refuseNewInPlaceOfDeleted(at: directory)
       let before = try resolve("refs/stash", at: directory)
       // Git clears away the new files by a pattern of its own.
       let named = message.isEmpty ? [] : ["--message", message]
@@ -157,6 +158,22 @@ extension RepositoryWriter {
       return UndoableChange(.stashed(stash))
     }
   }
+
+  /// A stash keeps what is deleted apart from what is new. Git can’t bring back both where one is in the place of the other.
+  private func refuseNewInPlaceOfDeleted(at directory: OwnedDirectory) throws {
+    guard try head(of: directory) != nil else { return }
+    let deleted = try reader.changedPaths(["--diff-filter=D", "HEAD"], at: directory)
+    guard !deleted.isEmpty else { return }
+    let folders = Set(deleted.flatMap(Self.folders))
+    let new = Set(try git(Self.newFiles, at: directory).split(separator: 0).map { Data($0) })
+    guard let file = new.filter({ folders.contains($0) || !deleted.isDisjoint(with: [$0] + Self.folders(of: $0)) }).firstPath else {
+      return
+    }
+    throw LogbookError.invalid("\(file) is new where something was deleted, which a stash can’t bring back. Stage it first.")
+  }
+
+  /// Every folder on the way to a path.
+  private static func folders(of path: Data) -> [Data] { path.indices.filter { path[$0] == UInt8(ascii: "/") }.map { Data(path[..<$0]) } }
 
   public func apply(_ stash: Stash, deleting: Bool, at path: String, in workspaces: [WorkspaceRoot]) throws -> StashOutcome {
     try write(path, in: workspaces) { directory in

@@ -1032,6 +1032,33 @@ final class RepositorySyncTests: XCTestCase {
     XCTAssertEqual(try status(), [])
   }
 
+  func testWhatAStashCouldNotBringBackIsNotPutAside() throws {
+    for name in ["file", "folder/file", "kept"] { try fixture.write("old\n", to: name) }
+    try fixture.commit("Before")
+    let remove = { (name: String) in try FileManager.default.removeItem(at: self.fixture.repository.appendingPathComponent(name)) }
+
+    try git("rm", "--quiet", "--cached", "file")
+    assertRefuses("file is new where something was deleted", try stash())
+    try git("reset", "--quiet")
+    try remove("file")
+    try fixture.write("new\n", to: "file/deeper/new")
+    assertRefuses("file/deeper/new is new where something was deleted", try stash())
+    try git("add", "--all")
+    try undo(stash())
+    XCTAssertEqual(text("file/deeper/new"), "new\n")
+    try git("reset", "--quiet", "--hard")
+    try remove("folder")
+    try fixture.write("new\n", to: "folder")
+    assertRefuses("folder is new where something was deleted", try stash())
+    XCTAssertEqual(try stashes(), [])
+
+    try remove("folder")
+    try remove("kept")
+    try fixture.write("new\n", to: "folder/new")
+    try undo(stash())
+    XCTAssertEqual(try status(), [" D folder/file", " D kept", "?? folder/new"])
+  }
+
   /// Writes a file again with the contents it has.
   private func touch(_ name: String) throws { try fixture.write(XCTUnwrap(text(name)), to: name) }
 
