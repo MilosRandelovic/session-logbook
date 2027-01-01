@@ -15,6 +15,8 @@ struct RepositorySession: Identifiable, Equatable, Sendable {
   let title: String
   /// What it works on here. Once it has finished everything, what it worked on last.
   let claims: [Claim]
+  /// Every claim of it here, also those it has finished while it works on something else.
+  private let allClaims: Set<WorkItem.ID>
 
   /// How long a session stays listed after it has finished.
   static let finishedInterval: TimeInterval = 30 * 24 * 60 * 60
@@ -28,7 +30,10 @@ struct RepositorySession: Identifiable, Equatable, Sendable {
     harness = latest.item.harness
     title = recent.lazy.compactMap(\.item.sessionTitle).first ?? latest.item.summary
     self.claims = open.isEmpty ? [latest] : open
+    allClaims = Set(claims.map(\.id))
   }
+
+  func has(_ item: WorkItem) -> Bool { allClaims.contains(item.id) }
 
   var isOpen: Bool { claims.contains(where: \.item.status.isOpen) }
   var lastActivityAt: Date { claims.map(\.item.lastActivityAt).max() ?? .distantPast }
@@ -67,13 +72,13 @@ struct RepositorySession: Identifiable, Equatable, Sendable {
 }
 
 extension [RepositoryEntry] {
-  /// Where a claim is to be seen: the checkout it works in, or its session when it has none.
+  /// Where a claim is to be seen: the checkout it works in, or its session when it has none. Nil when its repository isn’t listed or wasn’t
+  /// read yet, and for a claim that was finished too long ago to be listed.
   func place(of item: WorkItem) -> (repository: RepositoryEntry, item: RepositoryOutline.Item)? {
     for repository in self {
-      for session in repository.sessions {
-        guard let claim = session.claims.first(where: { $0.item.id == item.id }) else { continue }
-        return (repository, claim.checkout.map(RepositoryOutline.Item.checkout) ?? .session(session.id))
-      }
+      guard let session = repository.sessions.first(where: { $0.has(item) }) else { continue }
+      let checkout = session.claims.first { $0.id == item.id }?.checkout
+      return (repository, checkout.map(RepositoryOutline.Item.checkout) ?? .session(session.id))
     }
     return nil
   }

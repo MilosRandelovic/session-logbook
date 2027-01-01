@@ -9,7 +9,7 @@ private struct OpenClaimKey: EnvironmentKey {
 }
 
 private extension EnvironmentValues {
-  /// Nil for a claim whose repository isn’t listed or wasn’t read yet.
+  /// Nil for a claim that no repository can show.
   var openClaim: @MainActor @Sendable (_ item: WorkItem) -> (@MainActor () -> Void)? {
     get { self[OpenClaimKey.self] }
     set { self[OpenClaimKey.self] = newValue }
