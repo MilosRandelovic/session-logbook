@@ -20,8 +20,8 @@ struct ChangesView: View {
   var found: Set<String> = []
   /// The review of these changes, where they are to be commented on.
   var review: Review?
-  /// Nil where no checks are to be run.
-  var runChecks: (() -> Void)?
+  /// Who works where these changes are, when that isn’t said above everything.
+  var worker: WorkingBar?
   /// Shows where the lines of a file come from, where that is offered.
   var inspect: ((_ inspection: FileInspection) -> Void)?
   @FocusState private var isListFocused: Bool
@@ -227,7 +227,7 @@ struct ChangesView: View {
 
   private var difference: some View {
     VStack(spacing: 0) {
-      if let checkout, checkout.isActive(at: date) { WorkingBar(checkout: checkout, date: date, runChecks: runChecks) }
+      worker
       if let contents, let source, let file = browser.file, file.kind == .conflicted, let checkout {
         ConflictView(
           file: file, subject: .init(source: source, file: file.id), conflict: browser.conflict,
@@ -244,19 +244,22 @@ struct ChangesView: View {
   }
 }
 
-/// Who works in a checkout, and a way to write to them.
+/// Who works in a checkout, and a way to write to them. Nothing while nobody does.
 struct WorkingBar: View {
   let checkout: CheckoutEntry
   let date: Date
+  /// Nil where no checks are to be run.
   var runChecks: (() -> Void)?
   @Environment(\.openWindow) private var openWindow
 
   var body: some View {
-    ViewThatFits(in: .horizontal) {
-      row.labelStyle(.titleAndIcon)
-      row.labelStyle(.iconOnly)
-    }.padding(.horizontal, 14).frame(height: 40)
-    Divider()
+    if checkout.isActive(at: date) {
+      ViewThatFits(in: .horizontal) {
+        row.labelStyle(.titleAndIcon)
+        row.labelStyle(.iconOnly)
+      }.padding(.horizontal, 14).frame(height: 40)
+      Divider()
+    }
   }
 
   private var row: some View {

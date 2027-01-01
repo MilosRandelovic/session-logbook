@@ -236,10 +236,13 @@ struct PlaceView: View {
     switch shown {
     case .changes:
       if let checkout = place.checkout, checkout.status.location == .inWorkspace {
-        ChangesView(
-          browser: browser.uncommitted, source: .workingTree(checkout.id), checkout: checkout,
-          isMainCheckout: checkout.id == repository.path, editor: editor, workspaces: model.workspaces, revision: model.scanRevision,
-          date: date, preferences: preferences, runChecks: checksRunner(for: checkout), inspect: { browser.inspections = [$0] })
+        VStack(spacing: 0) {
+          WorkingBar(checkout: checkout, date: date, runChecks: checksRunner(for: checkout))
+          ChangesView(
+            browser: browser.uncommitted, source: .workingTree(checkout.id), checkout: checkout,
+            isMainCheckout: checkout.id == repository.path, editor: editor, workspaces: model.workspaces, revision: model.scanRevision,
+            date: date, preferences: preferences, inspect: { browser.inspections = [$0] })
+        }
       } else {
         ContentUnavailableView(
           place.checkout?.summary(at: date) ?? "", systemImage: "folder.badge.questionmark",

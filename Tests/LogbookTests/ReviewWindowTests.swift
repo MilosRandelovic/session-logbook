@@ -420,6 +420,13 @@ final class ReviewWindowTests: RepositoryWindowTestCase {
     try await window.press("run-checks-here")
     try await waitUntil { self.model.checks.confirmation?.checkout.id == self.work }
     model.checks.confirmation = nil
+    try runGit(["clean", "-q", "-f"], at: URL(fileURLWithPath: work))
+    await model.rescan()
+    browser.section = .changes
+    try await window.waitFor("Nothing to Commit")
+    XCTAssertNotNil(window.element("message-worker"), "It is above the files, not one of them")
+    try Data("new\n".utf8).write(to: URL(fileURLWithPath: work + "/new.txt"))
+    await model.rescan()
     show(.history, of: app)
     try await window.press("history-uncommitted:\(work)")
     try await window.press("run-checks-here")
