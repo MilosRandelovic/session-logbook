@@ -133,6 +133,10 @@ extension RepositoryWriter {
       guard try !reader.isRebasing(at: directory) else {
         throw LogbookError.invalid("A rebase is unfinished here. Finish it in the terminal, or cancel it.")
       }
+      // Undoing it, or cancelling it in a conflict, couldn’t tell the two apart.
+      if method == .squash, try !reader.changedPaths(["--cached"], at: directory).isEmpty {
+        throw LogbookError.invalid("Something is staged already. Commit it or unstage it first.")
+      }
       let current = try self.branch(of: directory)
       if method != .rebase { try refuseFilesInTheWay(ofChangesIn: ["\(head)...\(tip)"], at: directory) }
       switch method {
@@ -147,7 +151,8 @@ extension RepositoryWriter {
       guard try !reader.hasUnmergedFiles(at: directory) else { return .conflicts }
       if method == .squash {
         let tree = GitOutput.line(from: try git(["write-tree"], at: directory)) ?? ""
-        return .staged(UndoableChange(.squashed(tree)), message: try squashMessage(of: tip, named: branch.name, since: head, at: directory))
+        return .staged(
+          UndoableChange(.squashed(tree, onto: head)), message: try squashMessage(of: tip, named: branch.name, since: head, at: directory))
       }
       guard let result = try self.head(of: directory), result != head else {
         throw LogbookError.invalid("This branch has all commits of \(branch.name) already.")
@@ -171,7 +176,7 @@ extension RepositoryWriter {
     try refuseFilesInTheWay(ofMovingTo: tip, at: directory)
     // A commit can add a file that a later one removes again, and that Git ignores since.
     let paths = ["log", "-z", "--format=", "--name-only", "--no-renames", "--no-ext-diff", "--no-show-signature", head, "^" + tip, "--"]
-    try refuseFilesInTheWay(of: git(paths, at: directory), at: directory)
+    try refuseFilesInTheWay(of: Set(git(paths, at: directory).split(separator: 0).map { Data($0) }), at: directory)
     // The user can have Git move the other branches in between along, which undoing this wouldn’t move back.
     let result = try run(["-c", "rebase.updateRefs=false", "rebase", "--quiet", "--no-autosquash", tip], at: directory)
     guard result.status != 0 else { return }
@@ -191,6 +196,10 @@ extension RepositoryWriter {
   /// Goes back to before a merge, or something like it, that isn’t committed yet.
   public func cancel(_ unfinished: UnfinishedMerge, at path: String, in workspaces: [WorkspaceRoot]) throws {
     _ = try write(path, in: workspaces) { directory in
+      if let other = try reader.otherWork(besides: unfinished.kind, at: directory) {
+        let advice = unfinished.kind == .rebase ? "Discard them, or finish the rebase in the terminal" : "Unstage them first"
+        throw LogbookError.invalid("\(other) has other changes, which would be lost as well. \(advice).")
+      }
       switch unfinished.kind {
       case .merge: try git(["merge", "--abort"], at: directory)
       case .cherryPick: try git(["cherry-pick", "--abort"], at: directory)
@@ -208,14 +217,33 @@ extension RepositoryWriter {
     guard try change.wasThereBefore || !isOnRemote(change.to, at: directory) else {
       throw LogbookError.invalid("The result is on a remote already, so others can have it.")
     }
-    // Refuses when a file that would change has uncommitted changes, and leaves those of all others alone.
-    try git(["reset", "--quiet", "--keep", change.from], at: directory)
+    try restore(change.from, from: change.to, at: directory)
+    do { try git(["update-ref", "-m", "reset: undo", "HEAD", change.from, change.to], at: directory) } catch {
+      try? restore(change.to, from: change.from, at: directory)
+      throw error
+    }
   }
 
-  func unsquash(_ tree: String, in directory: OwnedDirectory) throws {
-    guard GitOutput.line(from: try git(["write-tree"], at: directory)) == tree else {
+  func unsquash(_ tree: String, onto head: String, in directory: OwnedDirectory) throws {
+    guard try self.head(of: directory) == head, GitOutput.line(from: try git(["write-tree"], at: directory)) == tree else {
       throw LogbookError.invalid("What is staged has changed since, so this can’t be undone.")
     }
-    try git(["reset", "--quiet", "--merge"], at: directory)
+    try restore(head, from: tree, at: directory)
+    // Git would otherwise still take what is staged later for what it merged.
+    try git(["reset", "--quiet", "--soft"], at: directory)
+  }
+
+  /// Has the folder and the index go from one commit or tree to another. Other changes, staged or not, stay as they are. When they are in a
+  /// file that would change, nothing happens.
+  private func restore(_ tree: String, from current: String, at directory: OwnedDirectory) throws {
+    try refuseFilesInTheWay(ofChangesIn: [current, tree], at: directory)
+    // Without this, a file that was only touched would count as changed. Git reports those that did change with a status of their own.
+    try git(["update-index", "-q", "--refresh"], at: directory, acceptedStatus: 1)
+    let result = try run(["read-tree", "-m", "-u", current, tree], at: directory)
+    guard result.status != 0 else { return }
+    if let path = String(decoding: result.standardError, as: UTF8.self).firstMatch(of: /Entry '(.+)' (?:not uptodate|would be)/)?.1 {
+      throw LogbookError.invalid("\(path) has changed since, so this can’t be undone.")
+    }
+    throw failure(result, at: directory)
   }
 }

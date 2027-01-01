@@ -127,6 +127,13 @@ public struct RepositoryReader: Sendable {
     }
   }
 
+  /// The paths that `git diff` finds changes at, with both names of a file that was renamed. They are bytes, because that is how Git compares.
+  func changedPaths(_ arguments: [String], at directory: OwnedDirectory, storage: ObjectStorage? = nil) throws -> Set<Data> {
+    let output = try git(
+      ["diff", "-z", "--name-only", "--no-renames", "--no-ext-diff"] + arguments + ["--"], at: directory, storage: storage)
+    return Set(output.split(separator: 0).map { Data($0) })
+  }
+
   func count(_ revisions: [String], at directory: OwnedDirectory) throws -> Int {
     let output = try git(["rev-list", "--count", "--end-of-options"] + revisions + ["--"], at: directory)
     guard let count = GitOutput.line(from: output).flatMap({ Int($0) }) else { throw RepositoryContentsParser.unreadable("commits") }
@@ -220,7 +227,7 @@ public struct RepositoryReader: Sendable {
     + ["i18n.logOutputEncoding=UTF-8", "core.fsmonitor=false", "diff.suppressBlankEmpty=false", "diff.autoRefreshIndex=false"].flatMap {
       ["-c", $0]
     }
-  private static let commitOptions = ["--no-show-signature", "--root", "--diff-merges=first-parent"]
+  static let commitOptions = ["--no-show-signature", "--root", "--diff-merges=first-parent"]
   private static let comparisonOptions = ["--find-renames", "--no-ext-diff", "--no-textconv", "--no-color", "--submodule=short"]
   // Separate because asking for a number of lines also asks for the whole patch.
   private static let patchOptions = ["--unified=3", "--inter-hunk-context=0"]

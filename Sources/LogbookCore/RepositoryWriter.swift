@@ -238,7 +238,7 @@ public struct RepositoryWriter: Sendable {
       case .files(let files, let folder): try putBack(files, from: folder, in: directory)
       case .lines(let part): try git(["apply", "--whitespace=nowarn", "-"], input: part, at: directory)
       case .moved(let change): try moveBack(change, in: directory)
-      case .squashed(let tree): try unsquash(tree, in: directory)
+      case .squashed(let tree, let head): try unsquash(tree, onto: head, in: directory)
       case .solved(let change): try unsolve(change, in: directory)
       case .chosen(let file, let folder, let changes): try unchoose(file, from: folder, changes, in: directory)
       case .stashed(let stash):
@@ -331,7 +331,7 @@ public struct UndoableChange: Equatable, Sendable {
     case commit(String, previous: String?, branch: String?)
     case moved(BranchMove)
     /// What Git names everything that was staged as a whole.
-    case squashed(String)
+    case squashed(String, onto: String)
     case solved(SolvedConflict)
     case chosen(HeldFile, folder: String, [IndexEntries.Change])
     case stashed(String)

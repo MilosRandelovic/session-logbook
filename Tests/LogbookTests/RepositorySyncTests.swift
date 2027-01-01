@@ -260,6 +260,10 @@ final class RepositorySyncTests: XCTestCase {
     try git("reset", "--quiet", "c")
     try undo(change)
     XCTAssertEqual(try status(), ["?? c"])
+    try fixture.write("another\n", to: "a")
+    try git("add", "a")
+    XCTAssertNil(try unfinished(), "It is forgotten, so this isn’t taken for a part of it")
+    try git("rm", "--quiet", "--force", "a")
 
     try git("branch", "one", "side~1")
     guard case .staged(_, let single) = try merge("one", by: .squash) else { return XCTFail("Nothing was staged") }
@@ -273,6 +277,78 @@ final class RepositorySyncTests: XCTestCase {
     try Data("#!/bin/sh\necho 'No merges' >&2\nexit 1\n".utf8).write(to: hook)
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook.path)
     assertRefuses("No merges", try merge("side"))
+  }
+
+  func testUndoingKeepsWhatWasStagedAndChangedOtherwise() throws {
+    try makeBranches()
+    for name in ["main", "README.md"] {
+      try fixture.write("staged\n", to: name)
+      try git("add", name)
+      try fixture.write("later\n", to: name)
+    }
+    try fixture.write("new\n", to: "new")
+    try git("add", "new")
+    let before = try (fixture.hash("HEAD"), status(), git("diff"), git("diff", "--cached"))
+    try git("branch", "ahead", fixture.hash("HEAD"))
+    try git("worktree", "add", "--quiet", fixture.root.appendingPathComponent("ahead").path, "ahead")
+    try fixture.write("ahead\n", to: "../ahead/ahead")
+    try git("add", "--all", at: fixture.root.appendingPathComponent("ahead"))
+    try git("commit", "--quiet", "-m", "Ahead", at: fixture.root.appendingPathComponent("ahead"))
+    let change = try merged("ahead")
+    XCTAssertEqual(text("ahead"), "ahead\n")
+
+    var failing = writer
+    let capture = failing.capture
+    failing.capture = { command in
+      if command.arguments.first == "update-ref" { throw LogbookError.invalid("It is locked") }
+      return try capture(command)
+    }
+    assertRefuses("It is locked", try failing.undo(XCTUnwrap(change), at: place.path, in: place.workspaces))
+    XCTAssertEqual(text("ahead"), "ahead\n", "All of it is undone, or nothing")
+
+    try undo(change)
+    XCTAssertNil(text("ahead"))
+    let after = try (fixture.hash("HEAD"), status(), git("diff"), git("diff", "--cached"))
+    XCTAssertTrue(before == after, "\(after)")
+  }
+
+  func testUndoingAMergeRefusesWhenAFileOfItHasChanged() throws {
+    try makeBranches()
+    let change = try merged("side")
+    let merge = try fixture.hash("HEAD")
+    try fixture.write("later\n", to: "a")
+    assertRefuses("a has changed since", try undo(change))
+    XCTAssertEqual(try fixture.hash("HEAD"), merge)
+    try fixture.write("a\n", to: "a")
+    try undo(change)
+    XCTAssertNil(text("a"), "It was only touched")
+  }
+
+  func testWhatIsStagedIsNotMixedWithASquash() throws {
+    try git("switch", "--quiet", "--create", "side")
+    try fixture.write("side\n", to: "side")
+    try fixture.commit("Side")
+    try git("switch", "--quiet", "main")
+    for name in ["README.md", "new"] { try fixture.write("mine\n", to: name) }
+    try git("add", "README.md", "new")
+    assertRefuses("Something is staged already", try merge("side", by: .squash))
+
+    // In a terminal, Git allows it when this branch has no commits that the other lacks.
+    try git("merge", "--quiet", "--squash", "side")
+    let unfinished = try XCTUnwrap(unfinished())
+    XCTAssertEqual(unfinished.kind, .squash)
+    assertRefuses("README.md has other changes", try cancel(unfinished))
+    try git("reset", "--quiet", "README.md", "new")
+    try cancel(unfinished)
+    XCTAssertEqual(try status(), [" M README.md", "?? new"])
+    XCTAssertEqual(text("new"), "mine\n")
+
+    try git("merge", "--quiet", "--squash", "side")
+    try git("rm", "--quiet", "--cached", "side")
+    try FileManager.default.removeItem(at: fixture.repository.appendingPathComponent("side"))
+    XCTAssertNil(try self.unfinished(), "Nothing of it is left")
+    try git("add", "new")
+    XCTAssertNil(try self.unfinished(), "That isn’t a part of it")
   }
 
   // MARK: Files in the way
@@ -538,6 +614,55 @@ final class RepositorySyncTests: XCTestCase {
     XCTAssertEqual(read("<<<<<<< a\nx\n<<<<<<< b\ny\n=======\n>>>>>>> c").map(\.line), [3])
     let text = ConflictedText(Data("<<<<<<<\na\n||||||| b\nold\n=======\nc\n>>>>>>> d".utf8))
     XCTAssertEqual([ConflictChoice.ours, .theirs, .both].map { text.solving(0, with: $0) }, ["a", "c", "a\nc"].map { Data($0.utf8) })
+  }
+
+  private func cancel(_ unfinished: UnfinishedMerge) throws { try writer.cancel(unfinished, at: place.path, in: place.workspaces) }
+
+  func testCancellingKeepsWhatIsNotAPartOfIt() throws {
+    try makeConflict()
+    let side = try fixture.hash("side")
+    for command in [["merge"], ["cherry-pick"], ["rebase"], ["merge", "--squash"]] {
+      try git("branch", "--force", "side", side)
+      XCTAssertThrowsError(try fixtureGit(command + ["side"], at: fixture.repository))
+      let unfinished = try XCTUnwrap(unfinished())
+      try fixture.write("other\n", to: "other")
+      try git("add", "other")
+      assertRefuses("other has other changes", try cancel(unfinished))
+      XCTAssertEqual(text("other"), "other\n")
+      try git("reset", "--quiet", "other")
+      if unfinished.kind == .rebase {
+        try fixture.write("changed\n", to: "README.md")
+        assertRefuses("README.md has other changes, which would be lost as well. Discard them", try cancel(unfinished))
+        try git("checkout", "--quiet", "README.md")
+      }
+      try cancel(unfinished)
+      XCTAssertEqual(try status(), ["?? other"], "\(command)")
+    }
+    try fixture.write("later\n", to: "file")
+    try fixture.commit("Later")
+    XCTAssertThrowsError(try fixtureGit(["revert", "HEAD~1"], at: fixture.repository))
+    try fixture.write("another\n", to: "another")
+    try git("add", "another")
+    assertRefuses("another has other changes", try cancel(XCTUnwrap(unfinished())))
+  }
+
+  func testAFileThatWasRenamedHereIsAPartOfWhatIsMergedIntoIt() throws {
+    try makeConflict()
+    try git("switch", "--quiet", "side")
+    try fixture.write("1\n2\n3\n4\n5\n6\n7\n8\n9\n", to: "old")
+    try fixture.commit("Add another")
+    try git("switch", "--quiet", "--create", "more")
+    try fixture.write("1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n", to: "old")
+    try fixture.write("more\n", to: "new")
+    try fixture.commit("Change both")
+    try git("switch", "--quiet", "side")
+    try git("mv", "old", "renamed")
+    try fixture.write("here\n", to: "new")
+    try fixture.commit("Rename one and change the other")
+    XCTAssertEqual(try merge("more"), .conflicts)
+    XCTAssertEqual(try status(), ["UU new", "M  renamed"])
+    try cancel(XCTUnwrap(unfinished()))
+    XCTAssertEqual(try status(), [])
   }
 
   func testOtherUnfinishedWorkIsRecognizedAndCancelled() throws {

@@ -8,23 +8,23 @@ extension RepositoryWriter {
   func refuseFilesInTheWay(ofMovingTo revision: String, at directory: OwnedDirectory) throws {
     guard let tip = try resolve(revision, at: directory) else { return }
     guard let head = try head(of: directory) else {
-      return try refuseFilesInTheWay(of: git(["ls-tree", "-r", "-z", "--name-only", tip], at: directory), at: directory)
+      let paths = try git(["ls-tree", "-r", "-z", "--name-only", tip], at: directory)
+      return try refuseFilesInTheWay(of: Set(paths.split(separator: 0).map { Data($0) }), at: directory)
     }
     try refuseFilesInTheWay(ofChangesIn: [head, tip], at: directory)
   }
 
   /// For when the folder gets these changes, as `git diff` takes them.
   func refuseFilesInTheWay(ofChangesIn range: [String], at directory: OwnedDirectory) throws {
-    let paths = try git(["diff", "-z", "--name-only", "--no-renames", "--no-ext-diff", "--diff-filter=d"] + range + ["--"], at: directory)
-    try refuseFilesInTheWay(of: paths, at: directory)
+    try refuseFilesInTheWay(of: reader.changedPaths(["--diff-filter=d"] + range, at: directory), at: directory)
   }
 
-  /// `paths` has a zero after each. Git itself takes care of the files it knows.
-  func refuseFilesInTheWay(of paths: Data, at directory: OwnedDirectory) throws {
+  /// Git itself takes care of the files it knows.
+  func refuseFilesInTheWay(of paths: Set<Data>, at directory: OwnedDirectory) throws {
     guard !paths.isEmpty else { return }
     let known = Set(try git(["ls-files", "-z"], at: directory).split(separator: 0).map { Data($0) })
     let spellings = Dictionary(known.map { (Self.folded($0), $0) }, uniquingKeysWith: { first, _ in first })
-    for path in paths.split(separator: 0) where !known.contains(path) {
+    for path in paths.subtracting(known) {
       guard let found = try directory.first(onTheWayTo: String(decoding: path, as: UTF8.self)) else { continue }
       let name = Data(found.path.utf8)
       guard !known.contains(name) else { continue }
