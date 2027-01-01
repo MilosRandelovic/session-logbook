@@ -103,8 +103,6 @@ struct RepositoryEntry: Identifiable, Equatable, Sendable {
     guard let branch, let defaultBranch = status?.defaultBranch else { return false }
     return ActivityReconciler.sameIdentity(branch, as: defaultBranch)
   }
-  /// Whether it is known what there is of it, which is nothing when it isn’t on this Mac.
-  var isRead: Bool { status.map { $0.condition != .unreadable } ?? false }
   var main: CheckoutEntry? { checkouts.first { $0.status.path == path } }
   var worktrees: [CheckoutEntry] { checkouts.filter { $0.status.path != path } }
 

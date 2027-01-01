@@ -78,7 +78,7 @@ struct WorkspaceInventory: Equatable, Sendable {
           }, unfinishedBranches: Self.branches(Self.folders(of: status).flatMap { branches[$0] ?? [] }, of: status))
       }
     }
-    unlisted = Self.unlisted(effective.filter(\.status.isOpen), folders: folders, in: workspaces, repositories: self.repositories)
+    unlisted = Self.unlisted(effective.filter(\.status.isOpen), in: workspaces, repositories: self.repositories)
   }
 
   /// Claims by each folder they name.
@@ -117,27 +117,33 @@ struct WorkspaceInventory: Equatable, Sendable {
   }
 
   /// Repositories that open claims name, inside a workspace but not listed there.
-  private static func unlisted(
-    _ claims: [WorkItem], folders: [String: String], in workspaces: [WorkspaceRoot], repositories: [RepositoryEntry]
-  ) -> [UnlistedRepository] {
+  private static func unlisted(_ claims: [WorkItem], in workspaces: [WorkspaceRoot], repositories: [RepositoryEntry])
+    -> [UnlistedRepository]
+  {
     let known = Set(repositories.flatMap { [canonicalWorkspacePath($0.path)] + $0.checkouts.map(\.status.path) })
-    let others = Dictionary(grouping: claims) { folders[$0.repositoryPath] ?? $0.repositoryPath }.filter { !known.contains($0.key) }
-    return others.sorted { $0.key < $1.key }.compactMap { path, claims in
-      // Of workspaces inside one another, the closest one is where it would be listed.
-      let owner = workspaces.filter { pathIsAssociatedWithWorkspace(path, workspace: $0) }.max { $0.path.utf8.count < $1.path.utf8.count }
-      // Until each listed repository has been read, this could be a worktree of one of them.
-      guard let owner, repositories.allSatisfy({ $0.workspaceID != owner.id || $0.isRead }) else { return nil }
-      // A claim can outlive the folder it names, which then can’t be added.
-      guard FileManager.default.fileExists(atPath: path) else { return nil }
-      return UnlistedRepository(workspaceID: owner.id, path: path, claims: claims)
+    let locations = Dictionary(
+      uniqueKeysWithValues: Set(claims.map(\.repositoryPath)).map { path in
+        (path, FolderLocation(URL(fileURLWithPath: path), workspaces: workspaces))
+      })
+    let claimsByRepository = Dictionary(grouping: claims) { claim -> String? in
+      // A claim can outlive the folder it names, which then can’t be added, and it can name a worktree.
+      guard case .checkout(let checkout, let main) = locations[claim.repositoryPath], !known.contains(checkout) else { return nil }
+      return main ?? checkout
     }
+    return claimsByRepository.compactMap { path, claims in
+      guard let path, !known.contains(path) else { return nil }
+      // Of workspaces inside one another, the closest one is where it would be listed.
+      let owner = workspaces.filter { contains(path, in: $0) }.max { $0.path.utf8.count < $1.path.utf8.count }
+      return owner.map { UnlistedRepository(workspaceID: $0.id, path: path, claims: claims) }
+    }.sorted { $0.path < $1.path }
   }
 
   static func contains(_ discovery: DiscoveredWork, in workspace: WorkspaceRoot) -> Bool {
+    [discovery.repositoryPath, discovery.worktreePath].compactMap { $0 }.contains { contains($0, in: workspace) }
+  }
+  private static func contains(_ path: String, in workspace: WorkspaceRoot) -> Bool {
     guard workspace.hasStablePath else { return false }
     let aliases = Dictionary(workspace.aliases.map { ($0, workspace.path) }, uniquingKeysWith: { first, _ in first })
-    return [discovery.repositoryPath, discovery.worktreePath].compactMap { $0 }.contains {
-      pathIsInsideWorkspace($0, workspaces: [workspace.path], aliases: aliases)
-    }
+    return pathIsInsideWorkspace(path, workspaces: [workspace.path], aliases: aliases)
   }
 }

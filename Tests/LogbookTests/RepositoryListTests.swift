@@ -438,8 +438,11 @@ final class RepositoryInventoryTests: XCTestCase {
   func testPairsEachCheckoutWithTheOpenClaimsAndTheLatestSessionThere() throws {
     let root = canonicalPath(try makeTemporaryDirectory(prefix: "RepositoryInventory"))
     defer { try? FileManager.default.removeItem(atPath: root) }
-    for folder in ["app", "app-work", "app-other", "new", "inner/deep"] {
+    for folder in ["app/.git", "app-work", "app-other", "new/.git", "inner/deep/.git", "unread/.git", "plain", "unread-work", "new-work"] {
       try FileManager.default.createDirectory(atPath: root + "/" + folder, withIntermediateDirectories: true)
+    }
+    for name in ["unread", "new"] {
+      try Data("gitdir: \(root)/\(name)/.git/worktrees/\(name)-work\n".utf8).write(to: URL(fileURLWithPath: root + "/\(name)-work/.git"))
     }
     let app = root + "/app"
     let work = root + "/app-work"
@@ -460,6 +463,8 @@ final class RepositoryInventoryTests: XCTestCase {
       claim("unlisted", repository: root + "/new"), claim("inner", repository: root + "/inner/deep"),
       claim("closed-unlisted", repository: root + "/inner", status: .completed), claim("outside", repository: "/outside/repo"),
       claim("by-worktree-path", repository: work, branch: "other"), claim("deleted", repository: root + "/deleted"),
+      claim("plain", repository: root + "/plain"), claim("worktree", repository: root + "/new-work"),
+      claim("worktree-of-listed", repository: root + "/unread-work"),
     ]
     let sessions = [session(at: work, age: 50), session("grok", at: work, age: 20), session("cursor", at: work, age: -20)]
     let read: (_ workspace: WorkspaceRoot, _ statuses: [RepositoryStatus]) -> WorkspaceInventory = {
@@ -478,16 +483,21 @@ final class RepositoryInventoryTests: XCTestCase {
     XCTAssertEqual(inventory.repositories[1], RepositoryEntry(workspaceID: "personal", path: gone.path, status: gone))
     XCTAssertEqual(inventory.unlisted.map(\.path), [root + "/inner/deep", root + "/new"])
     XCTAssertEqual(inventory.unlisted.map(\.workspaceID), ["inner", "personal"])
-    XCTAssertEqual(inventory.unlisted.map { $0.claims.map(\.id) }, [["inner"], ["unlisted"]])
+    XCTAssertEqual(inventory.unlisted.map { $0.claims.map(\.id) }, [["inner"], ["unlisted", "worktree"]])
 
     let partial = read(workspace, [status])
     XCTAssertEqual(partial.repositories[1], RepositoryEntry(workspaceID: "personal", path: gone.path))
-    XCTAssertEqual(partial.unlisted.map(\.workspaceID), ["inner"], "What hasn’t been read could be the repository of any path beside it")
+    XCTAssertEqual(partial.unlisted, inventory.unlisted, "A worktree says itself what it belongs to, also before that was read")
     let unreadable = read(workspace, [status, RepositoryStatus(workspaceID: "personal", path: gone.path, condition: .unreadable)])
-    XCTAssertEqual(unreadable.unlisted.map(\.workspaceID), ["inner"])
+    XCTAssertEqual(unreadable.unlisted, inventory.unlisted)
     workspace.repositories.append(root + "/new")
     let listed = read(workspace, [status, gone, RepositoryStatus(workspaceID: "personal", path: root + "/new")])
     XCTAssertEqual(listed.unlisted.map(\.workspaceID), ["inner"])
+
+    // Where a folder was replaced by a link, nothing is granted, and so nothing is looked at.
+    try FileManager.default.moveItem(atPath: root + "/inner", toPath: root + "/moved")
+    try FileManager.default.createSymbolicLink(atPath: root + "/inner", withDestinationPath: root + "/moved")
+    XCTAssertEqual(read(WorkspaceRoot(id: "other", path: root + "/plain", name: "other", addedAt: now), []).unlisted, [])
   }
 
   func testFindsTheSessionInARepositoryThatIsListedThroughALink() throws {
@@ -507,7 +517,7 @@ final class RepositoryInventoryTests: XCTestCase {
     let directory = canonicalPath(try makeTemporaryDirectory(prefix: "RepositorySessions"))
     defer { try? FileManager.default.removeItem(atPath: directory) }
     let (root, app, work) = (directory + "/root", directory + "/root/app", directory + "/root/app-work")
-    for folder in [app, work, root + "/other"] {
+    for folder in [app, work, root + "/other/.git"] {
       try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
     }
     // A link inside the workspace is followed. One outside isn’t looked at, although it leads inside.
