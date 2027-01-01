@@ -157,6 +157,11 @@ final class SessionActivityTests: XCTestCase {
     XCTAssertTrue(tabs.repositories[0] === tab)
     XCTAssertEqual(tab.selection(in: entries[0]), .checkout("/work/app"))
     XCTAssertEqual(tab.browser.section, .changes, "A tab has its branches in the sidebar")
+    tabs.browser.section = .comparison
+    tabs.open(entries[0], at: "/work/app-side")
+    XCTAssertEqual(tab.browser.section, .comparison)
+    tabs.open(entries[0], at: "/work/app")
+    XCTAssertEqual(tab.browser.section, .history, "The Repositories tab shows the history of a main checkout instead")
     tabs.open(entries[0])
     XCTAssertEqual(tab.selection(in: entries[0]), .checkout("/work/app"))
     let again = makeTabs()

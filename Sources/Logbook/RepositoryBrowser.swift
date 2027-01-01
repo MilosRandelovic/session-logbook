@@ -20,6 +20,7 @@ import Observation
     var place: String?
   }
 
+  /// The chosen view. It stays chosen while something is shown that doesn’t have it.
   var section = Section.history
   private(set) var subject: Subject?
   /// The picked row of the history. Nil until someone picks one.
@@ -59,6 +60,9 @@ import Observation
     guard let subject, let repository = repositories.first(where: { $0.id == subject.repository }) else { return nil }
     return repository.checkouts.contains { $0.id == subject.place } ? subject : Subject(repository: repository.id, place: repository.path)
   }
+
+  /// The chosen view, or the history of something that doesn’t have it.
+  func shownSection(of offered: [Section]) -> Section { offered.contains(section) ? section : .history }
 
   /// Every checkout of a repository has the same history.
   static func historySubject(of place: RepositoryPlace, in repository: RepositoryEntry) -> Subject {

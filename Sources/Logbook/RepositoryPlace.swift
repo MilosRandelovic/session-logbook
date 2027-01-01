@@ -32,11 +32,6 @@ enum RepositoryPlace: Identifiable, Equatable, Sendable {
     case .branch(let branch): branch.head
     }
   }
-
-  /// The views there are of it. A branch that isn’t checked out has no files to look at.
-  func sections(of sections: [RepositoryBrowser.Section]) -> [RepositoryBrowser.Section] {
-    checkout == nil ? sections.filter { $0 != .changes } : sections
-  }
 }
 
 extension RepositoryEntry {
@@ -45,6 +40,21 @@ extension RepositoryEntry {
 
   func checkout(of branch: Branch) -> CheckoutEntry? {
     branch.isRemote ? nil : checkouts.first { $0.status.branch.map { ActivityReconciler.sameIdentity($0, as: branch.name) } == true }
+  }
+
+  /// The views there are of a place. The Repositories tab has the branches with the main checkout, while a tab of its own has them in the
+  /// sidebar.
+  func sections(of place: RepositoryPlace, inOwnTab: Bool) -> [RepositoryBrowser.Section] {
+    let hasBranches = !inOwnTab && place.id == path
+    return RepositoryBrowser.Section.allCases.filter { section in
+      switch section {
+      // A branch that isn’t checked out has no files to look at.
+      case .changes: place.checkout != nil
+      case .history: true
+      case .branches: hasBranches
+      case .comparison: !hasBranches && status?.defaultBranch != nil
+      }
+    }
   }
 
   func badges(for place: RepositoryPlace) -> [RepositoryBadge] {

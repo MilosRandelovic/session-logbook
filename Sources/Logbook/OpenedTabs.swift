@@ -55,7 +55,9 @@ package enum WindowTab: Hashable {
   /// Opens a checkout in the view it had in the Repositories tab.
   func open(_ repository: RepositoryEntry, at checkout: String) {
     open(repository, showing: .checkout(checkout))
-    if browser.section != .branches { self.repository(repository.id)?.browser.section = browser.section }
+    guard let place = repository.checkouts.first(where: { $0.id == checkout }).map(RepositoryPlace.checkout) else { return }
+    let shown = browser.shownSection(of: repository.sections(of: place, inOwnTab: false))
+    if repository.sections(of: place, inOwnTab: true).contains(shown) { self.repository(repository.id)?.browser.section = shown }
   }
 
   /// The tab in front gives way to the next one, or to the one before when it was the last.

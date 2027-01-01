@@ -342,9 +342,19 @@ final class HistoryTableTests: XCTestCase {
     let app = repository([checkout("/work/app", branch: "main", head: "m"), checkout("/work/one", branch: "one", head: "o", changes: 1)])
     XCTAssertEqual(app.place(of: branch("one")), .checkout(app.checkouts[1]))
     XCTAssertEqual(app.place(of: branch("one", isRemote: true)), .branch(branch("one", isRemote: true)))
-    let sections: [RepositoryBrowser.Section] = [.changes, .history, .comparison]
-    XCTAssertEqual(app.place(of: branch("one")).sections(of: sections), sections)
-    XCTAssertEqual(app.place(of: branch("two")).sections(of: sections), [.history, .comparison])
+  }
+
+  func testAPlaceHasTheViewsThatFitIt() {
+    let app = repository([checkout("/work/app", branch: "main", head: "m"), checkout("/work/one", branch: "one", head: "o")])
+    let unnamed = repository([checkout("/work/app", branch: "main", head: "m")], defaultBranch: nil)
+    let (main, worktree) = (RepositoryPlace.checkout(app.checkouts[0]), RepositoryPlace.checkout(app.checkouts[1]))
+    for (entry, place, inOwnTab, sections) in [
+      (app, main, false, [.changes, .history, .branches]), (app, worktree, false, [.changes, .history, .comparison]),
+      (app, main, true, [.changes, .history, .comparison]), (app, worktree, true, [.changes, .history, .comparison]),
+      (app, .branch(branch("two")), true, [.history, .comparison]), (unnamed, main, true, [.changes, .history]),
+    ] as [(RepositoryEntry, RepositoryPlace, Bool, [RepositoryBrowser.Section])] {
+      XCTAssertEqual(entry.sections(of: place, inOwnTab: inOwnTab), sections, "\(place.title) \(inOwnTab)")
+    }
   }
 
   func testABranchSaysWhatIsLeftToDoWithIt() {

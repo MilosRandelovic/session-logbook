@@ -26,8 +26,8 @@ struct RepositoryDetailView: View {
       Divider()
       if let checkout {
         PlaceView(
-          model: model, browser: browser, preferences: preferences, repository: repository, place: .checkout(checkout),
-          sections: [.changes, .history, checkout.id == repository.path ? .branches : .comparison], note: checkoutCount)
+          model: model, browser: browser, preferences: preferences, repository: repository, place: .checkout(checkout), isInOwnTab: false,
+          note: checkoutCount)
       } else {
         UnreadRepositoryView(repository: repository)
       }
@@ -83,14 +83,12 @@ struct PlaceView: View {
   let preferences: UserDefaults
   let repository: RepositoryEntry
   let place: RepositoryPlace
-  /// Those that the tab it is in offers.
-  let sections: [RepositoryBrowser.Section]
+  let isInOwnTab: Bool
   var note = ""
 
   private var defaultBranch: String? { repository.status?.defaultBranch }
-  private var offered: [RepositoryBrowser.Section] { place.sections(of: sections).filter { $0 != .comparison || defaultBranch != nil } }
-  /// The chosen one stays chosen while something is shown that doesn’t have it.
-  private var shown: RepositoryBrowser.Section { offered.contains(browser.section) ? browser.section : .history }
+  private var offered: [RepositoryBrowser.Section] { repository.sections(of: place, inOwnTab: isInOwnTab) }
+  private var shown: RepositoryBrowser.Section { browser.shownSection(of: offered) }
 
   var body: some View {
     VStack(spacing: 0) {
