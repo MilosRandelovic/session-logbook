@@ -16,6 +16,7 @@ private struct CheckoutFeedback: ViewModifier {
   let browser: RepositoryBrowser
   let editor: CheckoutEditor
   @Environment(\.undoManager) private var undoManager
+  @State private var id = UUID()
 
   private var path: String { checkout?.id ?? repository.path }
 
@@ -43,8 +44,8 @@ private struct CheckoutFeedback: ViewModifier {
           model: model, browser: browser, editor: editor, repository: repository, checkout: checkout, request: request,
           close: { editor[path].merge = nil })
       }
-    }.onChange(of: path, initial: true) { editor.show(path, of: model.workspaces, undoManager: undoManager) }.onDisappear {
-      editor.show(nil, of: model.workspaces, undoManager: undoManager)
+    }.onChange(of: path, initial: true) { editor.show(path, of: model.workspaces, in: id, undoManager: undoManager) }.onDisappear {
+      editor.close(id)
     }
   }
 }

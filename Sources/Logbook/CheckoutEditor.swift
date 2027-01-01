@@ -58,6 +58,8 @@ import Observation
   private let writer: RepositoryWriter
   @ObservationIgnored private var nextStep = 0
   @ObservationIgnored private var shown: (path: String, workspaces: [WorkspaceRoot])?
+  /// The view that shows it. Another one can appear before the last one is gone.
+  @ObservationIgnored private var viewer: UUID?
   @ObservationIgnored private weak var undoManager: UndoManager?
   /// Called after a change that the rest of the window shows as well.
   @ObservationIgnored var changed: @MainActor () -> Void = {}
@@ -147,11 +149,19 @@ import Observation
   }
 
   /// Has the Edit menu undo what was done in the checkout that is shown, and in no other.
-  func show(_ path: String?, of workspaces: [WorkspaceRoot], undoManager: UndoManager?) {
+  func show(_ path: String, of workspaces: [WorkspaceRoot], in viewer: UUID, undoManager: UndoManager?) {
     self.undoManager?.removeAllActions(withTarget: self)
     self.undoManager = undoManager
-    shown = path.map { ($0, workspaces) }
-    if let path { for step in self[path].steps { register(step, in: path) } }
+    self.viewer = viewer
+    shown = (path, workspaces)
+    for step in self[path].steps { register(step, in: path) }
+  }
+
+  /// The view is gone.
+  func close(_ viewer: UUID) {
+    guard self.viewer == viewer else { return }
+    undoManager?.removeAllActions(withTarget: self)
+    (shown, self.viewer) = (nil, nil)
   }
 
   private func register(_ step: Step, in path: String) {

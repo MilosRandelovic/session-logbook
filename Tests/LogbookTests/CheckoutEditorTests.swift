@@ -9,6 +9,7 @@ import XCTest
 @MainActor final class CheckoutEditorTests: RepositoryWindowTestCase {
   private let reader = RepositoryReader(runtime: fixtureRuntime)
   private let undoManager = UndoManager()
+  private let viewer = UUID()
   private var editor: CheckoutEditor { tabs.editor }
 
   override func setUp() async throws {
@@ -127,7 +128,7 @@ import XCTest
     try write("theirs\n", to: "README.md")
     try runGit(["commit", "-q", "-am", "Theirs"], at: at)
     XCTAssertThrowsError(try runGit(["merge", "work"], at: at))
-    editor.show(work, of: model.workspaces, undoManager: undoManager)
+    editor.show(work, of: model.workspaces, in: viewer, undoManager: undoManager)
     try write("both\n", to: "README.md")
     await perform(.stage([ChangedFile(path: "README.md", kind: .modified)]))
     XCTAssertTrue(undoManager.canUndo)
@@ -147,21 +148,27 @@ import XCTest
   }
 
   func testTheEditMenuUndoesOnlyWhatIsShown() async throws {
-    editor.show(work, of: model.workspaces, undoManager: undoManager)
+    editor.show(work, of: model.workspaces, in: viewer, undoManager: undoManager)
     await perform(.stage([try file("notes.txt")]))
     XCTAssertEqual(undoManager.undoActionName, "Stage")
     await perform(.unstage([try file("notes.txt", isStaged: true)]))
     XCTAssertEqual(undoManager.undoActionName, "Unstage")
-    editor.show(app, of: model.workspaces, undoManager: undoManager)
+    editor.show(app, of: model.workspaces, in: viewer, undoManager: undoManager)
     XCTAssertFalse(undoManager.canUndo, "Nobody would see what it does")
-    editor.show(work, of: model.workspaces, undoManager: undoManager)
+    editor.show(work, of: model.workspaces, in: viewer, undoManager: undoManager)
     XCTAssertEqual(undoManager.undoActionName, "Unstage")
     undoManager.undo()
     try await waitUntil { self.editor[self.work].steps.count == 1 && !self.editor[self.work].isWorking }
     XCTAssertEqual(try status(), ["A  notes.txt"])
-    editor.show(nil, of: model.workspaces, undoManager: undoManager)
+    let next = UUID()
+    editor.show(work, of: model.workspaces, in: next, undoManager: undoManager)
+    editor.close(viewer)
+    XCTAssertTrue(undoManager.canUndo, "The next view appeared before the last one was gone")
+    // What is registered in one turn of the run loop stays one step to undo until the turn is over.
+    try await waitUntil { self.undoManager.groupingLevel == 0 }
+    editor.close(next)
     XCTAssertFalse(undoManager.canUndo)
-    editor.show(app, of: model.workspaces, undoManager: undoManager)
+    editor.show(app, of: model.workspaces, in: viewer, undoManager: undoManager)
     await perform(.unstage([try file("notes.txt", isStaged: true)]))
     XCTAssertFalse(undoManager.canUndo, "It was done where it can’t be seen")
   }
