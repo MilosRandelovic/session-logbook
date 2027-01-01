@@ -784,6 +784,18 @@ final class RepositorySyncTests: XCTestCase {
     assertRefuses("another has other changes", try cancel(XCTUnwrap(unfinished())))
   }
 
+  func testOnlyWhatTheUserWasAskedAboutIsCancelled() throws {
+    try makeConflict()
+    XCTAssertEqual(try merge("side"), .conflicts)
+    let asked = try XCTUnwrap(unfinished())
+    try git("merge", "--abort")
+    try git("branch", "--move", "side", "another")
+    assertRefuses("has changed in the meantime", try cancel(asked))
+    XCTAssertEqual(try merge("another"), .conflicts)
+    assertRefuses("has changed in the meantime", try cancel(asked))
+    XCTAssertEqual(try unfinished()?.source, "another")
+  }
+
   func testAFileThatWasRenamedHereIsAPartOfWhatIsMergedIntoIt() throws {
     try makeConflict()
     try git("switch", "--quiet", "side")

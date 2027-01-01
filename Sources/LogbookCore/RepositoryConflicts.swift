@@ -137,25 +137,27 @@ extension RepositoryReader {
 
   /// Nil when nothing is unfinished.
   public func unfinishedMerge(at path: String, in workspaces: [WorkspaceRoot]) throws -> UnfinishedMerge? {
-    try read(path, in: workspaces) { directory in
-      let folder = try gitDirectory(of: directory)
-      let text = { (name: String) in try folder.contents(at: name, limit: largestConflict).map { String(decoding: $0, as: UTF8.self) } }
-      // Git’s own remarks come last. They would be part of the message when it isn’t edited by an editor that Git started.
-      let message = try text("MERGE_MSG")?.split(separator: "\n", omittingEmptySubsequences: false).prefix { !$0.hasPrefix("# Conflicts:") }
-        .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-      if try isRebasing(in: folder) { return UnfinishedMerge(kind: .rebase, source: nil, message: message ?? "") }
-      for (name, kind) in [("MERGE_HEAD", UnfinishedMerge.Kind.merge), ("CHERRY_PICK_HEAD", .cherryPick), ("REVERT_HEAD", .revert)] {
-        guard let commit = try text(name)?.split(separator: "\n").first else { continue }
-        let quoted = kind == .merge ? message?.split(separator: "\n").first?.split(separator: "'", omittingEmptySubsequences: false) : nil
-        let source = quoted.flatMap { $0.count > 2 ? String($0[1]) : nil }
-        return UnfinishedMerge(kind: kind, source: source ?? String(commit.prefix(7)), message: message ?? "")
-      }
-      // Git only forgets it with the next commit, also when nothing of it is staged any more.
-      guard let tip = try squashedCommit(in: folder) else { return nil }
-      let changed = try changedPaths(["HEAD...\(tip)"], at: directory)
-      guard try !changed.isDisjoint(with: changedPaths(["--cached"], at: directory)) else { return nil }
-      return UnfinishedMerge(kind: .squash, source: nil, message: "")
+    try read(path, in: workspaces) { try unfinishedMerge(at: $0) }
+  }
+
+  func unfinishedMerge(at directory: OwnedDirectory) throws -> UnfinishedMerge? {
+    let folder = try gitDirectory(of: directory)
+    let text = { (name: String) in try folder.contents(at: name, limit: largestConflict).map { String(decoding: $0, as: UTF8.self) } }
+    // Git’s own remarks come last. They would be part of the message when it isn’t edited by an editor that Git started.
+    let message = try text("MERGE_MSG")?.split(separator: "\n", omittingEmptySubsequences: false).prefix { !$0.hasPrefix("# Conflicts:") }
+      .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    if try isRebasing(in: folder) { return UnfinishedMerge(kind: .rebase, source: nil, message: message ?? "") }
+    for (name, kind) in [("MERGE_HEAD", UnfinishedMerge.Kind.merge), ("CHERRY_PICK_HEAD", .cherryPick), ("REVERT_HEAD", .revert)] {
+      guard let commit = try text(name)?.split(separator: "\n").first else { continue }
+      let quoted = kind == .merge ? message?.split(separator: "\n").first?.split(separator: "'", omittingEmptySubsequences: false) : nil
+      let source = quoted.flatMap { $0.count > 2 ? String($0[1]) : nil }
+      return UnfinishedMerge(kind: kind, source: source ?? String(commit.prefix(7)), message: message ?? "")
     }
+    // Git only forgets it with the next commit, also when nothing of it is staged any more.
+    guard let tip = try squashedCommit(in: folder) else { return nil }
+    let changed = try changedPaths(["HEAD...\(tip)"], at: directory)
+    guard try !changed.isDisjoint(with: changedPaths(["--cached"], at: directory)) else { return nil }
+    return UnfinishedMerge(kind: .squash, source: nil, message: "")
   }
 
   /// Git lists the commits that it staged as one change, the newest first.

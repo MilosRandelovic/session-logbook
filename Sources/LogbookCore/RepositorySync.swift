@@ -205,6 +205,9 @@ extension RepositoryWriter {
   /// Goes back to before a merge, or something like it, that isn’t committed yet.
   public func cancel(_ unfinished: UnfinishedMerge, at path: String, in workspaces: [WorkspaceRoot]) throws {
     _ = try write(path, in: workspaces) { directory in
+      guard try reader.unfinishedMerge(at: directory) == unfinished else {
+        throw LogbookError.invalid("What is unfinished here has changed in the meantime. Look at it again first.")
+      }
       if let other = try reader.otherWork(besides: unfinished.kind, at: directory) {
         let advice = unfinished.kind == .rebase ? "Discard them, or finish the rebase in the terminal" : "Unstage them first"
         throw LogbookError.invalid("\(other) has other changes, which would be lost as well. \(advice).")
