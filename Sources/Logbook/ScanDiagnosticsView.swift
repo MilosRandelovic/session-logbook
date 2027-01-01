@@ -54,6 +54,7 @@ extension WorkspaceRoot {
 struct ScanDiagnosticsView: View {
   let issues: [ScanDiagnostic]
   let workspaces: [WorkspaceRoot]
+  let isScanning: Bool
   let retry: () -> Void
 
   var body: some View {
@@ -85,7 +86,7 @@ struct ScanDiagnosticsView: View {
       ).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       HStack {
         Spacer()
-        Button("Reload", action: retry).accessibilityIdentifier("scan-diagnostics-reload")
+        Button("Reload", action: retry).disabled(isScanning).accessibilityIdentifier("scan-diagnostics-reload")
       }
     }.padding(20).frame(width: 440)
   }

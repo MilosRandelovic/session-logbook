@@ -322,13 +322,17 @@ import XCTest
     try await waitUntil { self.window.popover(with: "scan-diagnostics-reload") != nil }
     let details = try XCTUnwrap(window.popover(with: "scan-diagnostics-reload"))
     defer { details.close() }
+    let reload = { self.window.element("scan-diagnostics-reload", in: details)?.value(forKey: "accessibilityEnabled") as? Bool }
     await discovery.hold()
+    let before = model.scanRevision
     model.reloadScan()
     try await waitUntil { await discovery.isWaiting }
     try await waitUntil { self.window.text(of: "sidebar-scan-status").contains { $0.contains(SidebarScanStatus.scanning.title) } }
+    try await waitUntil { reload() == false }
+    await discovery.release()
+    try await waitUntil { self.model.scanRevision > before && reload() == true }
     await window.settle()
     XCTAssertTrue(details.isVisible)
-    await discovery.release()
   }
 
   func testAClaimInActivityOpensTheCheckoutItWorksIn() async throws {

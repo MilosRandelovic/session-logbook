@@ -253,7 +253,7 @@ private struct WorkspaceHeader: View {
         }.buttonStyle(.plain).help("Some of this workspace couldn’t be read").accessibilityLabel("Show what couldn’t be read").popover(
           isPresented: $showsUnread
         ) {
-          ScanDiagnosticsView(issues: unread, workspaces: [section.workspace]) {
+          ScanDiagnosticsView(issues: unread, workspaces: [section.workspace], isScanning: isScanning) {
             showsUnread = false
             rescan()
           }

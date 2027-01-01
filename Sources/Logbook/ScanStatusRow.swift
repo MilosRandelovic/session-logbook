@@ -19,7 +19,7 @@ struct ScanStatusRow<Trailing: View>: View {
       }.buttonStyle(.plain).pointingHandCursor().help(status.help).accessibilityIdentifier("sidebar-scan-status").accessibilityHint(
         "Show scan details. \(status.help)"
       ).popover(isPresented: $showsDetails, arrowEdge: .top) {
-        ScanDiagnosticsView(issues: model.currentScanIssues, workspaces: model.workspaces) {
+        ScanDiagnosticsView(issues: model.currentScanIssues, workspaces: model.workspaces, isScanning: model.isDiscovering) {
           showsDetails = false
           model.reloadScan()
         }

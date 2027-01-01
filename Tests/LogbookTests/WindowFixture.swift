@@ -41,7 +41,7 @@ import XCTest
 
   /// The first element with this identifier, label, title or text.
   func element(_ name: String) -> NSObject? { element(name, in: panel) }
-  private func element(_ name: String, in window: NSWindow) -> NSObject? {
+  func element(_ name: String, in window: NSWindow) -> NSObject? {
     let names = [
       #selector(NSAccessibilityProtocol.accessibilityIdentifier), #selector(NSAccessibilityProtocol.accessibilityLabel),
       #selector(NSAccessibilityProtocol.accessibilityTitle), #selector(NSAccessibilityProtocol.accessibilityValue),
