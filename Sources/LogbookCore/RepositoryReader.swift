@@ -34,12 +34,12 @@ public struct RepositoryReader: Sendable {
     }
   }
 
-  private func commits(_ revisions: [String], limit: Int, at directory: OwnedDirectory) throws -> [Commit] {
+  func commits(_ revisions: [String], limit: Int, at directory: OwnedDirectory, options: [String] = []) throws -> [Commit] {
     let output = try git(
       [
         "log", "-z", "--date-order", "--decorate=full", "--no-show-signature", "--ignore-missing", "--max-count=\(limit)",
-        "--format=" + RepositoryContentsParser.historyFormat, "--end-of-options",
-      ] + revisions + ["--"], at: directory)
+        "--format=" + RepositoryContentsParser.historyFormat,
+      ] + options + ["--end-of-options"] + revisions + ["--"], at: directory)
     return try RepositoryContentsParser.history(output)
   }
 

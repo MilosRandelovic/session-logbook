@@ -10,16 +10,31 @@ enum RepositoryContentsParser {
   static let stashFormat = "%H%n%P%n%ct%n%gs"
   static let tagFormat = "%(refname)%00%(objecttype)%00%(objectname)%00%(*objecttype)%00%(*objectname)%00%(creatordate:unix)%00%(subject)"
 
-  static func history(_ output: Data) throws -> [Commit] {
-    try records(output).map { record in
-      let fields = lines(record)
-      guard fields.count == 6, isHash(fields[0]), let authoredAt = TimeInterval(fields[3]) else { throw unreadable("history") }
-      let parents = fields[1].split(separator: " ").map(String.init)
-      guard parents.allSatisfy(isHash) else { throw unreadable("history") }
-      return Commit(
-        id: fields[0], parents: parents, subject: fields[5], author: fields[2], authoredAt: Date(timeIntervalSince1970: authoredAt),
-        references: references(fields[4]))
+  static func history(_ output: Data) throws -> [Commit] { try records(output).map(commit) }
+
+  private static func commit(_ record: String) throws -> Commit {
+    let fields = lines(record)
+    guard fields.count == 6, isHash(fields[0]), let authoredAt = TimeInterval(fields[3]) else { throw unreadable("history") }
+    let parents = fields[1].split(separator: " ").map(String.init)
+    guard parents.allSatisfy(isHash) else { throw unreadable("history") }
+    return Commit(
+      id: fields[0], parents: parents, subject: fields[5], author: fields[2], authoredAt: Date(timeIntervalSince1970: authoredAt),
+      references: references(fields[4]))
+  }
+
+  /// The output of `git log -z --raw`, in which the files follow their commit.
+  static func historyWithFiles(_ output: Data) throws -> [CommitWithFiles] {
+    var records = records(output)[...]
+    var commits: [CommitWithFiles] = []
+    while let header = records.popFirst() {
+      // Git puts a line break between a commit and its files.
+      if let first = records.first, first.hasPrefix("\n:") { records[records.startIndex] = String(first.dropFirst()) }
+      commits.append(
+        CommitWithFiles(
+          commit: try commit(header),
+          files: try rawFiles(&records).map { ChangedFile(path: $0.path, previousPath: $0.previousPath, kind: $0.kind) }))
     }
+    return commits
   }
 
   static func details(_ output: Data) throws -> CommitDetails {
@@ -36,11 +51,9 @@ enum RepositoryContentsParser {
       authoredAt: Date(timeIntervalSince1970: authoredAt), files: try files(records))
   }
 
-  /// The output of `git diff -z --raw --numstat`.
-  static func files(_ output: Data) throws -> [ChangedFile] { try files(records(output)[...]) }
-
-  private static func files(_ output: ArraySlice<String>) throws -> [ChangedFile] {
-    var records = output
+  private static func rawFiles(_ records: inout ArraySlice<String>) throws -> [(
+    path: String, previousPath: String?, kind: ChangedFile.Kind
+  )] {
     var files: [(path: String, previousPath: String?, kind: ChangedFile.Kind)] = []
     while let record = records.first, record.utf8.first == UInt8(ascii: ":") {
       records.removeFirst()
@@ -54,6 +67,15 @@ enum RepositoryContentsParser {
         files.append((first, nil, kind))
       }
     }
+    return files
+  }
+
+  /// The output of `git diff -z --raw --numstat`.
+  static func files(_ output: Data) throws -> [ChangedFile] { try files(records(output)[...]) }
+
+  private static func files(_ output: ArraySlice<String>) throws -> [ChangedFile] {
+    var records = output
+    let files = try rawFiles(&records)
     var counts: [String: ChangedFile.LineCounts] = [:]
     while let record = records.popFirst() {
       let values = record.split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
