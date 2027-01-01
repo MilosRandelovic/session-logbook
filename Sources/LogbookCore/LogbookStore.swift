@@ -1189,7 +1189,8 @@ public final class LogbookStore: Sendable {
     return URL(fileURLWithPath: expanded).standardizedFileURL.resolvingSymlinksInPath().path
   }
 
-  private func pathForIdentity(_ rawPath: String, database: OpaquePointer) throws -> String {
+  /// The folder that a path of a caller stands for. Only one in a workspace is looked at; any other stays as it is written.
+  func pathForIdentity(_ rawPath: String, database: OpaquePointer) throws -> String {
     try resolveStoredPath(rawPath, database: database).path
   }
 

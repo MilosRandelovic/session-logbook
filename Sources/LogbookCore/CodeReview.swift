@@ -114,6 +114,7 @@ extension LogbookStore {
   /// Counted from the last change.
   public static let reviewRetention: TimeInterval = 90 * 24 * 60 * 60
   public static let maximumCommentBytes = 4 * 1_024
+  /// On one branch.
   static let maximumComments = 500
 
   func migrateReviews(_ database: OpaquePointer) throws {
@@ -161,8 +162,12 @@ extension LogbookStore {
   {
     let text = try validComment(text)
     return try changeReviews { database in
-      let count = Int(try scalarString(database, sql: "SELECT COUNT(*) FROM review_comments", values: []) ?? "0") ?? 0
-      guard count < Self.maximumComments else { throw LogbookError.invalid("There are too many comments. Delete some that are solved.") }
+      let count = try scalarString(
+        database, sql: "SELECT COUNT(*) FROM review_comments WHERE repository = ? AND branch = ?",
+        values: [subject.repositoryPath, subject.branch])
+      guard count.flatMap(Int.init) ?? 0 < Self.maximumComments else {
+        throw LogbookError.invalid("This branch has too many comments. Delete some that are solved.")
+      }
       let comment = ReviewComment(id: UUID().uuidString.lowercased(), subject: subject, position: position, text: text, createdAt: now())
       try save(comment, in: database)
       return comment
@@ -280,7 +285,7 @@ extension LogbookStore {
 
   public func checkRun(in checkout: String) throws -> CheckRun? {
     try changeReviews { database in
-      try payloads(database, "SELECT payload FROM check_runs WHERE checkout = ?", [canonicalWorkspacePath(checkout)]).first
+      try payloads(database, "SELECT payload FROM check_runs WHERE checkout = ?", [pathForIdentity(checkout, database: database)]).first
     }
   }
 

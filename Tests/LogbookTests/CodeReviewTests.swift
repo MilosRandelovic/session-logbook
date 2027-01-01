@@ -191,6 +191,7 @@ final class CodeReviewTests: XCTestCase {
     let (folder, link) = (root.appendingPathComponent("folder"), root.appendingPathComponent("link"))
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     try FileManager.default.createSymbolicLink(at: link, withDestinationURL: folder)
+    try store.addWorkspace(path: root.path)
     for (written, read) in [(folder.path, link.path), (link.path, folder.path)] {
       let run = CheckRun(checkout: written, head: written, startedAt: fixture.clock(), commands: ["make"])
       try store.save(run)
@@ -211,7 +212,7 @@ final class CodeReviewTests: XCTestCase {
           INSERT INTO review_comments SELECT 'copy' || i, repository, branch, work_id, touched_at, payload FROM review_comments, n
           """)
     }
-    assertMailboxError(try comment("One more"), "There are too many comments. Delete some that are solved.")
+    assertMailboxError(try comment("One more"), "This branch has too many comments. Delete some that are solved.")
   }
 
   func testTellsBranchesApartByTheirBytes() {
