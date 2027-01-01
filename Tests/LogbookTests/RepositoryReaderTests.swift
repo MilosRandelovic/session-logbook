@@ -519,6 +519,10 @@ final class RepositoryReaderTests: XCTestCase {
     let behind = try compare(head)
     XCTAssertEqual([behind.ahead, behind.behind], [1, 1], "What is only on the default branch here counts as well")
     XCTAssertEqual(behind.commits.map(\.subject), ["Mine"])
+    try runGit(["merge", "-q", "-m", "Take in main", "main"], at: at)
+    let merged = try compare(fixture.hash("HEAD"))
+    XCTAssertEqual(merged.commits.map(\.subject), ["Take in main", "Third"])
+    XCTAssertEqual([merged.ahead, merged.behind], [4, 0], "What came in from either default branch isn’t the branch’s own")
 
     try runGit(["checkout", "-q", "--orphan", "apart"], at: at)
     let apart = try fixture.commit("Apart")

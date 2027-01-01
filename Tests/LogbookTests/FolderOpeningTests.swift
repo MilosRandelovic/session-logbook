@@ -165,6 +165,29 @@ final class CommandTests: XCTestCase {
     XCTAssertNil(window.panel.attachedSheet)
   }
 
+  func testWaitsNoLongerThanForAScanThatCanKnowTheFolder() async throws {
+    let discovery = HeldDiscovery()
+    await model.cancelActions()
+    model = makeModel(discovery: discovery)
+    await model.refresh()
+    try initializeRepository(at: root.appendingPathComponent("new"))
+    open()
+    try await window.waitFor(row("app"))
+    await discovery.hold()
+    model.reloadScan()
+    while await !discovery.isWaiting { try await Task.sleep(for: .milliseconds(5)) }
+    open("new")
+    // Once when the folder is opened, and once after the scan that began before. Another scan is under way by then.
+    for _ in 1...2 {
+      let before = model.reviewRevision
+      try await waitUntil { self.model.reviewRevision > before }
+      while await !discovery.isWaiting { try await Task.sleep(for: .milliseconds(5)) }
+      await discovery.finishOne()
+    }
+    try await answer("“new” Isn’t in Logbook", with: "Cancel")
+    await discovery.release()
+  }
+
   func testASecondFolderWaitsForAScanOfItsOwn() async throws {
     let discovery = HeldDiscovery()
     await model.cancelActions()

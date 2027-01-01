@@ -264,6 +264,12 @@ actor HeldDiscovery: WorkDiscovering {
 
   func release() {
     isHeld = false
+    finishOne()
+  }
+
+  /// Ends the scan that waits, and holds the next one.
+  func finishOne() {
+    isWaiting = false
     waiting?.resume()
     waiting = nil
   }
