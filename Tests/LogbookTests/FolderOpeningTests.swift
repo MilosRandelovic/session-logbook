@@ -19,7 +19,7 @@ final class FolderLocationTests: XCTestCase {
       ("worktree", workspace.path + "/app/.git/worktrees"), ("relative", "../app/.git/worktrees"),
       ("foreign", root.path + "/other/app/.git/worktrees"), ("submodule", "../app/.git/modules"),
       // What is left when a main checkout was deleted and its worktree took its place.
-      ("itself", ".git/worktrees"),
+      ("itself", ".git/worktrees"), ("of-workspace", "../.git/worktrees"),
     ] {
       try ScriptFixture.makeDirectory(workspace.appendingPathComponent(name))
       try Data("gitdir: \(main)/\(name)\n".utf8).write(to: workspace.appendingPathComponent(name + "/.git"))
@@ -36,8 +36,8 @@ final class FolderLocationTests: XCTestCase {
       ("work/worktree", .checkout(workspace.path + "/worktree", main: app)),
       ("work/relative", .checkout(workspace.path + "/relative", main: app)), ("work/foreign", .checkout(workspace.path + "/foreign")),
       ("work/itself", .checkout(workspace.path + "/itself", main: workspace.path + "/itself")),
-      ("work/submodule", .checkout(workspace.path + "/submodule")), ("work/escape", .outside), ("work/missing", .outside),
-      ("work/../other/app", .outside),
+      ("work/of-workspace", .checkout(workspace.path + "/of-workspace")), ("work/submodule", .checkout(workspace.path + "/submodule")),
+      ("work/escape", .outside), ("work/missing", .outside), ("work/../other/app", .outside),
     ] as [(String, FolderLocation)] {
       XCTAssertEqual(FolderLocation(root.appendingPathComponent(folder), workspaces: workspaces), expected, folder)
     }

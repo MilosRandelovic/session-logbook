@@ -295,6 +295,20 @@ final class RepositoryStatusTests: XCTestCase {
     XCTAssertEqual(scan.diagnostics, [])
     XCTAssertEqual(scan.items.map(\.branch), ["old"])
     XCTAssertEqual(scan.repositories.first?.checkouts.first?.upstream?.name, "origin/main")
+
+    // A name that can’t be read exactly would be another branch.
+    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    let capture = discovery.capture
+    discovery.capture = { query in
+      let output = try capture(query)
+      guard query.arguments.first == "for-each-ref", query.arguments.last == "refs/heads" else { return output }
+      let unreadable = Data("refs/heads/caf".utf8) + Data([0xE9]) + Data("\t\t\t0\tWork\n".utf8)
+      return SubprocessOutput(status: 0, standardOutput: output.standardOutput + unreadable, standardError: Data())
+    }
+    let unread = fixture.scan(discovery)
+    XCTAssertEqual(unread.items.map(\.branch), [])
+    XCTAssertEqual(
+      unread.diagnostics.map { $0.contains("Git for-each-ref returned unreadable output in ") }, [true], "\(unread.diagnostics)")
   }
 
   func testWithoutARemoteTheLocalDefaultBranchIsWhatCounts() throws {
