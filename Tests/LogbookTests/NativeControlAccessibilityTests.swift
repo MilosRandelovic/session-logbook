@@ -28,6 +28,7 @@ private struct NativeControlHarnessDiscovery: HarnessActivityDiscovering {
 }
 
 @MainActor private final class NativeControlHost {
+  /// Apart from the window, to reach what the Activity tab keeps in the preferences.
   let content: ActivityView
   let panel: OffscreenPanel
   private(set) var view: NSView?
@@ -42,8 +43,9 @@ private struct NativeControlHarnessDiscovery: HarnessActivityDiscovering {
     application.finishLaunching()
     // The hosted SwiftUI scroll tree needs AppKit's enhanced AX mode, not only the SwiftUI environment value.
     NativeAccessibilityMode.set(true, in: application)
-    content = ActivityView(model: model, preferences: defaults)
-    let root = (hostedContent ?? AnyView(content)).frame(width: width, height: 900).environment(\.accessibilityEnabled, true)
+    content = activityView(model: model, preferences: defaults)
+    let root = (hostedContent ?? AnyView(activityWindow(model: model, preferences: defaults))).frame(width: width, height: 900).environment(
+      \.accessibilityEnabled, true)
     let content: NSView
     if let ambient { content = NSHostingView(rootView: root.defaultAppStorage(ambient)) } else { content = NSHostingView(rootView: root) }
     view = content
@@ -81,7 +83,8 @@ private struct NativeControlHarnessDiscovery: HarnessActivityDiscovering {
     originallyVisible = Set(app.windows.filter(\.isVisible).map(ObjectIdentifier.init))
     NativeAccessibilityMode.set(true, in: app)
     let view = NSHostingView(
-      rootView: ActivityView(model: model, preferences: defaults).frame(width: 1200, height: 900).environment(\.accessibilityEnabled, true))
+      rootView: activityWindow(model: model, preferences: defaults).frame(width: 1200, height: 900).environment(
+        \.accessibilityEnabled, true))
     panel = OffscreenPanel(
       contentRect: NSRect(origin: OffscreenPanel.origin, size: NSSize(width: 1200, height: 900)), styleMask: [.titled, .resizable],
       backing: .buffered, defer: true)
@@ -568,6 +571,8 @@ private struct HostedMenuUpdates: View {
           try await waitUntil { hasHelp(reconstructed ? "Work Items, Fewest First" : initial) }
           if !reconstructed {
             guard hasHelp(initial) else { throw LogbookError.invalid("Explicit sort store was not rendered") }
+            // A view notices changes from its first turn of the run loop on, and what it shows can be read before that.
+            try await Task.sleep(for: .milliseconds(20))
             func storage<Value>(_ name: String, as _: Value.Type) throws -> AppStorage<Value> {
               try XCTUnwrap(Mirror(reflecting: host.content).children.first { $0.label == name }?.value as? AppStorage<Value>)
             }
@@ -1494,7 +1499,7 @@ private struct HostedMenuUpdates: View {
     _ = try seed.addWorkspace(path: fixture.directory.path)
     let claim = try registerWork(in: seed, repositoryPath: fixture.directory.path)
     let gate = StoreConnectionGate(runtime: fixtureRuntime, observeCancellationWhileHeld: true)
-    let hostRefresh = expectation(description: "Hosted ActivityView starts its actual refresh task")
+    let hostRefresh = expectation(description: "Hosted ContentView starts its actual refresh task")
     let observeRefresh = DispatchSemaphore(value: 0)
     let store = LogbookStore(
       runtime: fixtureRuntime, databaseURL: seed.databaseURL,
@@ -1507,7 +1512,7 @@ private struct HostedMenuUpdates: View {
     await model.refresh()
     let published = model.items
     let defaults = try XCTUnwrap(UserDefaults(suiteName: fixture.directory.appendingPathComponent("preferences").path))
-    var host: NSView? = NSHostingView(rootView: ActivityView(model: model, preferences: defaults).frame(width: 1200, height: 900))
+    var host: NSView? = NSHostingView(rootView: activityWindow(model: model, preferences: defaults).frame(width: 1200, height: 900))
     let panel = OffscreenPanel(
       contentRect: NSRect(origin: OffscreenPanel.origin, size: NSSize(width: 1200, height: 900)), styleMask: [.titled], backing: .buffered,
       defer: false)
@@ -1758,7 +1763,7 @@ private struct HostedMenuUpdates: View {
     let renderedIDs = elements(panel).compactMap { stringValue($0, #selector(NSAccessibilityProtocol.accessibilityIdentifier)) }.filter {
       expectedIDs.contains($0)
     }
-    XCTAssertEqual(renderedIDs, expectedIDs, "ActivityView must forward the model evaluation date to rendered repository sorting")
+    XCTAssertEqual(renderedIDs, expectedIDs, "ContentView must forward the model evaluation date to rendered repository sorting")
     func renderedValues() -> [String] {
       elements(panel).filter { stringValue($0, #selector(NSAccessibilityProtocol.accessibilityRole)) == "AXStaticText" }.compactMap {
         stringValue($0, #selector(NSAccessibilityProtocol.accessibilityValue))
@@ -2676,7 +2681,7 @@ extension NativeControlAccessibilityTests {
       reviewService: ClaimReviewService(merge: { _ in throw LogbookError.invalid("Fixture issue for search") }))
     await model.refresh()
     let defaults = try XCTUnwrap(UserDefaults(suiteName: fixture.directory.appendingPathComponent("issue-search-preferences").path))
-    let content = ActivityView(model: model, preferences: defaults)
+    let content = activityView(model: model, preferences: defaults)
     XCTAssertFalse(content.showsVerificationIssues)
     model.selectedAttention = .readyToClose
     XCTAssertTrue(model.claimReview.issues.isEmpty)

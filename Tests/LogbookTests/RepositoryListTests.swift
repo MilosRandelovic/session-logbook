@@ -308,6 +308,28 @@ final class RepositoryDescriptionTests: XCTestCase {
     XCTAssertEqual(
       unread.ownUpstream(of: branch("work", "origin/main"))?.name, "origin/main", "Without a default branch there is nothing to compare")
   }
+
+  func testAHunkIsNamedByItsPlaceAndCopiedAsAPatch() {
+    let line: (FileDifference.Line.Kind, String, Int?, Int?) -> FileDifference.Line = {
+      .init(kind: $0, text: $1, oldNumber: $2, newNumber: $3)
+    }
+    let lines = [line(.context, "a", 4, 4), line(.removed, "b", 5, nil), line(.added, "c", nil, 5), line(.context, "", 6, 6)]
+    let hunk = FileDifference.Hunk(heading: "", lines: lines)
+    XCTAssertEqual(hunk.title, "Lines 4 to 6")
+    XCTAssertEqual(hunk.patchText, " a\n-b\n+c\n \n")
+    XCTAssertEqual(FileDifference.Hunk(heading: "func a()", lines: lines).title, "func a()")
+    XCTAssertEqual(FileDifference.Hunk(heading: "", lines: [lines[1]]).title, "Line 5")
+    XCTAssertEqual(FileDifference.Hunk(heading: "", lines: []).title, "")
+  }
+
+  func testAChangedFileIsShownByItsNameAndFolder() {
+    let file: (String, ChangedFile.Kind) -> ChangedFile = { ChangedFile(path: $0, kind: $1) }
+    XCTAssertEqual(file("Sources/App/Main.swift", .modified).name, "Main.swift")
+    XCTAssertEqual(file("Sources/App/Main.swift", .modified).folder, "Sources/App")
+    XCTAssertEqual(file("notes.txt", .added).folder, "")
+    XCTAssertEqual(file("Sources/New/", .untracked).name, "New")
+    XCTAssertEqual(file("Sources/New/", .untracked).folder, "Sources")
+  }
 }
 
 /// Changes to the list of repositories, which are changes to the configuration file.

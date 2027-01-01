@@ -27,7 +27,9 @@ import SwiftUI
   }
 
   var body: some Scene {
-    WindowGroup("Logbook") { appContent }.defaultSize(width: 1_080, height: 720).commands { LogbookCommands(model: model) }
+    WindowGroup("Logbook") { appContent }.defaultSize(width: 1_240, height: 800).windowStyle(.hiddenTitleBar).commands {
+      LogbookCommands(model: model)
+    }
 
     Window("About Logbook", id: "about") { AboutView(metadata: LiveDependencies.appMetadata) }.windowResizability(.contentSize)
       .defaultPosition(.center)
@@ -56,9 +58,9 @@ import SwiftUI
     if ProcessInfo.processInfo.environment["LOGBOOK_SNAPSHOT_VIEW"] == "integrations" {
       HarnessOnboardingView(model: integrations, finish: {}).background(DevelopmentWindowSnapshotter())
     } else {
-      ActivityView(model: model, preferences: LiveDependencies.preferences).frame(minWidth: 820, minHeight: 560).background(
-        DevelopmentWindowSnapshotter()
-      ).onAppear {
+      ContentView(model: model, preferences: LiveDependencies.preferences, reader: LiveDependencies.repositoryReader).frame(
+        minWidth: 900, minHeight: 560
+      ).background(DevelopmentWindowSnapshotter()).onAppear {
         let environment = ProcessInfo.processInfo.environment
         guard environment["LOGBOOK_SNAPSHOT_PATH"] != nil else { return }
         if let lensName = environment["LOGBOOK_SNAPSHOT_LENS"],
@@ -70,9 +72,9 @@ import SwiftUI
       }
     }
     #else
-    ActivityView(model: model, preferences: LiveDependencies.preferences).frame(minWidth: 820, minHeight: 560).onAppear {
-      if !didOfferHarnessIntegrations { showIntegrationOnboarding = true }
-    }.sheet(isPresented: $showIntegrationOnboarding) {
+    ContentView(model: model, preferences: LiveDependencies.preferences, reader: LiveDependencies.repositoryReader).frame(
+      minWidth: 900, minHeight: 560
+    ).onAppear { if !didOfferHarnessIntegrations { showIntegrationOnboarding = true } }.sheet(isPresented: $showIntegrationOnboarding) {
       HarnessOnboardingView(model: integrations) {
         didOfferHarnessIntegrations = true
         showIntegrationOnboarding = false

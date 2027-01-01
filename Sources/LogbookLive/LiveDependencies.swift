@@ -50,6 +50,8 @@ package enum LiveDependencies {
       concurrentRepositories: GitDiscovery.concurrentRepositories(processorCount: ProcessInfo.processInfo.activeProcessorCount))
   }
 
+  package static var repositoryReader: RepositoryReader { RepositoryReader(runtime: runtime) }
+
   @MainActor package static func makeModel() -> LogbookModel {
     let runtime = runtime
     let store = makeStore(runtime: runtime)

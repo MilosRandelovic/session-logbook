@@ -11,13 +11,19 @@ private extension EnvironmentValues {
   }
 }
 
-package struct ActivityView: View {
+/// The groups that are folded up in the Activity tab, which the window keeps while another tab is shown.
+struct CollapsedGroups: Equatable {
+  var themes: Set<String> = []
+  var repositories: Set<String> = []
+  var sessions: Set<String> = []
+}
+
+/// Claims and sessions across every workspace.
+struct ActivityView: View {
   @Bindable var model: LogbookModel
-  @State private var titlebarHeight: CGFloat = 52
+  private let preferences: UserDefaults
   @State private var workspacesExpanded = true
-  @State private var collapsedThemeIDs: Set<String> = []
-  @State private var collapsedRepositoryIDs: Set<String> = []
-  @State private var collapsedSessionIDs: Set<String> = []
+  @Binding var collapsed: CollapsedGroups
   @State private var draggedWorkspaceID: String?
   @State private var showingScanDiagnostics = false
   @State private var showingClaimIssues = false
@@ -32,8 +38,10 @@ package struct ActivityView: View {
   @AppStorage private var sessionSortCriterion: SessionSortCriterion
   @AppStorage private var sessionSortDirection: SortDirection
 
-  package init(model: LogbookModel, preferences: UserDefaults) {
+  init(model: LogbookModel, preferences: UserDefaults, collapsed: Binding<CollapsedGroups>) {
     self.model = model
+    self.preferences = preferences
+    self._collapsed = collapsed
     self._pinnedThemesOnly = AppStorage(wrappedValue: false, "pinnedThemesOnly", store: preferences)
     self._pinnedThemeData = AppStorage(wrappedValue: Data(), "pinnedThemes", store: preferences)
     self._themeSortCriterion = AppStorage(wrappedValue: .activity, "themeSortCriterion", store: preferences)
@@ -46,9 +54,9 @@ package struct ActivityView: View {
 
   var showsVerificationIssues: Bool { model.selectedAttention == .readyToClose && !model.claimReview.issues.isEmpty }
 
-  package var body: some View {
-    NavigationSplitView {
-      sidebar.navigationSplitViewColumnWidth(min: 250, ideal: 270, max: 320)
+  var body: some View {
+    SidebarLayout(preferences: preferences) {
+      sidebar
     } detail: {
       detail
     }.task(id: claimCheckKey) { if model.selectedAttention == .readyToClose { await model.checkReadyClaims() } }.sheet(
@@ -69,14 +77,6 @@ package struct ActivityView: View {
           claimReviewSheet = nil
         }
       }
-    }.alert(
-      "Workspaces Weren’t Changed",
-      isPresented: Binding(get: { model.refusedChange != nil }, set: { if !$0 { model.refusedChange = nil } }),
-      presenting: model.refusedChange
-    ) { _ in
-      Button("OK") {}
-    } message: {
-      Text($0)
     }.alert("Archive Theme?", isPresented: Binding(get: { themeToArchive != nil }, set: { if !$0 { themeToArchive = nil } })) {
       if let name = themeToArchive {
         Button("Archive Theme") {
@@ -95,12 +95,6 @@ package struct ActivityView: View {
       )
     }.sheet(isPresented: $showingClaimIssues) {
       ClaimReviewIssuesView(items: model.workspaceFilteredItems, issues: model.claimReview.issues)
-    }.task {
-      while !Task.isCancelled {
-        await model.refresh()
-        do { try await model.waitForRefresh() } catch { break }
-      }
-      await model.cancelActions()
     }
   }
 
@@ -113,11 +107,12 @@ package struct ActivityView: View {
       })
   }
 
-  @ViewBuilder private var sidebar: some View {
-    if #available(macOS 26.0, *) {
-      sidebarList.safeAreaBar(edge: .bottom, spacing: 0) { sidebarStatus }
-    } else {
-      sidebarList.safeAreaInset(edge: .bottom, spacing: 0) { sidebarStatus.background(.bar) }
+  private var sidebar: some View {
+    VStack(spacing: 0) {
+      SearchField(prompt: "Find work", text: $model.searchText, identifier: "activity-search").padding(10)
+      sidebarList
+      Divider()
+      sidebarStatus
     }
   }
 
@@ -171,7 +166,7 @@ package struct ActivityView: View {
       } header: {
         SidebarSectionLabel(title: "Attention")
       }
-    }.listStyle(.sidebar).onDeleteCommand { model.removeSelectedWorkspace() }
+    }.listStyle(.sidebar).scrollContentBackground(.hidden).onDeleteCommand { model.removeSelectedWorkspace() }
   }
 
   var workspaceSidebarRows: some View {
@@ -239,148 +234,140 @@ package struct ActivityView: View {
     }
   }
 
-  @ViewBuilder private var detail: some View {
-    Group {
-      if let error = model.errorMessage, model.items.isEmpty {
-        ContentUnavailableView("Couldn’t Open the Logbook", systemImage: "externaldrive.badge.exclamationmark", description: Text(error))
-      } else if model.selectedAttention == .readyToClose, model.checkingClaims, model.readyCount == 0 {
-        ProgressView("Checking linked pull requests…")
-      } else if model.selectedAttention == .readyToClose, !model.isSearching, !model.hasVisibleContent {
-        if model.claimReview.issues.isEmpty {
-          ContentUnavailableView(
-            "No claims ready to close", systemImage: AttentionFilter.readyToClose.symbol,
-            description: Text("Open claims appear here once their merged pull request and local branch are verified."))
-        } else {
-          ContentUnavailableView {
-            Label("No verified claims to close", systemImage: AttentionFilter.readyToClose.symbol)
-          } description: {
-            Text("Some claims need another look before they can be closed.")
-          } actions: {
-            Button("Show Verification Issues…") { showingClaimIssues = true }.accessibilityIdentifier("claims-empty-issues")
-          }
-        }
-      } else if model.selectedLens == .themes, pinnedThemesOnly, visibleThemes.isEmpty {
-        ContentUnavailableView {
-          Label("No Matching Pinned Themes", systemImage: "pin")
-        } description: {
-          Text("Pin a theme from its menu, or change your filters to see more themes.")
-        } actions: {
-          Button("Show All Themes") { pinnedThemesOnly = false }.accessibilityIdentifier("themes-show-all")
-        }
-      } else if !model.hasVisibleContent {
-        if model.isSearching {
-          NoSearchResultsView(query: $model.searchText)
-        } else if let attention = model.selectedAttention {
-          EmptyAttentionView(filter: attention)
-        } else {
-          EmptyLogbookView(scope: model.selectedScope)
-        }
+  private var detail: some View {
+    VStack(spacing: 0) {
+      detailHeader
+      Divider()
+      detailContent.frame(maxWidth: .infinity, maxHeight: .infinity)
+    }.background(Color.detailBackground)
+  }
+
+  @ViewBuilder private var detailContent: some View {
+    if let error = model.errorMessage, model.items.isEmpty {
+      ContentUnavailableView("Couldn’t Open the Logbook", systemImage: "externaldrive.badge.exclamationmark", description: Text(error))
+    } else if model.selectedAttention == .readyToClose, model.checkingClaims, model.readyCount == 0 {
+      ProgressView("Checking linked pull requests…")
+    } else if model.selectedAttention == .readyToClose, !model.isSearching, !model.hasVisibleContent {
+      if model.claimReview.issues.isEmpty {
+        ContentUnavailableView(
+          "No claims ready to close", systemImage: AttentionFilter.readyToClose.symbol,
+          description: Text("Open claims appear here once their merged pull request and local branch are verified."))
       } else {
-        detailScrollView
-      }
-    }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(nsColor: .windowBackgroundColor)).overlay(alignment: .top) {
-      ZStack(alignment: .top) {
-        detailHeaderBackground.frame(height: titlebarHeight).offset(y: -titlebarHeight)
-        Rectangle().fill(Color(nsColor: .separatorColor)).frame(height: 1)
-      }.allowsHitTesting(false)
-    }.background(WindowToolbarConfigurator(titlebarHeight: $titlebarHeight)).navigationTitle(
-      model.selectedWorkspace.map { "\(model.selectedLens.rawValue) — \($0.name)" } ?? model.selectedLens.rawValue
-    ).navigationSubtitle(detailSubtitle).searchable(text: $model.searchText, placement: .toolbar, prompt: "Search work").toolbarBackground(
-      .hidden, for: .windowToolbar
-    ).toolbar {
-      ToolbarItemGroup {
-        if model.selectedLens == .themes {
-          Toggle(isOn: $pinnedThemesOnly) { Label("Pinned Only", systemImage: pinnedThemesOnly ? "pin.fill" : "pin") }.toggleStyle(.button)
-            .accessibilityIdentifier("themes-pinned-only").help("Show only pinned themes")
-        }
-        let groupIDs = visibleGroupIDs
-        if !groupIDs.isEmpty {
-          switch model.selectedLens {
-          case .themes:
-            Menu {
-              Picker("Sort By", selection: $themeSortCriterion) {
-                ForEach(ThemeSortCriterion.allCases) { criterion in Text(criterion.displayName).tag(criterion) }
-              }
-              Divider()
-              Picker("Order", selection: $themeSortDirection) {
-                ForEach(SortDirection.allCases) { direction in Text(themeSortCriterion.directionLabel(direction)).tag(direction) }
-              }
-            } label: {
-              Image(systemName: "arrow.up.arrow.down")
-            }.help("Sort Themes by \(themeSortCriterion.displayName), \(themeSortCriterion.directionLabel(themeSortDirection))").onChange(
-              of: themeSortCriterion
-            ) { _, criterion in themeSortDirection = criterion.defaultDirection }
-          case .repositories:
-            Menu {
-              Picker("Sort By", selection: $repositorySortCriterion) {
-                ForEach(RepositorySortCriterion.allCases) { criterion in Text(criterion.displayName).tag(criterion) }
-              }
-              Divider()
-              Picker("Order", selection: $repositorySortDirection) {
-                ForEach(SortDirection.allCases) { direction in Text(repositorySortCriterion.directionLabel(direction)).tag(direction) }
-              }
-            } label: {
-              Image(systemName: "arrow.up.arrow.down")
-            }.help(
-              "Sort Repositories by \(repositorySortCriterion.displayName), \(repositorySortCriterion.directionLabel(repositorySortDirection))"
-            ).onChange(of: repositorySortCriterion) { _, criterion in repositorySortDirection = criterion.defaultDirection }
-          case .sessions:
-            Menu {
-              Picker("Sort By", selection: $sessionSortCriterion) {
-                ForEach(SessionSortCriterion.allCases) { criterion in Text(criterion.displayName).tag(criterion) }
-              }
-              Divider()
-              Picker("Order", selection: $sessionSortDirection) {
-                ForEach(SortDirection.allCases) { direction in Text(sessionSortCriterion.directionLabel(direction)).tag(direction) }
-              }
-            } label: {
-              Image(systemName: "arrow.up.arrow.down")
-            }.help("Sort Sessions by \(sessionSortCriterion.displayName), \(sessionSortCriterion.directionLabel(sessionSortDirection))")
-              .onChange(of: sessionSortCriterion) { _, criterion in sessionSortDirection = criterion.defaultDirection }
-          }
-          ControlGroup {
-            Button(action: expandAllGroups) { Image(systemName: "rectangle.expand.vertical") }.accessibilityIdentifier("groups-expand-all")
-              .help("Expand All \(model.selectedLens.rawValue)").disabled(groupIDs.isDisjoint(with: collapsedGroupIDs))
-            Button(action: collapseAllGroups) { Image(systemName: "rectangle.compress.vertical") }.accessibilityIdentifier(
-              "groups-collapse-all"
-            ).help("Collapse All \(model.selectedLens.rawValue)").disabled(groupIDs.isSubset(of: collapsedGroupIDs))
-          }
-        }
-        if showsVerificationIssues {
-          Button {
-            showingClaimIssues = true
-          } label: {
-            Label("Verification Issues", systemImage: "exclamationmark.triangle")
-          }.help("Show verification issues").accessibilityIdentifier("claims-issues")
-        }
-        if model.selectedAttention == .readyToClose {
-          Button {
-            model.reviewRevision += 1
-          } label: {
-            Label("Check Again", systemImage: "arrow.clockwise")
-          }.disabled(model.checkingClaims).help("Recheck linked pull requests").accessibilityIdentifier("claims-check-again")
-        } else {
-          Button {
-            model.reloadScan()
-          } label: {
-            Image(systemName: "arrow.clockwise")
-          }.help("Rescan Workspaces").disabled(model.isDiscovering || model.workspaces.isEmpty)
+        ContentUnavailableView {
+          Label("No verified claims to close", systemImage: AttentionFilter.readyToClose.symbol)
+        } description: {
+          Text("Some claims need another look before they can be closed.")
+        } actions: {
+          Button("Show Verification Issues…") { showingClaimIssues = true }.accessibilityIdentifier("claims-empty-issues")
         }
       }
-      if model.selectedAttention == .readyToClose {
-        ToolbarItem(placement: .primaryAction) {
-          let review = readyReviewSelection
-          Button("Review Claims…") { claimReviewSheet = review }.disabled(review.rows.isEmpty).accessibilityIdentifier("claims-review")
-        }
+    } else if model.selectedLens == .themes, pinnedThemesOnly, visibleThemes.isEmpty {
+      ContentUnavailableView {
+        Label("No Matching Pinned Themes", systemImage: "pin")
+      } description: {
+        Text("Pin a theme from its menu, or change your filters to see more themes.")
+      } actions: {
+        Button("Show All Themes") { pinnedThemesOnly = false }.accessibilityIdentifier("themes-show-all")
       }
+    } else if !model.hasVisibleContent {
+      if model.isSearching {
+        NoSearchResultsView(query: $model.searchText)
+      } else if let attention = model.selectedAttention {
+        EmptyAttentionView(filter: attention)
+      } else {
+        EmptyLogbookView(scope: model.selectedScope)
+      }
+    } else {
+      ScrollView { detailCards.padding(14) }
     }
   }
 
-  @ViewBuilder private var detailScrollView: some View {
-    if #available(macOS 26.0, *) {
-      ScrollView { detailCards.padding(14) }.scrollEdgeEffectHidden(true, for: .top)
-    } else {
-      ScrollView { detailCards.padding(14) }
+  private var detailHeader: some View {
+    DetailHeader(
+      title: model.selectedWorkspace.map { "\(model.selectedLens.rawValue) — \($0.name)" } ?? model.selectedLens.rawValue,
+      subtitle: detailSubtitle
+    ) {
+      if model.selectedLens == .themes {
+        Toggle(isOn: $pinnedThemesOnly) { Label("Pinned Only", systemImage: pinnedThemesOnly ? "pin.fill" : "pin") }.toggleStyle(.button)
+          .accessibilityIdentifier("themes-pinned-only").help("Show only pinned themes")
+      }
+      let groupIDs = visibleGroupIDs
+      if !groupIDs.isEmpty {
+        switch model.selectedLens {
+        case .themes:
+          Menu {
+            Picker("Sort By", selection: $themeSortCriterion) {
+              ForEach(ThemeSortCriterion.allCases) { criterion in Text(criterion.displayName).tag(criterion) }
+            }
+            Divider()
+            Picker("Order", selection: $themeSortDirection) {
+              ForEach(SortDirection.allCases) { direction in Text(themeSortCriterion.directionLabel(direction)).tag(direction) }
+            }
+          } label: {
+            Image(systemName: "arrow.up.arrow.down")
+          }.help("Sort Themes by \(themeSortCriterion.displayName), \(themeSortCriterion.directionLabel(themeSortDirection))").onChange(
+            of: themeSortCriterion
+          ) { _, criterion in themeSortDirection = criterion.defaultDirection }
+        case .repositories:
+          Menu {
+            Picker("Sort By", selection: $repositorySortCriterion) {
+              ForEach(RepositorySortCriterion.allCases) { criterion in Text(criterion.displayName).tag(criterion) }
+            }
+            Divider()
+            Picker("Order", selection: $repositorySortDirection) {
+              ForEach(SortDirection.allCases) { direction in Text(repositorySortCriterion.directionLabel(direction)).tag(direction) }
+            }
+          } label: {
+            Image(systemName: "arrow.up.arrow.down")
+          }.help(
+            "Sort Repositories by \(repositorySortCriterion.displayName), \(repositorySortCriterion.directionLabel(repositorySortDirection))"
+          ).onChange(of: repositorySortCriterion) { _, criterion in repositorySortDirection = criterion.defaultDirection }
+        case .sessions:
+          Menu {
+            Picker("Sort By", selection: $sessionSortCriterion) {
+              ForEach(SessionSortCriterion.allCases) { criterion in Text(criterion.displayName).tag(criterion) }
+            }
+            Divider()
+            Picker("Order", selection: $sessionSortDirection) {
+              ForEach(SortDirection.allCases) { direction in Text(sessionSortCriterion.directionLabel(direction)).tag(direction) }
+            }
+          } label: {
+            Image(systemName: "arrow.up.arrow.down")
+          }.help("Sort Sessions by \(sessionSortCriterion.displayName), \(sessionSortCriterion.directionLabel(sessionSortDirection))")
+            .onChange(of: sessionSortCriterion) { _, criterion in sessionSortDirection = criterion.defaultDirection }
+        }
+        ControlGroup {
+          Button(action: expandAllGroups) { Image(systemName: "rectangle.expand.vertical") }.accessibilityIdentifier("groups-expand-all")
+            .help("Expand All \(model.selectedLens.rawValue)").disabled(groupIDs.isDisjoint(with: collapsedGroupIDs))
+          Button(action: collapseAllGroups) { Image(systemName: "rectangle.compress.vertical") }.accessibilityIdentifier(
+            "groups-collapse-all"
+          ).help("Collapse All \(model.selectedLens.rawValue)").disabled(groupIDs.isSubset(of: collapsedGroupIDs))
+        }
+      }
+      if showsVerificationIssues {
+        Button {
+          showingClaimIssues = true
+        } label: {
+          Label("Verification Issues", systemImage: "exclamationmark.triangle")
+        }.help("Show verification issues").accessibilityIdentifier("claims-issues")
+      }
+      if model.selectedAttention == .readyToClose {
+        Button {
+          model.reviewRevision += 1
+        } label: {
+          Label("Check Again", systemImage: "arrow.clockwise")
+        }.disabled(model.checkingClaims).help("Recheck linked pull requests").accessibilityIdentifier("claims-check-again")
+      } else {
+        Button {
+          model.reloadScan()
+        } label: {
+          Image(systemName: "arrow.clockwise")
+        }.help("Rescan Workspaces").disabled(model.isDiscovering || model.workspaces.isEmpty)
+      }
+      if model.selectedAttention == .readyToClose {
+        let review = readyReviewSelection
+        Button("Review Claims…") { claimReviewSheet = review }.disabled(review.rows.isEmpty).accessibilityIdentifier("claims-review")
+      }
     }
   }
 
@@ -393,19 +380,19 @@ package struct ActivityView: View {
         ForEach(visibleThemes.sorted(by: themeSortCriterion, direction: themeSortDirection, pinned: pins)) { group in
           ThemeCard(
             group: group, isPinned: pins.contains(group.id), onSetPinned: { setPinned($0, theme: group.id) },
-            isExpanded: !collapsedThemeIDs.contains(group.id), onToggle: { toggleTheme(group.id) }, onSetStatus: model.setStatus)
+            isExpanded: !collapsed.themes.contains(group.id), onToggle: { toggleTheme(group.id) }, onSetStatus: model.setStatus)
         }
         if !pinnedThemesOnly, !model.visibleDiscoveries.isEmpty { UnassignedDiscoveriesCard(items: model.visibleDiscoveries) }
       case .repositories:
         ForEach(sortedRepositoryInventories) { inventory in
           RepositoryCard(
-            inventory: inventory, isExpanded: !collapsedRepositoryIDs.contains(inventory.id), onToggle: { toggleRepository(inventory.id) },
+            inventory: inventory, isExpanded: !collapsed.repositories.contains(inventory.id), onToggle: { toggleRepository(inventory.id) },
             onSetStatus: model.setStatus)
         }
       case .sessions:
         ForEach(sortedSessionGroups) { group in
           SessionCard(
-            group: group, isExpanded: !collapsedSessionIDs.contains(group.id), onToggle: { toggleSession(group.id) },
+            group: group, isExpanded: !collapsed.sessions.contains(group.id), onToggle: { toggleSession(group.id) },
             onSetStatus: model.setStatus)
         }
         if !model.visibleDiscoveries.isEmpty { UnassignedDiscoveriesCard(items: model.visibleDiscoveries, title: "No session") }
@@ -469,36 +456,36 @@ package struct ActivityView: View {
   }
   private var collapsedGroupIDs: Set<String> {
     switch model.selectedLens {
-    case .themes: collapsedThemeIDs
-    case .repositories: collapsedRepositoryIDs
-    case .sessions: collapsedSessionIDs
+    case .themes: collapsed.themes
+    case .repositories: collapsed.repositories
+    case .sessions: collapsed.sessions
     }
   }
 
   private func toggleTheme(_ id: String) {
     withAnimation(.easeInOut(duration: 0.16)) {
-      if collapsedThemeIDs.contains(id) { collapsedThemeIDs.remove(id) } else { collapsedThemeIDs.insert(id) }
+      if collapsed.themes.contains(id) { collapsed.themes.remove(id) } else { collapsed.themes.insert(id) }
     }
   }
 
   private func toggleRepository(_ id: String) {
     withAnimation(.easeInOut(duration: 0.16)) {
-      if collapsedRepositoryIDs.contains(id) { collapsedRepositoryIDs.remove(id) } else { collapsedRepositoryIDs.insert(id) }
+      if collapsed.repositories.contains(id) { collapsed.repositories.remove(id) } else { collapsed.repositories.insert(id) }
     }
   }
 
   private func toggleSession(_ id: String) {
     withAnimation(.easeInOut(duration: 0.16)) {
-      if collapsedSessionIDs.contains(id) { collapsedSessionIDs.remove(id) } else { collapsedSessionIDs.insert(id) }
+      if collapsed.sessions.contains(id) { collapsed.sessions.remove(id) } else { collapsed.sessions.insert(id) }
     }
   }
 
   private func expandAllGroups() {
     withAnimation(.easeInOut(duration: 0.16)) {
       switch model.selectedLens {
-      case .themes: collapsedThemeIDs.subtract(visibleGroupIDs)
-      case .repositories: collapsedRepositoryIDs.subtract(visibleGroupIDs)
-      case .sessions: collapsedSessionIDs.subtract(visibleGroupIDs)
+      case .themes: collapsed.themes.subtract(visibleGroupIDs)
+      case .repositories: collapsed.repositories.subtract(visibleGroupIDs)
+      case .sessions: collapsed.sessions.subtract(visibleGroupIDs)
       }
     }
   }
@@ -506,18 +493,10 @@ package struct ActivityView: View {
   private func collapseAllGroups() {
     withAnimation(.easeInOut(duration: 0.16)) {
       switch model.selectedLens {
-      case .themes: collapsedThemeIDs.formUnion(visibleGroupIDs)
-      case .repositories: collapsedRepositoryIDs.formUnion(visibleGroupIDs)
-      case .sessions: collapsedSessionIDs.formUnion(visibleGroupIDs)
+      case .themes: collapsed.themes.formUnion(visibleGroupIDs)
+      case .repositories: collapsed.repositories.formUnion(visibleGroupIDs)
+      case .sessions: collapsed.sessions.formUnion(visibleGroupIDs)
       }
-    }
-  }
-
-  private var detailHeaderBackground: some View {
-    ZStack(alignment: .leading) {
-      Color(nsColor: .underPageBackgroundColor)
-      Rectangle().fill(.bar).opacity(0.45)
-      Rectangle().fill(.separator.opacity(0.65)).frame(width: 1)
     }
   }
 
@@ -532,28 +511,6 @@ package struct ActivityView: View {
     panel.canCreateDirectories = false
     guard panel.runModal() == .OK else { return }
     model.addWorkspaces(panel.urls)
-  }
-}
-
-private struct WindowToolbarConfigurator: NSViewRepresentable {
-  @Binding var titlebarHeight: CGFloat
-
-  func makeNSView(context: Context) -> NSView {
-    let view = NSView()
-    configure(view)
-    return view
-  }
-
-  func updateNSView(_ view: NSView, context: Context) { configure(view) }
-
-  private func configure(_ view: NSView) {
-    DispatchQueue.main.async {
-      guard let window = view.window else { return }
-      window.titlebarSeparatorStyle = .none
-
-      let measuredHeight = window.contentView?.safeAreaInsets.top ?? 0
-      if measuredHeight > 0, abs(measuredHeight - titlebarHeight) > 0.5 { titlebarHeight = measuredHeight }
-    }
   }
 }
 
@@ -632,7 +589,7 @@ private struct SidebarButton: View {
         if let count { SidebarCount(count: count) }
       }.contentShape(Rectangle())
     }.buttonStyle(.plain).accessibilityIdentifier("sidebar-\(title.lowercased())").listRowBackground(
-      selected ? Color.accentColor.opacity(0.16) : Color.clear)
+      SelectionBackground(isSelected: selected))
   }
 }
 
@@ -700,8 +657,7 @@ struct WorkspaceSidebarButton: View {
         if showsDropIndicator {
           Capsule().fill(Color.accentColor).frame(height: 2).shadow(color: Color.accentColor.opacity(0.35), radius: 1).transition(.opacity)
         }
-      }.animation(.easeOut(duration: 0.12), value: showsDropIndicator).listRowBackground(
-        selected ? Color.accentColor.opacity(0.16) : Color.clear)
+      }.animation(.easeOut(duration: 0.12), value: showsDropIndicator).listRowBackground(SelectionBackground(isSelected: selected))
   }
 }
 
@@ -718,8 +674,7 @@ private struct AllWorkspacesSidebarButton: View {
         Spacer(minLength: 6)
         SidebarCount(count: count)
       }.contentShape(Rectangle())
-    }.buttonStyle(.plain).accessibilityIdentifier("workspace-all").listRowBackground(
-      selected ? Color.accentColor.opacity(0.16) : Color.clear)
+    }.buttonStyle(.plain).accessibilityIdentifier("workspace-all").listRowBackground(SelectionBackground(isSelected: selected))
   }
 }
 
@@ -1352,15 +1307,20 @@ private struct Card<Content: View>: View {
 private struct Mark: View {
   let symbol: String
   let color: Color
+  var size: CGFloat = 32
   var body: some View {
-    Image(systemName: symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(color).frame(width: 32, height: 32).background(
-      color.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    Image(systemName: symbol).font(.system(size: size * 0.47, weight: .semibold)).foregroundStyle(color).frame(width: size, height: size)
+      .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: size / 4, style: .continuous))
   }
 }
 
-private struct HarnessMark: View {
+struct HarnessMark: View {
   let harness: String
-  var body: some View { Mark(symbol: harness.harnessSymbol, color: harness.harnessColor) }
+  var size: CGFloat = 32
+  var body: some View {
+    Mark(symbol: harness.harnessSymbol, color: harness.harnessColor, size: size).accessibilityElement(children: .ignore).accessibilityLabel(
+      harness.displayHarnessName)
+  }
 }
 
 private struct StatusBadge: View {

@@ -1,0 +1,249 @@
+import LogbookCore
+import SwiftUI
+
+/// The commits of a repository with their graph, above what the picked one changed.
+struct HistoryView: View {
+  let browser: RepositoryBrowser
+  let repository: RepositoryEntry
+  let checkout: CheckoutEntry
+  let workspaces: [WorkspaceRoot]
+  let revision: Int
+  let date: Date
+  let preferences: UserDefaults
+
+  private struct HistoryKey: Equatable {
+    let subject: RepositoryBrowser.Subject?
+    let tips: [String]
+    let limit: Int
+    let revision: Int
+  }
+
+  var body: some View {
+    let table = browser.history.value.map { HistoryTable(history: $0, repository: repository) }
+    let row = table.flatMap { table in table.rows.first { $0.id == browser.pickedRow } ?? table.initialRow(for: checkout) }
+    SplitLayout(axis: .vertical, name: "history", initialLength: 340, range: 140...1_200, preferences: preferences) {
+      Group {
+        if let failure = browser.history.failure {
+          ContentUnavailableView("History Couldn’t Be Read", systemImage: "exclamationmark.triangle", description: Text(failure))
+        } else if let table, table.rows.isEmpty {
+          ContentUnavailableView("No Commits Yet", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
+        } else if let table {
+          HistoryRows(
+            table: table, selection: row?.id, showsCheckouts: !repository.worktrees.isEmpty, date: date, select: { browser.pickedRow = $0 },
+            showMore: browser.showMoreHistory)
+        } else {
+          Color.clear
+        }
+      }.frame(maxWidth: .infinity, maxHeight: .infinity)
+    } second: {
+      changes(of: row).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }.task(id: HistoryKey(subject: browser.subject, tips: repository.historyTips, limit: browser.historyLimit, revision: revision)) {
+      await browser.loadHistory(of: repository, in: workspaces)
+    }
+  }
+
+  private func changes(of row: HistoryTable.Row?) -> some View {
+    let source: ChangesBrowser.Source? =
+      switch row {
+      case .uncommitted(let checkout, _): .workingTree(checkout.id)
+      case .commit(let commit, _): repository.readablePath(preferring: checkout.id).map { .commit(commit.id, at: $0) }
+      case nil: nil
+      }
+    let changed: CheckoutEntry? = if case .uncommitted(let checkout, _) = row { checkout } else { nil }
+    return ChangesView(
+      browser: browser.picked, source: source, checkout: changed, workspaces: workspaces, revision: revision, date: date,
+      preferences: preferences)
+  }
+}
+
+private struct HistoryRows: View {
+  let table: HistoryTable
+  let selection: HistoryTable.Row.ID?
+  let showsCheckouts: Bool
+  let date: Date
+  let select: (_ row: HistoryTable.Row.ID) -> Void
+  let showMore: () -> Void
+  @FocusState private var isFocused: Bool
+
+  private var graphWidth: CGFloat { max(60, CommitGraphView.width(lanes: min(table.graph.laneCount, 12))) }
+
+  var body: some View {
+    VStack(spacing: 0) {
+      columns {
+        Text("Graph")
+      } description: {
+        Text("Description")
+      } person: {
+        Text(showsCheckouts ? "Checked out in" : "Author")
+      } date: {
+        Text("Date")
+      } commit: {
+        Text("Commit")
+      }.font(.callout.weight(.medium)).foregroundStyle(.secondary).frame(height: 27)
+      Divider()
+      ScrollViewReader { proxy in
+        ScrollView {
+          LazyVStack(spacing: 0) {
+            ForEach(Array(table.rows.enumerated()), id: \.element.id) { index, row in
+              rowView(row, graph: table.graph.rows[index]).id(row.id)
+            }
+            if table.hasMore {
+              // Coming into view is what asks for older commits. The count makes it a new view each time.
+              ProgressView().controlSize(.small).frame(height: 30).id("more-\(table.rows.count)").onAppear(perform: showMore)
+            }
+          }
+        }.focusable().focusEffectDisabled().focused($isFocused).onMoveCommand { direction in
+          guard let index = table.rows.firstIndex(where: { $0.id == selection }) else { return }
+          let next = direction == .up ? index - 1 : direction == .down ? index + 1 : index
+          guard table.rows.indices.contains(next) else { return }
+          select(table.rows[next].id)
+          proxy.scrollTo(table.rows[next].id)
+        }.onChange(of: table.rows.first?.id, initial: true) { if let selection { proxy.scrollTo(selection, anchor: .center) } }
+      }
+    }
+  }
+
+  private func rowView(_ row: HistoryTable.Row, graph: CommitGraph.Row) -> some View {
+    let isSelected = row.id == selection
+    return columns {
+      CommitGraphView(row: graph, isCommitted: row.isCommitted)
+    } description: {
+      description(row)
+    } person: {
+      person(row)
+    } date: {
+      Text(row.authoredAt?.briefly(at: date) ?? "Now").help(row.authoredAt?.formatted(date: .complete, time: .shortened) ?? "")
+    } commit: {
+      if case .commit(let commit, _) = row { Text(commit.id.prefix(7)).font(.callout.monospaced()) }
+    }.lineLimit(1).frame(height: CommitGraphView.rowHeight).foregroundStyle(
+      isSelected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.primary)
+    ).background(isSelected ? Color.accentColor.opacity(0.16) : .clear).contentShape(Rectangle()).onTapGesture {
+      isFocused = true
+      select(row.id)
+    }.accessibilityElement(children: .ignore).accessibilityLabel(row.spokenText).accessibilityAddTraits(
+      isSelected ? [.isButton, .isSelected] : .isButton
+    ).accessibilityAction { select(row.id) }.accessibilityIdentifier("history-\(row.id)")
+  }
+
+  @ViewBuilder private func description(_ row: HistoryTable.Row) -> some View {
+    switch row {
+    case .uncommitted(_, let count): Text(count == 1 ? "1 uncommitted change" : "\(count) uncommitted changes").fontWeight(.semibold)
+    case .commit(let commit, _):
+      HStack(spacing: 5) {
+        ForEach(commit.references, id: \.self) { ReferenceTag(reference: $0) }
+        Text(commit.subject).truncationMode(.tail)
+      }
+    }
+  }
+
+  @ViewBuilder private func person(_ row: HistoryTable.Row) -> some View {
+    switch row {
+    case .uncommitted(let checkout, _) where showsCheckouts: checkouts([checkout])
+    case .commit(_, let places) where showsCheckouts: checkouts(places)
+    case .commit(let commit, _): Text(commit.author).foregroundStyle(.secondary)
+    case .uncommitted: EmptyView()
+    }
+  }
+
+  private func checkouts(_ places: [CheckoutEntry]) -> some View {
+    HStack(spacing: 5) {
+      if let first = places.first {
+        if let harness = first.harness { HarnessMark(harness: harness, size: 16) } else { Image(systemName: "folder").imageScale(.small) }
+        Text(first.branchName).fontWeight(.semibold).truncationMode(.middle)
+        if places.count > 1 { Text("+\(places.count - 1)").foregroundStyle(.secondary) }
+      }
+    }.help(places.map { "\($0.branchName) in \($0.id.abbreviatedPath)" }.joined(separator: "\n"))
+  }
+
+  private func columns(
+    @ViewBuilder graph: () -> some View, @ViewBuilder description: () -> some View, @ViewBuilder person: () -> some View,
+    @ViewBuilder date: () -> some View, @ViewBuilder commit: () -> some View
+  ) -> some View {
+    // Each in a stack, because a cell without content would otherwise give up its width and move the ones after it.
+    HStack(spacing: 12) {
+      ZStack { graph() }.frame(width: graphWidth, alignment: .leading).clipped()
+      ZStack { description() }.frame(maxWidth: .infinity, alignment: .leading)
+      ZStack { person() }.frame(width: showsCheckouts ? 180 : 130, alignment: .leading)
+      ZStack { date() }.frame(width: 96, alignment: .leading)
+      ZStack { commit() }.frame(width: 64, alignment: .leading)
+    }.padding(.horizontal, 12)
+  }
+}
+
+extension HistoryTable.Row {
+  var isCommitted: Bool { if case .commit = self { true } else { false } }
+  var authoredAt: Date? { if case .commit(let commit, _) = self { commit.authoredAt } else { nil } }
+  var spokenText: String {
+    switch self {
+    case .uncommitted(let checkout, let count):
+      count == 1 ? "1 uncommitted change in \(checkout.branchName)" : "\(count) uncommitted changes in \(checkout.branchName)"
+    case .commit(let commit, let checkouts):
+      ([commit.subject, commit.author, String(commit.id.prefix(7))] + checkouts.map { "checked out in \($0.branchName)" }).joined(
+        separator: ", ")
+    }
+  }
+}
+
+private struct ReferenceTag: View {
+  let reference: Commit.Reference
+
+  private var color: Color {
+    switch reference.kind {
+    case .branch: .blue
+    case .remoteBranch: .secondary
+    case .tag: .orange
+    }
+  }
+
+  var body: some View {
+    HStack(spacing: 3) {
+      if reference.kind == .tag { Image(systemName: "tag").imageScale(.small) }
+      Text(reference.name).lineLimit(1).truncationMode(.middle)
+    }.font(.caption.weight(.medium)).foregroundStyle(color).padding(.horizontal, 6).padding(.vertical, 1).background(
+      color.opacity(0.12), in: RoundedRectangle(cornerRadius: 4)
+    ).frame(maxWidth: 180).fixedSize()
+  }
+}
+
+/// One row of the graph. Rows touch each other, so that the lines continue from one into the next.
+struct CommitGraphView: View {
+  let row: CommitGraph.Row
+  let isCommitted: Bool
+  static let rowHeight: CGFloat = 26
+  private static let laneWidth: CGFloat = 14
+  private static let colors: [Color] = [.blue, .green, .purple, .orange, .pink, .teal, .brown, .indigo]
+
+  static func width(lanes: Int) -> CGFloat { CGFloat(lanes) * laneWidth + 6 }
+
+  var body: some View {
+    Canvas { context, size in
+      let middle = size.height / 2
+      for line in row.above { stroke(line, fromEdge: 0, toMiddle: middle, in: context) }
+      for line in row.below { stroke(line, fromEdge: size.height, toMiddle: middle, in: context) }
+      let dot = Path(ellipseIn: CGRect(x: Self.x(row.lane) - 4.5, y: middle - 4.5, width: 9, height: 9))
+      if isCommitted {
+        context.fill(dot, with: .color(Self.color(row.color)))
+      } else {
+        // An opaque middle, so that the line doesn’t show through what isn’t a commit yet.
+        context.fill(dot, with: .color(Color(nsColor: .controlBackgroundColor)))
+        context.stroke(dot, with: .color(Self.color(row.color)), style: StrokeStyle(lineWidth: 1.6, dash: [2, 1.6]))
+      }
+    }.frame(height: Self.rowHeight).accessibilityHidden(true)
+  }
+
+  private func stroke(_ line: CommitGraph.Line, fromEdge edge: CGFloat, toMiddle middle: CGFloat, in context: GraphicsContext) {
+    let start = CGPoint(x: Self.x(line.edgeLane), y: edge)
+    let end = CGPoint(x: Self.x(line.middleLane), y: middle)
+    var path = Path()
+    path.move(to: start)
+    if start.x == end.x {
+      path.addLine(to: end)
+    } else {
+      path.addCurve(to: end, control1: CGPoint(x: start.x, y: middle), control2: CGPoint(x: (start.x + end.x) / 2, y: middle))
+    }
+    context.stroke(path, with: .color(Self.color(line.color)), lineWidth: 1.8)
+  }
+
+  private static func x(_ lane: Int) -> CGFloat { CGFloat(lane) * laneWidth + 8 }
+  private static func color(_ index: Int) -> Color { colors[index % colors.count] }
+}

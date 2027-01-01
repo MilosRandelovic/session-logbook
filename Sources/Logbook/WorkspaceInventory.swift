@@ -78,7 +78,8 @@ struct WorkspaceInventory: Equatable, Sendable {
   private static func unlisted(_ claims: [WorkItem], in workspaces: [WorkspaceRoot], repositories: [RepositoryEntry])
     -> [UnlistedRepository]
   {
-    let known = Set(repositories.flatMap { [$0.path] + $0.checkouts.map(\.status.path) })
+    // A listed path keeps the configuration’s spelling, while the scan resolves those of worktrees.
+    let known = Set(repositories.flatMap { [canonicalWorkspacePath($0.path)] + $0.checkouts.map(\.status.path) })
     let others = Dictionary(grouping: claims.filter { !known.contains(canonicalWorkspacePath($0.repositoryPath)) }) {
       canonicalWorkspacePath($0.repositoryPath)
     }

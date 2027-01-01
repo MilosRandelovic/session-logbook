@@ -1,14 +1,17 @@
 # Logbook
 
-A native macOS app for keeping in-progress work organized across themes, repositories, branches, pull requests, and coding sessions.
+A native macOS app that shows the state of every Git repository you work in, and which coding session is responsible for which work.
 
-Logbook combines local Git discovery with explicit claims from coding agents. It shows what work exists, which session is responsible for it, and which discoveries still need to be claimed.
+Logbook combines local Git with explicit claims from coding agents. Its **Repositories** tab shows each repository with its branches, worktrees, uncommitted changes and history. Its **Activity** tab shows what work exists across them, which session is responsible for it, and which discoveries still need to be claimed.
 
 A **workspace** is a folder and the repositories listed under it. A **theme** is a workstream spanning repositories. A **claim** is a durable work item owned by a coding session; a **discovery** is a branch or worktree found locally, whether or not it has been claimed. **Unclaimed** means no open claim matches a discovery. **Drifted** flags work that continued after its owner's last deliberate heartbeat; **Stale** flags work with no recent matching activity. The timing rules are described under Workspaces and discovery below.
 
 ## Features
 
-- First-class **Themes**, **Repositories**, and **Sessions** views
+- Every repository in one list, grouped by workspace, with its branch, uncommitted changes, commits to pull and push, and the agent working in it
+- Linked worktrees under their repository, each with who works there or what is left of it
+- One history graph for all checkouts of a repository, with their uncommitted changes at the top, and the files and differences of each commit
+- First-class **Themes**, **Repositories**, and **Sessions** views of the work in them
 - Cross-repository pull-request and check-status summaries for each theme
 - Collapsible Themes, Repositories, and Sessions with persistent, view-specific sorting
 - Choose **Pin Theme** from a theme’s menu to keep it above other matching themes. Use the pin button in the Themes toolbar to show only pinned themes. Pins persist across launches and follow your workspace, scope, search, and attention filters.
@@ -118,6 +121,19 @@ The Git scan considers commit timestamps and modification times for dirty files.
 The sidebar reports **Ready** after a completed scan without unexpected omissions, **Activity limited** when branch inventory is available but some activity evidence could not be verified, and **Scan incomplete** when repositories, branches or worktrees could not be inspected, or no scan has completed for the current workspaces. Click either warning for details grouped by location and a Reload button. Saved claims remain available; activity-based indicators and missing discoveries are provisional when the relevant evidence is unavailable. Reload retries the configured workspaces, but a moved folder or unverifiable historical session may need attention before the warning clears.
 
 An entry becomes **Drifted** when work has continued after its last deliberate logbook heartbeat and the session has had an hour to update it. It becomes **Stale** only when neither the entry, its harness, nor its matching Git work has shown activity for 48 hours. Neither state completes or abandons work automatically. All attention filters remain visible, including when their count is zero.
+
+## Repositories
+
+The **Repositories** tab lists the repositories of the configuration file, grouped by workspace, and its linked worktrees under each repository. The button with two sliders opens the view options, which choose the repositories by worktrees, workspace, checked out branch, agent and remote, and sort them. Filters in use appear below the search field until you remove them.
+
+- **↓** counts commits on the branch's upstream that are not in your checkout, and **↑** counts commits that are only here. A branch that isn't published counts what the default branch doesn't have. Logbook doesn't fetch, so the numbers are as old as the last fetch.
+- **✎** counts uncommitted changes, and **⚠** files with conflicts.
+- **Merged** means that the default branch, here or as last fetched from `origin`, has every commit of a branch that had commits of its own.
+- **Active** means that a session's claim says it is working there, or that an agent's session was active there within the last hour.
+
+Select a repository or a worktree for its details: **File Status** shows its uncommitted files, **History** the commits of all checkouts of the repository in one graph, and **Branches** the local and remote branches. Everything in this tab is read-only, apart from the list itself.
+
+The **+** button adds a repository to the workspace whose folder it is in, or adds a workspace. A repository that a claim names but the file doesn't list appears under **Not in config**, with a button to add it. To take one off the list, right-click it and choose **Remove from Workspace**; its folder stays.
 
 ## Archive and local cleanup
 

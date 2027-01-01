@@ -142,7 +142,6 @@ struct CleanupPresentation: Identifiable {
   private var inventory = WorkspaceInventory()
   @ObservationIgnored private var storeRequest = 0
   @ObservationIgnored private var storeRevision = 0
-  @ObservationIgnored private var scanRevision = 0
   private(set) var claimReview = ClaimReviewService.Report()
   private(set) var checkingClaims = false
   var reviewRevision = 0
@@ -187,6 +186,8 @@ struct CleanupPresentation: Identifiable {
   @ObservationIgnored var cleanupInspectionFinished: (@Sendable () -> Void)?
   private(set) var isRefreshing = false
   private(set) var isDiscovering = false
+  /// Changes when a scan has been published, so that what is read beside the scan can be read again.
+  private(set) var scanRevision = 0
   private(set) var errorMessage: String?
   private(set) var discoveryIssues: [ScanDiagnostic] = []
   var discoveryDiagnostics: [String] { discoveryIssues.map(\.message) }

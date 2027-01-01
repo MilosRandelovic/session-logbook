@@ -1,7 +1,7 @@
 import Foundation
 import LogbookCore
 
-enum RepositoryStatusFilter: String, CaseIterable, Identifiable {
+enum RepositoryStatusFilter: String, Codable, CaseIterable, Identifiable {
   case all = "All"
   case active = "Active"
   case changed = "Changed"

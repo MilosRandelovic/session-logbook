@@ -97,6 +97,15 @@ Logbook is a native macOS SwiftUI app plus a bundled stdio MCP server. It record
 - Git single-record output removes only its terminal ASCII LF byte, preserving strict UTF-8 and literal Unicode newline characters in refs and paths. Branch and merged-reference lists use ASCII LF record separators, not Unicode newline classification.
 - Dirty-file activity retains every opened directory capability through final scan publication, including paths without an eligible activity date. Reuse parent capabilities within each checkout and bound retained proof resources; ancestry failure or resource exhaustion withholds checkout activity even when another dirty file remains stable. Failure to acquire a required parent capability invalidates the checkout proof and preserves its contextual native cause; a later successful open cannot restore that proof, and cancellation remains cancellation. Recheck ancestry before and after regular-file metadata inspection and at publication, exposing omission diagnostics while preserving safe branch metadata. Default-nil metadata observers run after the real owned regular-file sample, without replacing it.
 
+### Window
+
+- `ContentView` holds the tabs and the refresh loop, so both tabs stay current whichever is shown. What was picked lives in `RepositoryBrowser`, outside the views, so switching tabs loses nothing.
+- Views of a repository read through a `Loader`. It keeps each answer with the subject it was asked about and drops one that arrives after the subject changed, so a file, commit or branch never appears under another repository's name. Reading the same subject again leaves the old answer on screen until the new one is there.
+- The history of a repository is the same for all of its checkouts, so it is read once from any checkout that can be read, starting from every checkout's commit, the branches they follow and the default branch. `CommitGraph` gives the default branch the first lane.
+- The branch a new branch was made from is often set as its upstream. `RepositoryStatus.hasOwnUpstream` is the one rule for telling that from a published branch; the scan and the list of branches both use it.
+- A listed repository keeps the spelling of its path from the configuration, while paths from claims and worktrees are resolved. Compare them through `canonicalWorkspacePath`.
+- `SplitLayout` replaces `HSplitView` and `VSplitView`, which offer no way to set or store where the divider is. Its divider has an adjustable accessibility action, as a drag can't be made without a pointer.
+
 ### Native controls
 
 - The Workspaces control group is an accessible sidebar content row with separate native toggle and add buttons. Native regression verification hosts the actual `ContentView` offscreen with isolated stores. Context-menu fixtures query visible content with `NSView.menu(for:)` and invoke only the selected status action without presenting a popup.
