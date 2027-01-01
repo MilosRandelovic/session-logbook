@@ -31,7 +31,8 @@ struct CheckoutEntry: Identifiable, Equatable, Sendable {
   /// A session says that it is working here, or a harness recorded one that was a short while ago.
   func isActive(at date: Date) -> Bool { workingClaim(at: date) != nil || hasRecentSession(at: date) }
 
-  /// The agent to name for this checkout: the one that is working here, or the last one that had something to do with it.
+  /// The agent to name for this checkout: the one that is working here, or else that of the newest claim. One that was only detected is named
+  /// when there is no claim.
   func harness(at date: Date) -> String? {
     if let claim = workingClaim(at: date) { return claim.harness }
     return hasRecentSession(at: date) ? detected?.harness : claims.first?.harness ?? detected?.harness

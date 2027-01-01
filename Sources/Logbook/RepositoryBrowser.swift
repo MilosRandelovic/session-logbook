@@ -14,9 +14,10 @@ import Observation
     func title(defaultBranch: String?) -> String { self == .comparison ? "Against \(defaultBranch ?? "Default")" : rawValue }
   }
 
+  /// Something in a repository. As what was chosen and as a row of the sidebar it always has a place.
   struct Subject: Hashable, Sendable {
     let repository: String
-    /// What identifies the place. Nil for an answer that is the same in the whole repository.
+    /// What identifies the place. Nil only as the subject of an answer that is the same in the whole repository.
     var place: String?
   }
 

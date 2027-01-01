@@ -201,7 +201,7 @@ public struct RepositoryReader: Sendable {
   }
 
   // A repository’s own settings could otherwise change the shape of the output or have Git start another program to produce it.
-  // The last of the fixed settings keeps `git diff` from writing the index, which an agent may be using.
+  // `diff.autoRefreshIndex=false` keeps `git diff` from writing the index, which an agent may be using.
   private static let fixedArguments =
     ["--literal-pathspecs", "-C", "."]
     + ["i18n.logOutputEncoding=UTF-8", "core.fsmonitor=false", "diff.suppressBlankEmpty=false", "diff.autoRefreshIndex=false"].flatMap {
