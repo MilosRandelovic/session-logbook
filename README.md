@@ -11,13 +11,13 @@ A **workspace** is a folder and the repositories listed under it. A **theme** is
 - Every repository in one list, grouped by workspace, with its branch, uncommitted changes, commits to pull and push, and the agent working in it
 - Linked worktrees under their repository, each with who works there or what is left of it
 - A tab for any repository you open, with its sessions, checkouts, branches, stashes and tags beside their files and history
-- A search with ⌘K for any repository, worktree, branch or session, which opens it in a tab
+- A search with ⌘K for repositories, worktrees, sessions and branches with unfinished work, which opens what you pick in a tab
 - A `logbook` command that opens the repository or worktree you are in
 - One history graph for all checkouts of a repository, with their uncommitted changes at the top, and the files and differences of each commit
 - First-class **Themes** and **Sessions** views of the work in them
 - Cross-repository pull-request and check-status summaries for each theme
 - Collapsible Themes and Sessions with persistent, view-specific sorting
-- Choose **Pin Theme** from a theme’s menu to keep it above other matching themes. Use the pin button in the Themes toolbar to show only pinned themes. Pins persist across launches and follow your workspace, scope, search, and attention filters.
+- Choose **Pin Theme** from a theme’s menu to keep it above other matching themes. Use the pin button above the themes in **Activity** to show only pinned themes. Pins persist across launches and follow your workspace, scope, search, and attention filters.
 - Separate pull-request, local-branch, and worktree information per repository
 - Workspaces and repositories defined in one configuration file, edited as a form or as text
 - Discovery of each listed repository's branches, linked worktrees, dirty state, upstreams, and detached worktrees
@@ -109,9 +109,9 @@ The file uses a small part of YAML: mappings and lists on their own lines, one-l
 
 A `root` that is a symlink is resolved when Logbook first loads it. If the link later points elsewhere, remove the workspace and add it again to accept the new target; the removal has to be saved and loaded before you add it again. A root that isn't on this Mac is shown as such and used as soon as it appears; until then the scan stays incomplete.
 
-Select a workspace to filter Themes, Sessions, search results, counts, and attention filters to that root. Select **All Workspaces** to clear the filter.
+In **Activity**, select a workspace to filter Themes, Sessions, search results, counts, and attention filters to that root. Select **All Workspaces** to clear the filter. The **Repositories** tab has its own choice of workspaces in the view options.
 
-Drag workspace rows to reorder them. To remove a workspace, right-click its row and choose **Remove Workspace**, or select it and use **Remove Workspace** from the File menu, which names the one it removes. Both change the configuration file. Removing a workspace leaves its folder alone.
+Drag the workspace rows in **Activity** to reorder them. To remove a workspace, right-click its row and choose **Remove Workspace**, or select it and use **Remove Workspace** from the File menu, which names the one it removes. Both change the configuration file. Removing a workspace leaves its folder alone.
 
 Discovery queries Git for branch, worktree, commit, and status information and reads dirty-file modification times. Git may read repository contents while answering those queries. Discovery refreshes periodically and when **Rescan Workspaces** is used. A repository can report a linked worktree outside the workspace roots; Logbook may display that metadata, but it never inspects the external location.
 
@@ -121,35 +121,36 @@ MCP claims outside configured workspaces remain path metadata. Hook writes requi
 
 The Git scan considers commit timestamps and modification times for dirty files. Ordinary staged and unstaged deletions remain dirty without a file timestamp; the scan does not invent when a deletion occurred. The harness fallback separately enumerates recent metadata files in the fixed `~/.codex/sessions`, `~/.claude/projects` and `~/.grok/sessions` stores, which may be outside configured workspaces. It refuses redirected store roots before recursion and only credits recorded working directories inside configured workspaces. The precise traversal rules are in [AGENTS.md](AGENTS.md).
 
-The sidebar reports **Ready** after a completed scan without unexpected omissions, **Activity limited** when branch inventory is available but some activity evidence could not be verified, and **Scan incomplete** when repositories, branches or worktrees could not be inspected, or no scan has completed for the current workspaces. Click either warning for details grouped by location and a Reload button. Saved claims remain available; activity-based indicators and missing discoveries are provisional when the relevant evidence is unavailable. Reload retries the configured workspaces, but a moved folder or unverifiable historical session may need attention before the warning clears.
+The sidebar of **Activity** always shows the state of the scan. Those of the other tabs show it only while there is a problem with the scan, the configuration file or the database. It is **Ready** after a completed scan without unexpected omissions, **Activity limited** when branch inventory is available but some activity evidence could not be verified, and **Scan incomplete** when repositories, branches or worktrees could not be inspected, or no scan has completed for the current workspaces. Click either warning for details grouped by location and a Reload button. Saved claims remain available; activity-based indicators and missing discoveries are provisional when the relevant evidence is unavailable. Reload retries the configured workspaces, but a moved folder or unverifiable historical session may need attention before the warning clears.
 
 An entry becomes **Drifted** when work has continued after its last deliberate logbook heartbeat and the session has had an hour to update it. It becomes **Stale** only when neither the entry, its harness, nor its matching Git work has shown activity for 48 hours. Neither state completes or abandons work automatically. All attention filters remain visible, including when their count is zero.
 
 ## Repositories
 
-The **Repositories** tab lists the repositories of the configuration file, grouped by workspace, and its linked worktrees under each repository. The button with two sliders opens the view options, which choose the repositories by worktrees, workspace, checked out branch, agent and remote, and sort them. Filters in use appear below the search field until you remove them.
+The **Repositories** tab lists the repositories of the configuration file by workspace, each with its linked worktrees beneath it. The button with two sliders opens the view options, which choose the repositories by worktrees, workspace, checked out branch, agent and remote, and sort them. Filters in use appear below the search field until you remove them.
 
-- **↓** counts commits on the branch's upstream that are not in your checkout, and **↑** counts commits that are only here. A branch that isn't published counts what the default branch doesn't have. Logbook doesn't fetch, so the numbers are as old as the last fetch.
+- **↓** counts commits on the branch's upstream that are not in your checkout, and **↑** counts commits that are only here. A branch is published when it follows a branch of its own on a remote. One that isn't counts what the default branch doesn't have. Logbook doesn't fetch, so the numbers are as old as the last fetch.
 - **✎** counts uncommitted changes, and **⚠** files with conflicts.
-- **Merged** means that the default branch, here or as last fetched from `origin`, has every commit of a branch that had commits of its own.
-- **Active** means that a session's claim says it is working there, or that an agent's session was active there within the last hour.
+- **Merged** means that the default branch, here or as last fetched from `origin`, has every commit of the branch. A branch that was only just created isn't called merged: it has to be published, or to have had a commit of its own.
+- **Active** means that a session's claim says it is working there and isn't stale, or that an agent's session was active there within the last hour.
 
-Select a repository or a worktree for its details: **File Status** shows its uncommitted files, **History** the commits of all checkouts of the repository in one graph, and **Branches** the local and remote branches. The details are read-only. Double-click it, or press **Open in Tab**, to [open the repository in a tab](#opened-repositories). Right-click a repository or a worktree and choose **Clean Up…** to remove branches and worktrees that are no longer needed.
+Select a repository or a worktree for its details: **File Status** shows its uncommitted files and **History** the commits of all checkouts of the repository in one graph. The main checkout also has **Branches**, with the local and remote branches, and a worktree has **Against main**, which is named after the default branch. It shows every file the branch changed since it left the default branch, as far as it is committed, its commits, and how many it is ahead and behind. The details are read-only, apart from **Clean Up…** for a worktree. While an agent works in a checkout, **Message…** above its files writes to it. Double-click a row, or press Return or **Open in Tab**, to [open the repository in a tab](#opened-repositories). The arrow keys move through every list. Right-click a repository or a worktree and choose **Clean Up…** to remove branches and worktrees that are no longer needed.
 
 The **+** button adds a repository to the workspace whose folder it is in, or adds a workspace. A repository that a claim names but the file doesn't list appears under **Not in config**, with a button to add it. To take one off the list, right-click it and choose **Remove from Workspace**; its folder stays.
 
 ### Search
 
-Press ⌘K, or **Search** at the top right, to find anything a scan knows: worktrees, branches with work that isn't on the default branch, repositories, and the sessions in them. The words can come from a name and from the repository or workspace it is in, in any order. Return opens the picked result in its repository's tab. The search also runs commands, such as **Rescan Workspaces**.
+Press ⌘K, or **Search** at the top right, to find what the last scan saw: worktrees, branches with work that isn't on the default branch, repositories, and the sessions in them. The words can come from a name and from what it is in, in any order: the workspace for a repository, and the repository for everything else. Each section shows its best five. Return opens the picked result in its repository's tab. The search also runs commands, such as **Rescan Workspaces**.
 
 ### From the terminal
 
-`logbook` opens the repository or worktree you are in as a tab, and `logbook <folder>` does so for another folder. It also works from a folder deep inside a checkout, and in a folder of a workspace that isn't in a repository it shows the **Repositories** tab. When the repository isn't listed yet, Logbook offers to add it to its workspace. Logbook is also in Finder's **Open With** menu for folders, without becoming their default.
+`logbook` opens the repository or worktree you are in as a tab, and `logbook <folder>` does so for another folder. It also works from a folder deep inside a checkout, and in a folder of a workspace that isn't in a repository it shows the **Repositories** tab. When the repository isn't listed yet, Logbook offers to add it to its workspace, and for a worktree the repository it belongs to. Logbook is also in Finder's **Open With** menu for folders, without becoming their default.
 
-Without Homebrew, link the command from the app to a folder on your `PATH`:
+Without Homebrew, link the command from the app to a folder of yours that is on your `PATH`, such as `~/.local/bin`:
 
 ```sh
-ln -s /Applications/Logbook.app/Contents/Resources/bin/logbook /usr/local/bin/logbook
+mkdir -p ~/.local/bin
+ln -s /Applications/Logbook.app/Contents/Resources/bin/logbook ~/.local/bin/logbook
 ```
 
 ### Opened repositories
@@ -159,11 +160,11 @@ An opened repository has a tab of its own beside **Repositories** and **Activity
 The sidebar lists what is in the repository, and the field above it searches all of it:
 
 - **Checkouts**: the main checkout and the linked worktrees.
-- **Sessions**: the sessions with a claim in the repository, and for a month those that have finished. Select one to see its summary, where it works and when it last did something. **Show Its Worktree** goes to the checkout it works in.
+- **Sessions**: the sessions with a claim in the repository, and for a month those that have finished. Select one to see its summary, where it works and when it last did something. **Show Its Worktree** goes to the checkout it works in, and **Message…** writes to the session.
 - **Branches**, and a section for each remote with its branches. A branch that is checked out in a worktree shows that worktree.
 - **Stashes** and **Tags**, each with the files it changed.
 
-The details of a checkout are those of the **Repositories** tab, with **Against main** in place of **Branches**. It is named after the default branch and shows every file a branch changed since it left that branch, as far as it is committed. A branch that isn't checked out has its own history and this comparison.
+The details of a checkout are those of the **Repositories** tab, with **Against main** also for the main checkout, as the branches are in the sidebar. A branch that isn't checked out has its own history and this comparison.
 
 ## Archive and local cleanup
 
@@ -177,7 +178,7 @@ Cleanup inspects only currently authorised workspace roots. Main checkouts, lock
 
 Stop sessions using the selected checkouts before cleanup. Grants, owners and Git state are rechecked before each operation, and worktrees are handled before branches, but these checks are not an atomic filesystem or Git snapshot. Removal has no app-level Undo; preserve files and commits first. Force removal requires explicit consent and confirmation; there is no automatic cleanup based on age.
 
-Claim rows distinguish a **PR #** link and its reported state from a **Branch**. Checkout labels distinguish **Main checkout**, **Worktree**, **Not checked out**, **Missing worktree**, and **Checkout unknown**. A missing recorded checkout is not inferred from absent claim metadata, and an unavailable inventory is never treated as proof that no checkout exists. Checkout indicators reflect the last completed scan, not a live lock on another session's activity.
+**Open** on a claim row in **Activity** shows its checkout, or its branch when it has none, in the repository's tab. Claim rows distinguish a **PR #** link and its reported state from a **Branch**. Checkout labels distinguish **Main checkout**, **Worktree**, **Not checked out**, **Missing worktree**, and **Checkout unknown**. A missing recorded checkout is not inferred from absent claim metadata, and an unavailable inventory is never treated as proof that no checkout exists. Checkout indicators reflect the last completed scan, not a live lock on another session's activity.
 
 Cleanup can verify merged PRs for current and completed claims using your configured GitHub account. A squash merge is eligible when the PR’s branch tip exactly matches the local branch. If a worktree contains ignored files, expand its ignored-file list and enable **Include ignored files**, then select the resources and confirm removal. To discard modified or untracked files, enable **Discard modified and untracked files**, review the affected paths, select the worktree and confirm **Force Remove Selected Resources**. This permanently removes those files and any further edits to them; it does not save a backup. Ignored files still require their separate opt-in. New or changed path/status inventories require reopening cleanup. The local branch remains unless separately selected. Already-removed resources disappear from the preview.
 
@@ -261,7 +262,7 @@ Launch the assembled app with:
 open "Logbook.app"
 ```
 
-The test suite covers the SQLite lifecycle and migrations, concurrent writers, model filtering and search, real Git repositories and worktrees, and MCP JSON-RPC subprocess behavior. Its isolated fixtures check legacy path preservation, bounded input staging and cleanup, and cancellation while subprocess readers finish. Coverage gates apply to the shared core, application model, and MCP server. SwiftUI views are validated by compiling and assembling the complete app bundle.
+The test suite covers the SQLite lifecycle and migrations, concurrent writers, model filtering and search, real Git repositories and worktrees, and MCP JSON-RPC subprocess behavior. Its isolated fixtures check legacy path preservation, bounded input staging and cleanup, and cancellation while subprocess readers finish. Coverage gates apply to the shared core, application model, and MCP server. Tests of the main window show it off screen and use it through accessibility. The other SwiftUI views are validated by compiling and assembling the complete app bundle.
 
 ## Architecture
 
