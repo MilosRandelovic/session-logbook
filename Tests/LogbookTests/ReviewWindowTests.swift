@@ -194,6 +194,22 @@ final class ReviewWindowTests: RepositoryWindowTestCase {
     XCTAssertNil(window.element("asked-\(claim.id)"))
   }
 
+  func testARequestIsSeenInAnotherWorktreeOfItsBranch() async throws {
+    let again = path("again")
+    try runGit(["worktree", "remove", "--force", work], at: URL(fileURLWithPath: app))
+    try runGit(["worktree", "add", "-q", again, "work"], at: URL(fileURLWithPath: app))
+    try store.requestReview(ofWork: claim.id)
+    await model.rescan()
+    await model.refresh()
+    open()
+    let row = "worktree-" + canonicalWorkspacePath(again)
+    let isAsking = { self.window.text(of: row).contains { $0.contains("asked for a review") } }
+    try await waitUntil { isAsking() }
+    tabs.open(entry("app"))
+    try await window.waitFor("checkout-main")
+    try await waitUntil { isAsking() }
+  }
+
   func testARequestIsSeenWhereItsBranchIsCheckedOutLater() async throws {
     try runGit(["worktree", "remove", "--force", work], at: URL(fileURLWithPath: app))
     try runGit(["checkout", "-q", "work"], at: URL(fileURLWithPath: app))

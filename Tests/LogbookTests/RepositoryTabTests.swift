@@ -50,6 +50,8 @@ final class RepositoryOutlineTests: XCTestCase {
     let repository = repository("app", sessions: sessions)
     XCTAssertEqual(repository.openClaims(on: "side").map(\.status), [.active])
     XCTAssertEqual(repository.openClaims(on: "other").map(\.branch), ["other"])
+    let side = CheckoutEntry(status: repository.checkouts[0].status, claims: [open[0]])
+    XCTAssertEqual(repository.claims(on: .checkout(side)).map(\.branch), ["side"], "It is there once")
   }
 
   func testListsTheMainCheckoutFirstAndLeavesOutWhatIsEmpty() throws {
