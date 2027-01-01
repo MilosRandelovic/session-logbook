@@ -853,6 +853,18 @@ final class RepositorySyncTests: XCTestCase {
     XCTAssertEqual(try git("show", ":README.md"), "aside")
     XCTAssertEqual(try stashes(), [])
 
+    // Only what is staged is different in this one.
+    try git("checkout", "--quiet", "HEAD", "--", "README.md")
+    try fixture.write("staged\n", to: "README.md")
+    try git("add", "README.md")
+    try fixture.write("initial\n", to: "README.md")
+    let staged = try stash()
+    try fixture.write("theirs\n", to: "README.md")
+    try git("commit", "--quiet", "-m", "Theirs", "README.md")
+    assertRefuses("README.md has changed since", try undo(staged))
+    try git("stash", "drop", "--quiet")
+
+    try fixture.write("again\n", to: "README.md")
     let again = try stash()
     _ = try writer.delete(stashes()[0], at: place.path, in: place.workspaces)
     assertRefuses("no longer exists", try undo(again))
