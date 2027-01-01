@@ -209,7 +209,8 @@ import XCTest
     if let event { window.sendEvent(event) }
   }
 
-  private func menu(of name: String) -> NSMenu? {
+  /// What a secondary click on an element brings up, without showing it.
+  func menu(of name: String) -> NSMenu? {
     guard let content = panel.contentView, let location = location(of: name) else { return nil }
     guard
       let click = NSEvent.mouseEvent(

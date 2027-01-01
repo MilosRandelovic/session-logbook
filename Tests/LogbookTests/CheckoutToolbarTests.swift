@@ -340,6 +340,27 @@ final class CheckoutToolsTests: XCTestCase {
     try await waitUntil { self.window.popover(with: "stash-message") == nil }
   }
 
+  func testWhatIsBegunInTheToolbarOfATabDoesNotMoveToAnotherCheckout() async throws {
+    for path in [app, work] { try Data("new\n".utf8).write(to: URL(fileURLWithPath: path + "/new.txt")) }
+    try await show(work)
+    try await window.press("tool-stash")
+    try await waitUntil { self.window.popover(with: "stash-message") != nil }
+    try tab.show(.checkout(app), in: try XCTUnwrap(model.repositories.first { $0.path == app }))
+    try await waitUntil { self.window.popover(with: "stash-message") == nil }
+  }
+
+  func testAMergeThatBeginsElsewhereIsNotCommittedIntoTheLastCommit() async throws {
+    try makeConflict()
+    try await show(work, .changes)
+    try await window.press("amend")
+    try await waitUntil { self.editor[self.work].message == "Mine" }
+    XCTAssertTrue(editor[work].isAmending)
+    XCTAssertThrowsError(try git("merge", "-q", "main", at: work))
+    await model.rescan()
+    try await window.waitFor("unfinished")
+    try await waitUntil { !self.editor[self.work].isAmending }
+  }
+
   func testAMergeThatChangesNothingIsCommittedToo() async throws {
     try commit("theirs\n", to: "README.md", "Theirs", at: app)
     try commit("mine\n", to: "README.md", "Mine", at: work)
@@ -417,6 +438,25 @@ final class CheckoutToolsTests: XCTestCase {
     try await waitUntil { !self.model.cleanupCandidates.isEmpty }
     let branch = try XCTUnwrap(model.cleanupCandidates.first { $0.kind == .branch })
     XCTAssertTrue(branch.blockers.contains("work may be protected, but config.yml couldn’t be read."), "\(branch.blockers)")
+  }
+
+  func testWithoutAReadableConfigurationNoWorktreeIsMadeForABranch() async throws {
+    try git("branch", "ready", "main")
+    for isReadable in [true, false] {
+      if !isReadable {
+        try Data("workspaces: 1\n".utf8).write(to: store.fixtureConfiguration.fileURL)
+        window.close()
+        model = makeModel()
+        await model.refresh()
+      }
+      await model.rescan()
+      open()
+      try await window.press(row("app"))
+      browser.section = .branches
+      let isEnabled = { self.window.menu(of: "branch-local:ready")?.item(withTitle: $0)?.isEnabled }
+      try await waitUntil { isEnabled("Check Out in Main Checkout") == true }
+      XCTAssertEqual(isEnabled("Check Out in New Worktree"), isReadable)
+    }
   }
 
   func testTheSpinnerIsOnTheButtonThatStartedIt() {
@@ -589,6 +629,26 @@ final class CheckoutToolsTests: XCTestCase {
       XCTAssertNil(editor[path].failure)
       XCTAssertEqual(editor[path].steps.map(\.action), [.pull], "It waits for what goes on there")
     }
+  }
+
+  func testOnlyAFewAskTheirServerAtOnce() async throws {
+    open()
+    let (started, go) = (root.appendingPathComponent("started"), root.appendingPathComponent("go"))
+    try FileManager.default.createDirectory(at: started, withIntermediateDirectories: false)
+    let server = root.appendingPathComponent("server")
+    let script = "#!/bin/sh\n: > '\(started.path)'/$$\nwhile [ ! -e '\(go.path)' ]; do sleep 0.02; done\nexec git-upload-pack \"$@\"\n"
+    FileManager.default.createFile(atPath: server.path, contents: Data(script.utf8), attributes: [.posixPermissions: 0o755])
+    try git("config", "remote.origin.uploadpack", server.path)
+    let paths = ["a", "b", "c", "d", "e", "f"].map { root.path + "/" + $0 }
+    for path in paths { try git("worktree", "add", "-q", "--detach", path) }
+    let workspace = try XCTUnwrap(model.workspaces.first)
+    let round = editor.perform(.fetch, inAll: paths.map { [$0] }, of: workspace, workspaces: model.workspaces)
+    defer { FileManager.default.createFile(atPath: go.path, contents: nil) }
+    try await waitUntil { (try? FileManager.default.contentsOfDirectory(atPath: started.path).count) ?? 0 >= 4 }
+    XCTAssertEqual(paths.filter { editor[$0].isWorking }.count, 4)
+    FileManager.default.createFile(atPath: go.path, contents: nil)
+    await round?.value
+    XCTAssertEqual(editor.rounds, [:])
   }
 
   func testAPullOfManySaysWhereItDidNotWork() async throws {
