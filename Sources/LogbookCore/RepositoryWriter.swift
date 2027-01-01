@@ -15,7 +15,7 @@ public struct RepositoryWriter: Sendable {
 
   var capture: @Sendable (_ command: Command) throws -> SubprocessOutput
   var reader: RepositoryReader
-  private let now: @Sendable () -> Date
+  let now: @Sendable () -> Date
 
   public init(runtime: LogbookRuntime) {
     reader = RepositoryReader(runtime: runtime)
@@ -69,7 +69,7 @@ public struct RepositoryWriter: Sendable {
     }
   }
 
-  private func changeIndex(at path: String, in workspaces: [WorkspaceRoot], _ change: (_ directory: OwnedDirectory) throws -> Void) throws
+  func changeIndex(at path: String, in workspaces: [WorkspaceRoot], _ change: (_ directory: OwnedDirectory) throws -> Void) throws
     -> UndoableChange
   {
     try write(path, in: workspaces) { directory in
@@ -79,9 +79,7 @@ public struct RepositoryWriter: Sendable {
     }
   }
 
-  private func index(at directory: OwnedDirectory) throws -> IndexEntries {
-    try IndexEntries(git(["ls-files", "--stage", "-z"], at: directory))
-  }
+  func index(at directory: OwnedDirectory) throws -> IndexEntries { try IndexEntries(git(["ls-files", "--stage", "-z"], at: directory)) }
 
   /// Git would stage a repository inside a folder as nothing but a link to its last commit, and discarding it would take its history along.
   private func refuseNestedRepositories(in files: [ChangedFile], at directory: OwnedDirectory) throws {
@@ -182,7 +180,7 @@ public struct RepositoryWriter: Sendable {
     }
   }
 
-  private func gitDirectory(of directory: OwnedDirectory) throws -> OwnedDirectory {
+  func gitDirectory(of directory: OwnedDirectory) throws -> OwnedDirectory {
     guard let path = GitOutput.line(from: try git(["rev-parse", "--absolute-git-dir"], at: directory)) else {
       throw RepositoryContentsParser.unreadable("folder")
     }
@@ -214,20 +212,20 @@ public struct RepositoryWriter: Sendable {
     }
   }
 
-  private func head(of directory: OwnedDirectory) throws -> String? { try resolve("HEAD", at: directory) }
+  func head(of directory: OwnedDirectory) throws -> String? { try resolve("HEAD", at: directory) }
 
-  private func resolve(_ name: String, at directory: OwnedDirectory) throws -> String? {
+  func resolve(_ name: String, at directory: OwnedDirectory) throws -> String? {
     GitOutput.line(from: try git(["rev-parse", "--verify", "--quiet", name], at: directory, acceptedStatus: 1)).flatMap {
       $0.isEmpty ? nil : $0
     }
   }
 
   /// Nil while no branch is checked out.
-  private func branch(of directory: OwnedDirectory) throws -> String? {
+  func branch(of directory: OwnedDirectory) throws -> String? {
     GitOutput.line(from: try git(["symbolic-ref", "--quiet", "HEAD"], at: directory, acceptedStatus: 1)).flatMap { $0.isEmpty ? nil : $0 }
   }
 
-  private func isOnRemote(_ commit: String, at directory: OwnedDirectory) throws -> Bool {
+  func isOnRemote(_ commit: String, at directory: OwnedDirectory) throws -> Bool {
     try !git(["for-each-ref", "--count=1", "--contains=" + commit, "refs/remotes"], at: directory).isEmpty
   }
 
@@ -237,12 +235,18 @@ public struct RepositoryWriter: Sendable {
     try write(path, in: workspaces) { directory in
       switch change.action {
       case .index(let changes):
-        if let other = try index(at: directory).firstDifference(from: changes) {
-          throw LogbookError.invalid("What is staged of \(other) has changed since, so this can’t be undone.")
-        }
-        if !changes.isEmpty { try git(["update-index", "-z", "--index-info"], input: IndexEntries.reverting(changes), at: directory) }
+        try refuseChanges(since: changes, in: directory)
+        try revert(changes, in: directory)
       case .files(let files, let folder): try putBack(files, from: folder, in: directory)
       case .lines(let part): try git(["apply", "--whitespace=nowarn", "-"], input: part, at: directory)
+      case .moved(let change): try moveBack(change, in: directory)
+      case .squashed(let tree): try unsquash(tree, in: directory)
+      case .solved(let change): try unsolve(change, in: directory)
+      case .chosen(let file, let folder, let changes): try unchoose(file, from: folder, changes, in: directory)
+      case .stashed(let stash):
+        try git(["stash", "apply", "--quiet", "--index", stash], at: directory)
+        try drop(stash, at: directory)
+      case .deletedStash(let stash, let message): try git(["stash", "store", "--message", message, stash], at: directory)
       case .commit(let created, let previous, let branch):
         guard try head(of: directory) == created, try self.branch(of: directory) == branch else {
           throw LogbookError.invalid("Another commit is checked out by now, so this one can’t be undone.")
@@ -257,7 +261,17 @@ public struct RepositoryWriter: Sendable {
     }
   }
 
-  private func putBack(_ files: [HeldFile], from folder: String, in directory: OwnedDirectory) throws {
+  func refuseChanges(since changes: [IndexEntries.Change], in directory: OwnedDirectory) throws {
+    if let other = try index(at: directory).firstDifference(from: changes) {
+      throw LogbookError.invalid("What is staged of \(other) has changed since, so this can’t be undone.")
+    }
+  }
+
+  func revert(_ changes: [IndexEntries.Change], in directory: OwnedDirectory) throws {
+    if !changes.isEmpty { try git(["update-index", "-z", "--index-info"], input: IndexEntries.reverting(changes), at: directory) }
+  }
+
+  func putBack(_ files: [HeldFile], from folder: String, in directory: OwnedDirectory) throws {
     let changed = Set(try reader.changes(at: directory).filter { !$0.isStaged }.map(\.path))
     for file in files {
       let isTaken = file.isTracked ? changed.contains(file.path) : try directory.information(at: file.path) != nil
@@ -272,26 +286,32 @@ public struct RepositoryWriter: Sendable {
 
   // MARK: Git
 
-  private func write<Value>(_ path: String, in workspaces: [WorkspaceRoot], _ body: (_ directory: OwnedDirectory) throws -> Value) throws
-    -> Value
-  { try body(RepositoryReader.open(path, in: workspaces).checkout) }
+  func write<Value>(_ path: String, in workspaces: [WorkspaceRoot], _ body: (_ directory: OwnedDirectory) throws -> Value) throws -> Value {
+    try body(RepositoryReader.open(path, in: workspaces).checkout)
+  }
 
   private static func list(_ paths: [String]) -> Data { Data(paths.flatMap { Array($0.utf8) + [0] }) }
 
-  @discardableResult private func git(
+  @discardableResult func git(
     _ arguments: [String], input: Data? = nil, at directory: OwnedDirectory, timeout: TimeInterval = 60, acceptedStatus: Int32 = 0
   ) throws -> Data {
-    let result = try capture(Command(directory: directory, arguments: arguments, input: input, timeout: timeout))
-    guard result.status == 0 || result.status == acceptedStatus else {
-      // Git says on standard output that there is nothing to commit.
-      let reasons = [result.standardError, result.standardOutput].map {
-        String(decoding: $0, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-      }
-      let reason = reasons.first { !$0.isEmpty } ?? "Git couldn’t change \(directory.url.path)."
-      throw LogbookError.invalid(
-        reason.contains("index.lock': File exists") ? "Another program is changing what is staged here. Try again in a moment." : reason)
-    }
+    let result = try run(arguments, input: input, at: directory, timeout: timeout)
+    guard result.status == 0 || result.status == acceptedStatus else { throw failure(result, at: directory) }
     return result.standardOutput
+  }
+
+  func run(_ arguments: [String], input: Data? = nil, at directory: OwnedDirectory, timeout: TimeInterval = 60) throws -> SubprocessOutput {
+    try capture(Command(directory: directory, arguments: arguments, input: input, timeout: timeout))
+  }
+
+  func failure(_ result: SubprocessOutput, at directory: OwnedDirectory) -> LogbookError {
+    // Git says on standard output that there is nothing to commit.
+    let reasons = [result.standardError, result.standardOutput].map {
+      String(decoding: $0, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    let reason = reasons.first { !$0.isEmpty } ?? "Git couldn’t change \(directory.url.path)."
+    return .invalid(
+      reason.contains("index.lock': File exists") ? "Another program is changing what is staged here. Try again in a moment." : reason)
   }
 }
 
@@ -308,6 +328,13 @@ public struct UndoableChange: Equatable, Sendable {
     /// A patch that brings the lines back.
     case lines(Data)
     case commit(String, previous: String?, branch: String?)
+    case moved(BranchMove)
+    /// What Git names everything that was staged as a whole.
+    case squashed(String)
+    case solved(SolvedConflict)
+    case chosen(HeldFile, folder: String, [IndexEntries.Change])
+    case stashed(String)
+    case deletedStash(String, message: String)
   }
 
   let action: Action

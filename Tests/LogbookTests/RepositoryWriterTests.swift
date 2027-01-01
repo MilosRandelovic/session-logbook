@@ -55,7 +55,7 @@ private extension ReaderFixture {
   }
 }
 
-private func assertRefuses(_ part: String, _ body: @autoclosure () throws -> Any?, line: UInt = #line) {
+func assertRefuses(_ part: String, _ body: @autoclosure () throws -> Any?, line: UInt = #line) {
   XCTAssertThrowsError(try body(), part, line: line) {
     XCTAssertTrue($0.localizedDescription.contains(part), $0.localizedDescription, line: line)
   }

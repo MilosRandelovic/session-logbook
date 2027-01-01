@@ -13,6 +13,10 @@ public struct RepositoryReader: Sendable {
       environment["GIT_CEILING_DIRECTORIES"] = query.directory.url.deletingLastPathComponent().path
       // In a partial clone, Git would otherwise fetch what is missing and store it in the repository.
       environment["GIT_NO_LAZY_FETCH"] = "1"
+      if let storage = query.storage {
+        environment["GIT_OBJECT_DIRECTORY"] = storage.folder.path
+        environment["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = storage.existing
+      }
       let ignored = GitDiscoveryEnvironment.ignoreSetting(for: query, runtime: runtime)
       return try SubprocessCapture(runtime: runtime).run(
         executable: URL(fileURLWithPath: "/usr/bin/git"), arguments: Self.fixedArguments + ignored + query.arguments, timeout: 20,
@@ -118,7 +122,7 @@ public struct RepositoryReader: Sendable {
     }
   }
 
-  private func count(_ revisions: [String], at directory: OwnedDirectory) throws -> Int {
+  func count(_ revisions: [String], at directory: OwnedDirectory) throws -> Int {
     let output = try git(["rev-list", "--count", "--end-of-options"] + revisions + ["--"], at: directory)
     guard let count = GitOutput.line(from: output).flatMap({ Int($0) }) else { throw RepositoryContentsParser.unreadable("commits") }
     return count
@@ -218,7 +222,7 @@ public struct RepositoryReader: Sendable {
 
   private func paths(of file: ChangedFile) -> [String] { [file.previousPath, file.path].compactMap { $0 } }
 
-  private func validate(_ commit: String) throws {
+  func validate(_ commit: String) throws {
     guard RepositoryContentsParser.isHash(commit) else { throw LogbookError.invalid("“\(commit)” isn’t a commit.") }
   }
 
@@ -239,17 +243,15 @@ public struct RepositoryReader: Sendable {
     return (checkout, ancestry)
   }
 
-  private func read<Value>(_ path: String, in workspaces: [WorkspaceRoot], _ body: (_ directory: OwnedDirectory) throws -> Value) throws
-    -> Value
-  {
+  func read<Value>(_ path: String, in workspaces: [WorkspaceRoot], _ body: (_ directory: OwnedDirectory) throws -> Value) throws -> Value {
     let (checkout, ancestry) = try Self.open(path, in: workspaces)
     let value = try body(checkout)
     guard ancestry.allSatisfy({ $0.matchesCurrentPath }) else { throw LogbookError.invalid("\(path) changed while it was being read.") }
     return value
   }
 
-  private func git(_ arguments: [String], at directory: OwnedDirectory, acceptedStatus: Int32 = 0) throws -> Data {
-    let result = try capture(GitDiscoveryQuery(directory: directory, arguments: arguments))
+  func git(_ arguments: [String], at directory: OwnedDirectory, acceptedStatus: Int32 = 0, storage: ObjectStorage? = nil) throws -> Data {
+    let result = try capture(GitDiscoveryQuery(directory: directory, arguments: arguments, storage: storage))
     // Git also ends with the accepted status when it couldn’t read something, and then prints nothing but a message.
     let hasFailed = result.standardOutput.isEmpty && !result.standardError.isEmpty
     guard result.status == 0 || (result.status == acceptedStatus && !hasFailed) else {

@@ -268,6 +268,36 @@ final class OwnedDirectory: @unchecked Sendable {
     }
   }
 
+  /// The bytes of a regular file, or nil when there is none at that path or it has more than `limit`.
+  func contents(at relativePath: String, limit: Int) throws -> Data? {
+    let (parent, name) = try parent(of: relativePath)
+    guard let information = try parent.information(named: name), information.st_mode & S_IFMT == S_IFREG, information.st_size <= limit
+    else { return nil }
+    let file = try parent.openRegularFile(named: name)
+    defer { try? file.close() }
+    return try file.readToEnd() ?? Data()
+  }
+
+  /// Puts a file with other contents and the same mode in the place of one that is there.
+  func replaceContents(at relativePath: String, with contents: Data) throws {
+    let (parent, name) = try parent(of: relativePath)
+    guard let information = try parent.information(named: name), information.st_mode & S_IFMT == S_IFREG else {
+      throw LogbookError.invalid("\(relativePath) isn’t a file any more.")
+    }
+    let temporary = ".logbook-\(UUID().uuidString)"
+    let descriptor = openat(parent.descriptor, temporary, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0o600)
+    guard descriptor >= 0 else { throw Self.posixError(operation: "Create a file in \(parent.url.path)", errorNumber: errno) }
+    do {
+      let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+      try file.write(contentsOf: contents)
+      guard fchmod(descriptor, information.st_mode & 0o7777) == 0, renameat(parent.descriptor, temporary, parent.descriptor, name) == 0
+      else { throw Self.posixError(operation: "Write \(relativePath) in \(url.path)", errorNumber: errno) }
+    } catch {
+      unlinkat(parent.descriptor, temporary, 0)
+      throw error
+    }
+  }
+
   func removeFile(at relativePath: String) throws {
     let (parent, name) = try parent(of: relativePath)
     guard unlinkat(parent.descriptor, name, 0) == 0 else {

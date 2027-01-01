@@ -1,0 +1,539 @@
+import Foundation
+import XCTest
+
+@testable import LogbookCore
+
+/// `app` and `other` are two clones of the repository `server`.
+final class RepositorySyncTests: XCTestCase {
+  private var fixture: ReaderFixture!
+  private var other: URL { fixture.root.appendingPathComponent("other") }
+  private var server: URL { fixture.root.appendingPathComponent("server.git") }
+  private var writer: RepositoryWriter { RepositoryWriter(runtime: fixtureRuntime) }
+  private var place: (path: String, workspaces: [WorkspaceRoot]) { (fixture.repository.path, [fixture.workspace]) }
+
+  override func setUpWithError() throws {
+    fixture = try ReaderFixture()
+    try runGit(["clone", "--quiet", "--bare", fixture.repository.path, server.path], at: fixture.root)
+    try runGit(["clone", "--quiet", server.path, other.path], at: fixture.root)
+    for (name, value) in [("user.name", "Other"), ("user.email", "other@example.com"), ("commit.gpgsign", "false")] {
+      try runGit(["config", name, value], at: other)
+    }
+    try git("remote", "add", "origin", server.path)
+    try git("fetch", "--quiet")
+    try git("branch", "--quiet", "--set-upstream-to=origin/main")
+  }
+  override func tearDown() { fixture.remove() }
+
+  @discardableResult private func git(_ arguments: String..., at repository: URL? = nil) throws -> String {
+    String(decoding: try fixtureGit(arguments, at: repository ?? fixture.repository), as: UTF8.self).trimmingCharacters(in: .newlines)
+  }
+  /// Somebody else’s commit, already on the server.
+  private func theirs(_ text: String, to name: String = "theirs", branch: String = "main") throws {
+    try Data(text.utf8).write(to: other.appendingPathComponent(name))
+    try git("add", "--all", at: other)
+    try git("commit", "--quiet", "-m", "Theirs", at: other)
+    try git("push", "--quiet", "origin", "HEAD:refs/heads/" + branch, at: other)
+  }
+  private func text(_ name: String) -> String? {
+    (try? Data(contentsOf: fixture.repository.appendingPathComponent(name))).map { String(decoding: $0, as: UTF8.self) }
+  }
+  private func status() throws -> [String] { try git("status", "--porcelain").split(separator: "\n").map(String.init) }
+  private func subjects(_ revision: String = "HEAD") throws -> [String] {
+    try git("log", "--format=%s", revision).split(separator: "\n").map(String.init)
+  }
+
+  private func pull() throws -> PullOutcome { try writer.pull(at: place.path, in: place.workspaces) }
+  private func push(publishing: Bool = false) throws { try writer.push(publishing: publishing, at: place.path, in: place.workspaces) }
+  private func undo(_ change: UndoableChange?) throws { try writer.undo(try XCTUnwrap(change), at: place.path, in: place.workspaces) }
+  private func merge(_ name: String, by method: MergeMethod = .merge, isRemote: Bool = false) throws -> MergeOutcome {
+    try writer.merge(.init(name: name, isRemote: isRemote), by: method, at: place.path, in: place.workspaces)
+  }
+  private func merged(_ name: String, by method: MergeMethod = .merge) throws -> UndoableChange? {
+    guard case .merged(let change) = try merge(name, by: method) else { return nil }
+    return change
+  }
+  private func preview(_ name: String) throws -> MergePreview {
+    try fixture.reader.preview(merging: fixture.hash(name), into: fixture.hash("HEAD"), at: place.path, in: place.workspaces)
+  }
+  private func unfinished() throws -> UnfinishedMerge? { try fixture.reader.unfinishedMerge(at: place.path, in: place.workspaces) }
+  private func file(_ path: String) -> ChangedFile { ChangedFile(path: path, kind: .conflicted) }
+  private func conflict(_ path: String) throws -> FileConflict {
+    try fixture.reader.conflict(in: file(path), at: place.path, in: place.workspaces)
+  }
+  private func places(_ path: String) throws -> [FileConflict.Place] {
+    guard case .places(let places) = try conflict(path) else { return [] }
+    return places
+  }
+
+  // MARK: Remotes
+
+  func testFetchingFindsWhatIsNewAndForgetsWhatIsGone() throws {
+    try theirs("new\n", branch: "feature")
+    try writer.fetch(at: place.path, in: place.workspaces)
+    XCTAssertEqual(try subjects("origin/feature").first, "Theirs")
+    try git("push", "--quiet", "origin", ":feature", at: other)
+    try writer.fetch(at: place.path, in: place.workspaces)
+    XCTAssertEqual(try git("for-each-ref", "refs/remotes/origin/feature"), "")
+  }
+
+  func testPullingTakesOverNewerCommitsAndCanBeUndone() throws {
+    XCTAssertEqual(try pull(), .upToDate)
+    try fixture.write("mine\n", to: "mine")
+    try theirs("new\n")
+    guard case .moved(let change) = try pull() else { return XCTFail("Nothing was pulled") }
+    XCTAssertEqual(text("theirs"), "new\n")
+    try undo(change)
+    XCTAssertNil(text("theirs"))
+    XCTAssertEqual(text("mine"), "mine\n", "An uncommitted file stays")
+    XCTAssertEqual(try subjects(), ["Initial commit"])
+  }
+
+  func testPullingLeavesBranchesThatDivergedAlone() throws {
+    try fixture.write("mine\n", to: "mine")
+    let mine = try fixture.commit("Mine")
+    XCTAssertEqual(try pull(), .upToDate, "Only the remote lacks something")
+    try theirs("new\n")
+    XCTAssertEqual(try pull(), .diverged(from: .init(name: "origin/main", isRemote: true)))
+    XCTAssertEqual(try fixture.hash("HEAD"), mine)
+    XCTAssertEqual(try subjects("origin/main").first, "Theirs", "It is there to be merged")
+  }
+
+  func testPullingNeedsABranchOnTheRemote() throws {
+    try theirs("new\n", branch: "feature")
+    try git("fetch", "--quiet")
+    try git("switch", "--quiet", "--create", "feature", "--track", "origin/feature")
+    try git("push", "--quiet", "origin", ":feature", at: other)
+    assertRefuses("origin/feature no longer exists", try pull())
+    try git("switch", "--quiet", "--create", "new", "--no-track")
+    assertRefuses("Publish it first", try pull())
+    assertRefuses("Publish it first", try push())
+    try git("switch", "--quiet", "--detach")
+    assertRefuses("No branch is checked out", try pull())
+    assertRefuses("No branch is checked out", try push(publishing: true))
+  }
+
+  func testPushingGoesToTheBranchThatIsFollowed() throws {
+    try git("switch", "--quiet", "--create", "local", "--track", "origin/main")
+    try fixture.write("mine\n", to: "mine")
+    try fixture.commit("Mine")
+    try push()
+    XCTAssertEqual(try git("log", "-1", "--format=%s", "main", at: server), "Mine")
+    XCTAssertEqual(try git("for-each-ref", "--format=%(refname:short)", at: server), "main", "No other branch was made")
+  }
+
+  func testPublishingMakesABranchThatIsThenFollowed() throws {
+    try git("switch", "--quiet", "--create", "feature/new")
+    try push(publishing: true)
+    XCTAssertEqual(try git("rev-parse", "--abbrev-ref", "@{upstream}"), "origin/feature/new")
+    try git("remote", "add", "aaa", server.path)
+    try git("switch", "--quiet", "--create", "another")
+    try push(publishing: true)
+    XCTAssertEqual(try git("rev-parse", "--abbrev-ref", "@{upstream}"), "origin/another")
+    try git("config", "remote.pushDefault", "aaa")
+    try git("switch", "--quiet", "--create", "third")
+    try push(publishing: true)
+    XCTAssertEqual(try git("rev-parse", "--abbrev-ref", "@{upstream}"), "aaa/third")
+    for name in ["aaa", "origin"] { try git("remote", "remove", name) }
+    assertRefuses("no remote to publish to", try push(publishing: true))
+  }
+
+  func testAPushThatIsRejectedSaysWhy() throws {
+    try fixture.write("mine\n", to: "mine")
+    try fixture.commit("Mine")
+    try theirs("new\n")
+    assertRefuses("origin/main has commits that aren’t here yet.", try push())
+    try git("fetch", "--quiet")
+    assertRefuses("origin/main has commits that aren’t here yet.", try push())
+
+    try git("reset", "--quiet", "--hard", "origin/main")
+    try fixture.commit("Mine")
+    let hook = server.appendingPathComponent("hooks/pre-receive")
+    try FileManager.default.createDirectory(at: hook.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("#!/bin/sh\necho 'Not on a Friday'\nexit 1\n".utf8).write(to: hook)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook.path)
+    assertRefuses("Not on a Friday", try push())
+  }
+
+  // MARK: Merging
+
+  /// `side` and `main` have each changed the same line of `file`, and `side` has also added a file.
+  private func makeConflict() throws {
+    try fixture.write("1\n2\n3\n4\n5\n6\n7\n8\n9\n", to: "file")
+    try fixture.commit("Before")
+    try git("switch", "--quiet", "--create", "side")
+    try fixture.write("1\nside\n3\n4\n5\n6\n7\nside too\n9\n", to: "file")
+    try fixture.write("new\n", to: "new")
+    try fixture.commit("Side")
+    try git("switch", "--quiet", "main")
+    try fixture.write("1\nmain\n3\n4\n5\n6\n7\nmain too\n9\n", to: "file")
+    try fixture.commit("Main")
+  }
+
+  /// `side` has two commits that `main` lacks, and `main` one of its own.
+  private func makeBranches() throws {
+    try git("switch", "--quiet", "--create", "side")
+    for name in ["a", "b"] {
+      try fixture.write("\(name)\n", to: name)
+      try fixture.commit("Add \(name)")
+    }
+    try git("switch", "--quiet", "main")
+    try fixture.write("main\n", to: "main")
+    try fixture.commit("Main")
+  }
+
+  func testAPreviewSaysWhatWouldConflictAndStoresNothing() throws {
+    try makeConflict()
+    let objects = { [self] in try git("count-objects", "-v") }
+    let before = try objects()
+    XCTAssertEqual(try preview("side"), MergePreview(commitCount: 1, fileCount: 2, conflicts: [.init(path: "file", placeCount: 2)]))
+    XCTAssertEqual(try objects(), before)
+    XCTAssertEqual(try status(), [])
+    XCTAssertEqual(try preview("main"), MergePreview(commitCount: 0, fileCount: 0, isFastForward: true))
+    try git("switch", "--quiet", "--create", "behind", "HEAD~1")
+    XCTAssertEqual(try preview("side"), MergePreview(commitCount: 1, fileCount: 2, isFastForward: true))
+
+    try git("rm", "--quiet", "file")
+    try fixture.commit("Delete")
+    XCTAssertEqual(try preview("side").conflicts, [.init(path: "file", placeCount: nil)])
+  }
+
+  func testMergingCanBeUndoneUntilItIsPushed() throws {
+    try makeBranches()
+    let before = try fixture.hash("HEAD")
+    try fixture.write("mine\n", to: "mine")
+    try git("tag", "side", "main")
+    var change = try merged("side")
+    XCTAssertEqual(try subjects().first, "Merge branch 'side'", "And not the tag of that name")
+    XCTAssertEqual(text("a"), "a\n")
+    try undo(change)
+    XCTAssertEqual(try fixture.hash("HEAD"), before)
+    XCTAssertEqual(try status(), ["?? mine"])
+    assertRefuses("Another commit is checked out", try undo(change))
+
+    change = try merged("side")
+    try push()
+    assertRefuses("on a remote already", try undo(change))
+    assertRefuses("has all commits of side already", try merge("side"))
+    assertRefuses("gone no longer exists", try merge("gone"))
+  }
+
+  func testMergingWithoutOwnCommitsMovesTheBranchOn() throws {
+    try makeBranches()
+    try git("push", "--quiet", "origin", "side")
+    try git("switch", "--quiet", "--create", "behind", "side~2")
+    let change = try merged("side")
+    XCTAssertEqual(try fixture.hash("HEAD"), try fixture.hash("refs/heads/side"))
+    try undo(change)
+    XCTAssertEqual(try fixture.hash("HEAD"), try fixture.hash("side~2"), "That the commit is on a remote doesn’t matter")
+  }
+
+  func testRebasingMakesOwnCommitsAgain() throws {
+    try makeBranches()
+    let before = try fixture.hash("HEAD")
+    let change = try merged("side", by: .rebase)
+    XCTAssertEqual(try subjects(), ["Main", "Add b", "Add a", "Initial commit"])
+    try undo(change)
+    XCTAssertEqual(try fixture.hash("HEAD"), before)
+    try push()
+    assertRefuses("are on a remote already", try merge("side", by: .rebase))
+  }
+
+  func testRebasingStopsWhereAMergeWouldHaveConflicts() throws {
+    try makeConflict()
+    let before = try fixture.hash("HEAD")
+    assertRefuses("Merge instead, and solve them all at once.", try merge("side", by: .rebase))
+    XCTAssertEqual(try fixture.hash("HEAD"), before)
+    XCTAssertEqual(try git("symbolic-ref", "HEAD"), "refs/heads/main")
+    XCTAssertNil(try unfinished())
+    try fixture.write("mine\n", to: "file")
+    assertRefuses("You have unstaged changes", try merge("side", by: .rebase))
+  }
+
+  func testSquashingStagesEverythingWithAMessage() throws {
+    try makeBranches()
+    guard case .staged(let change, let message) = try merge("side", by: .squash) else { return XCTFail("Nothing was staged") }
+    XCTAssertEqual(message, "Merge side\n\n- Add a\n- Add b")
+    XCTAssertEqual(try status(), ["A  a", "A  b"])
+    try fixture.write("more\n", to: "c")
+    try git("add", "c")
+    assertRefuses("has changed since", try undo(change))
+    try git("reset", "--quiet", "c")
+    try undo(change)
+    XCTAssertEqual(try status(), ["?? c"])
+
+    try git("branch", "one", "side~1")
+    guard case .staged(_, let single) = try merge("one", by: .squash) else { return XCTFail("Nothing was staged") }
+    XCTAssertEqual(single, "Add a")
+  }
+
+  func testAMergeThatAHookRefusesIsNotTakenForAConflict() throws {
+    try makeBranches()
+    let hook = fixture.repository.appendingPathComponent(".git/hooks/pre-merge-commit")
+    try FileManager.default.createDirectory(at: hook.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("#!/bin/sh\necho 'No merges' >&2\nexit 1\n".utf8).write(to: hook)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook.path)
+    assertRefuses("No merges", try merge("side"))
+  }
+
+  // MARK: Conflicts
+
+  func testConflictsAreSolvedOneByOne() throws {
+    try makeConflict()
+    XCTAssertEqual(try merge("side"), .conflicts)
+    XCTAssertEqual(try unfinished(), UnfinishedMerge(kind: .merge, source: "side", message: "Merge branch 'side'"))
+    let found = try places("file")
+    XCTAssertEqual(found, [.init(line: 2, ours: ["main"], theirs: ["side"]), .init(line: 12, ours: ["main too"], theirs: ["side too"])])
+    let solve = { [self] (place: FileConflict.Place, choice: ConflictChoice) in
+      try writer.solve(place, with: choice, in: file("file"), at: self.place.path, in: self.place.workspaces)
+    }
+    let first = try solve(found[0], .both)
+    XCTAssertEqual(try places("file").map(\.line), [9])
+    XCTAssertEqual(try fixture.reader.solvedConflicts(at: place.path, in: place.workspaces), [])
+    assertRefuses("has changed in the meantime", try solve(found[0], .ours))
+    let second = try solve(try places("file")[0], .theirs)
+    XCTAssertEqual(text("file"), "1\nmain\nside\n3\n4\n5\n6\n7\nside too\n9\n")
+    XCTAssertEqual(try status(), ["M  file", "A  new"], "It is staged once nothing is left to solve")
+    XCTAssertEqual(try fixture.reader.solvedConflicts(at: place.path, in: place.workspaces), ["file"])
+    assertRefuses("is solved already", try conflict("file"))
+
+    try undo(second)
+    XCTAssertEqual(try places("file").map(\.line), [9])
+    XCTAssertEqual(try status(), ["UU file", "A  new"])
+    try undo(first)
+    XCTAssertEqual(try places("file"), found)
+    try writer.cancel(try XCTUnwrap(unfinished()), at: place.path, in: place.workspaces)
+    XCTAssertEqual(try status(), [])
+    XCTAssertNil(try unfinished())
+  }
+
+  func testUndoingASolvedConflictKeepsWhatWasWrittenSince() throws {
+    try makeConflict()
+    _ = try merge("side")
+    let url = fixture.repository.appendingPathComponent("file")
+    try FileManager.default.setAttributes([.posixPermissions: 0o754], ofItemAtPath: url.path)
+    let change = try writer.solve(places("file")[0], with: .ours, in: file("file"), at: place.path, in: place.workspaces)
+    XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int, 0o754)
+    try fixture.write("by hand\n", to: "file")
+    XCTAssertEqual(try conflict("file"), .edited)
+    assertRefuses("has changed since", try undo(change))
+    XCTAssertEqual(text("file"), "by hand\n")
+  }
+
+  func testAWholeFileIsChosenWhereLinesCannotBe() throws {
+    try fixture.write(Data([0, 1]), to: "picture")
+    for name in ["ours gone", "theirs gone"] { try fixture.write("before\n", to: name) }
+    try fixture.commit("Before")
+    try git("switch", "--quiet", "--create", "side")
+    try fixture.write(Data([0, 2]), to: "picture")
+    try fixture.write("side\n", to: "ours gone")
+    try git("rm", "--quiet", "theirs gone")
+    try fixture.commit("Side")
+    try git("switch", "--quiet", "main")
+    try fixture.write(Data([0, 3]), to: "picture")
+    try fixture.write("main\n", to: "theirs gone")
+    try git("rm", "--quiet", "ours gone")
+    try fixture.commit("Main")
+    XCTAssertEqual(try merge("side"), .conflicts)
+    let before = try status()
+    XCTAssertEqual(try conflict("picture"), .whole(hasOurs: true, hasTheirs: true))
+    XCTAssertEqual(try conflict("ours gone"), .whole(hasOurs: false, hasTheirs: true))
+    XCTAssertEqual(try conflict("theirs gone"), .whole(hasOurs: true, hasTheirs: false))
+
+    let choose = { [self] (side: FileConflict.Side, name: String) in
+      try writer.choose(side, for: file(name), at: place.path, in: place.workspaces)
+    }
+    try fixture.write("by hand\n", to: "ours gone")
+    for (side, name, result) in [
+      (FileConflict.Side.theirs, "picture", "\0\u{2}"), (.ours, "picture", "\0\u{3}"), (.ours, "ours gone", nil),
+      (.theirs, "ours gone", "side\n"), (.ours, "theirs gone", "main\n"), (.theirs, "theirs gone", nil),
+    ] {
+      let kept = text(name)
+      let change = try choose(side, name)
+      XCTAssertEqual(text(name), result, name)
+      XCTAssertFalse(try status().contains { $0.hasSuffix(name) && "UD".contains($0.prefix(2).last ?? " ") }, name)
+      assertRefuses("is solved already", try choose(.ours, name))
+      try undo(change)
+      XCTAssertEqual(text(name), kept, name)
+      XCTAssertEqual(try status(), before, name)
+    }
+  }
+
+  func testMarksAreReadAsGitWritesThem() {
+    let read = { (text: String) in ConflictedText(Data(text.utf8)).shown }
+    XCTAssertEqual(
+      read("a\r\n<<<<<<< HEAD\r\nb\r\n||||||| 1234567\r\nold\r\n=======\r\n>>>>>>> side\r\n"), [.init(line: 2, ours: ["b\r"], theirs: [])],
+      "With what both had before")
+    for text in ["<<<<<<< HEAD\na\n", "a\n=======\nb\n>>>>>>> side\n", "<<<<<<<< a\n=======\n>>>>>>>> b\n", "<<<<<<< a\n>>>>>>> b\n"] {
+      XCTAssertEqual(read(text), [], text)
+    }
+    XCTAssertEqual(read("<<<<<<< a\n=======\n>>>>>>> b\nHeading\n=======\n>>>>>>> quoted\n").map(\.line), [1])
+    XCTAssertEqual(read("<<<<<<< a\nx\n<<<<<<< b\ny\n=======\n>>>>>>> c").map(\.line), [3])
+    let text = ConflictedText(Data("<<<<<<<\na\n||||||| b\nold\n=======\nc\n>>>>>>> d".utf8))
+    XCTAssertEqual([ConflictChoice.ours, .theirs, .both].map { text.solving(0, with: $0) }, ["a", "c", "a\nc"].map { Data($0.utf8) })
+  }
+
+  func testOtherUnfinishedWorkIsRecognizedAndCancelled() throws {
+    try makeConflict()
+    let side = try fixture.hash("side")
+    let before = try fixture.hash("HEAD")
+    for (command, kind) in [("cherry-pick", UnfinishedMerge.Kind.cherryPick), ("rebase", .rebase), ("merge --squash", .squash)] {
+      XCTAssertThrowsError(try fixtureGit(command.split(separator: " ").map(String.init) + ["side"], at: fixture.repository))
+      let unfinished = try XCTUnwrap(unfinished(), command)
+      XCTAssertEqual(unfinished.kind, kind)
+      if kind == .cherryPick { XCTAssertEqual(unfinished, .init(kind: kind, source: String(side.prefix(7)), message: "Side")) }
+      try writer.cancel(unfinished, at: place.path, in: place.workspaces)
+      XCTAssertEqual(try fixture.hash("HEAD"), before, command)
+      XCTAssertEqual(try status(), [], command)
+    }
+    try fixture.write("later\n", to: "file")
+    try fixture.commit("Later")
+    XCTAssertThrowsError(try fixtureGit(["revert", "HEAD~1"], at: fixture.repository))
+    let unfinished = try XCTUnwrap(unfinished())
+    XCTAssertEqual(unfinished.kind, .revert)
+    try writer.cancel(unfinished, at: place.path, in: place.workspaces)
+    XCTAssertEqual(try status(), [])
+  }
+
+  // MARK: Branches
+
+  private func createBranch(_ name: String, from start: Branch.Reference = .init(name: "main"), _ destination: BranchDestination) throws {
+    try writer.createBranch(name, from: start, checkedOut: destination, at: place.path, in: place.workspaces)
+  }
+
+  private func checkOut(_ name: String, _ destination: BranchDestination) throws {
+    try writer.checkOut(name, destination, at: place.path, in: place.workspaces)
+  }
+
+  func testBranchesAreMadeWhereTheyAreWanted() throws {
+    try fixture.write("mine\n", to: "mine")
+    try createBranch("quiet", .nowhere)
+    XCTAssertEqual(try git("branch", "--show-current"), "main")
+    try createBranch("here", from: .init(name: "origin/main", isRemote: true), .here)
+    XCTAssertEqual(try git("branch", "--show-current"), "here")
+    XCTAssertEqual(text("mine"), "mine\n")
+    XCTAssertEqual(try git("for-each-ref", "--format=%(upstream)", "refs/heads/here", "refs/heads/quiet"), "", "Neither follows a branch")
+    for name in ["-f", "a..b", "@{-1}", "", "a b"] { assertRefuses("can’t be the name of a branch", try createBranch(name, .nowhere)) }
+    assertRefuses("already exists", try createBranch("quiet", .nowhere))
+
+    try theirs("new\n", branch: "feature/x")
+    try git("fetch", "--quiet")
+    try createBranch("feature/x", from: .init(name: "origin/feature/x", isRemote: true), .nowhere)
+    XCTAssertEqual(try git("rev-parse", "--abbrev-ref", "feature/x@{upstream}"), "origin/feature/x")
+    try checkOut("feature/x", .here)
+    XCTAssertEqual(text("theirs"), "new\n")
+    assertRefuses("invalid reference: gone", try checkOut("gone", .here))
+
+    try checkOut("quiet", .worktree(folder: ".trees", name: "quiet"))
+    XCTAssertEqual(try git("branch", "--show-current", at: fixture.repository.appendingPathComponent(".trees/quiet")), "quiet")
+    assertRefuses("already used by worktree", try checkOut("quiet", .here))
+  }
+
+  func testAWorktreeInsideTheRepositoryIsNoChangeOfIt() throws {
+    try createBranch("feature/one", .worktree(folder: ".work[1]/trees", name: "one"))
+    try createBranch("two", .worktree(folder: ".work[1]/trees", name: "two"))
+    XCTAssertEqual(try status(), [])
+    let exclude = try String(contentsOf: fixture.repository.appendingPathComponent(".git/info/exclude"), encoding: .utf8)
+    XCTAssertEqual(exclude.components(separatedBy: "trees").count, 2, "It is noted once")
+    XCTAssertEqual(try git("branch", "--show-current", at: fixture.repository.appendingPathComponent(".work[1]/trees/one")), "feature/one")
+
+    try writer.createBranch(
+      "from-another", from: .init(name: "two"), checkedOut: .worktree(folder: ".work[1]/trees", name: "three"),
+      at: place.path + "/.work[1]/trees/two", in: place.workspaces)
+    XCTAssertTrue(
+      FileManager.default.fileExists(atPath: place.path + "/.work[1]/trees/three/README.md"), "Worktrees don’t go into each other")
+
+    try fixture.write("/ignored/\n", to: ".gitignore")
+    try fixture.commit("Ignore")
+    try createBranch("four", .worktree(folder: "ignored", name: "four"))
+    XCTAssertFalse(
+      try String(contentsOf: fixture.repository.appendingPathComponent(".git/info/exclude"), encoding: .utf8).contains("ignored"))
+    let outside = fixture.root.appendingPathComponent("outside").path
+    try createBranch("five", .worktree(folder: outside, name: "five"))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: outside + "/five/README.md"))
+  }
+
+  // MARK: Stashes
+
+  private func stashes() throws -> [Stash] { try fixture.reader.stashes(at: place.path, in: place.workspaces) }
+  private func stash(_ message: String = "") throws -> UndoableChange { try writer.stash(message, at: place.path, in: place.workspaces) }
+
+  func testChangesArePutAsideAndComeBack() throws {
+    assertRefuses("nothing to put aside", try stash())
+    try fixture.write("changed\n", to: "README.md")
+    try fixture.write("new\n", to: "new")
+    try git("add", "README.md")
+    let change = try stash("Try it")
+    XCTAssertEqual(try status(), [])
+    XCTAssertEqual(try stashes().map(\.message), ["Try it"])
+    assertRefuses("nothing to put aside", try stash())
+    try undo(change)
+    XCTAssertEqual(try status(), ["M  README.md", "?? new"])
+    XCTAssertEqual(try stashes(), [])
+  }
+
+  func testAStashIsAppliedAndDeleted() throws {
+    for name in ["first", "second", "third"] {
+      try fixture.write("\(name)\n", to: "README.md")
+      _ = try stash(name)
+    }
+    let second = try stashes()[1]
+    XCTAssertEqual(try writer.apply(second, deleting: false, at: place.path, in: place.workspaces), .applied)
+    XCTAssertEqual(text("README.md"), "second\n")
+    assertRefuses("would be overwritten", try writer.apply(stashes()[0], deleting: true, at: place.path, in: place.workspaces))
+    XCTAssertEqual(try stashes().count, 3)
+    try git("checkout", "--quiet", "README.md")
+    XCTAssertEqual(try writer.apply(second, deleting: true, at: place.path, in: place.workspaces), .applied)
+    XCTAssertEqual(try stashes().map(\.message), ["third", "first"])
+    let change = try writer.delete(try stashes()[1], at: place.path, in: place.workspaces)
+    XCTAssertEqual(try stashes().map(\.message), ["third"])
+    try undo(change)
+    XCTAssertEqual(try stashes().map(\.message), ["first", "third"])
+    assertRefuses("no longer exists", try writer.delete(second, at: place.path, in: place.workspaces))
+  }
+
+  func testAStashThatConflictsStays() throws {
+    try fixture.write("aside\n", to: "README.md")
+    try git("add", "README.md")
+    _ = try stash()
+    try fixture.write("later\n", to: "README.md")
+    try fixture.commit("Later")
+    XCTAssertEqual(try writer.apply(stashes()[0], deleting: true, at: place.path, in: place.workspaces), .conflicts)
+    XCTAssertEqual(try stashes().count, 1)
+    XCTAssertEqual(try places("README.md").map(\.theirs), [["aside"]])
+  }
+
+  func testStagedChangesThatNoLongerFitComeBackUnstaged() throws {
+    try fixture.write("1\n2\n3\n4\n5\n6\n7\n8\n9\n", to: "file")
+    try fixture.commit("Before")
+    try fixture.write("1\n2\n3\n4\n5\n6\n7\n8\nnine\n", to: "file")
+    try git("add", "file")
+    _ = try stash()
+    try fixture.write("one\n2\n3\n4\n5\n6\n7\n8\n9\n", to: "file")
+    XCTAssertThrowsError(try writer.apply(stashes()[0], deleting: false, at: place.path, in: place.workspaces))
+    try fixture.commit("Later")
+    XCTAssertEqual(try writer.apply(stashes()[0], deleting: false, at: place.path, in: place.workspaces), .applied)
+    XCTAssertEqual(text("file"), "one\n2\n3\n4\n5\n6\n7\n8\nnine\n")
+  }
+
+  func testAStashThatAnotherProgramMovedIsNotMistakenForIt() throws {
+    for name in ["first", "second"] {
+      try fixture.write("\(name)\n", to: "README.md")
+      _ = try stash(name)
+    }
+    let wanted = try stashes()[0]
+    var writer = writer
+    let capture = writer.capture
+    let (repository, pushed) = (fixture.repository, LockedValues<Bool>())
+    writer.capture = { command in
+      if command.arguments.starts(with: ["stash", "drop"]), pushed.values.isEmpty {
+        pushed.append(true)
+        try Data("theirs\n".utf8).write(to: repository.appendingPathComponent("README.md"))
+        try runGit(["stash", "push", "--quiet", "--message", "theirs"], at: repository)
+      }
+      return try capture(command)
+    }
+    assertRefuses("Another program is changing the stashes", try writer.delete(wanted, at: place.path, in: place.workspaces))
+    XCTAssertEqual(try stashes().count, 3, "The other one was put back")
+    XCTAssertTrue(try stashes().contains { $0.id == wanted.id })
+  }
+}

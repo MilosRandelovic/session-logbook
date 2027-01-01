@@ -1,0 +1,235 @@
+import Darwin
+import Foundation
+
+/// A merge, or something like it, that waits for conflicts to be solved or for its commit.
+public struct UnfinishedMerge: Equatable, Sendable {
+  public enum Kind: Sendable { case merge, cherryPick, revert, rebase, squash }
+
+  public let kind: Kind
+  /// The branch or commit that is being merged, when Git says so.
+  public let source: String?
+  /// What Git suggests for the commit.
+  public let message: String
+
+  public init(kind: Kind, source: String?, message: String) {
+    self.kind = kind
+    self.source = source
+    self.message = message
+  }
+}
+
+/// What keeps Git from merging a file by itself.
+public enum FileConflict: Equatable, Sendable {
+  public enum Side: Sendable { case ours, theirs }
+
+  /// The same lines were changed on both sides.
+  public struct Place: Equatable, Sendable {
+    /// Where it starts in the file, counted from 1.
+    public let line: Int
+    public let ours: [String]
+    public let theirs: [String]
+
+    public init(line: Int, ours: [String], theirs: [String]) {
+      self.line = line
+      self.ours = ours
+      self.theirs = theirs
+    }
+  }
+
+  case places([Place])
+  /// It has no marks of Git in it any more.
+  case edited
+  /// Only one of the two files can be used. A side that deleted it has none.
+  case whole(hasOurs: Bool, hasTheirs: Bool)
+}
+
+public enum ConflictChoice: Sendable { case ours, theirs, both }
+
+/// A file with the marks that Git leaves around what it couldn’t merge. It keeps every byte.
+struct ConflictedText {
+  struct Place {
+    /// All of its lines, with the marks.
+    let range: Range<Int>
+    let ours: Range<Int>
+    let theirs: Range<Int>
+  }
+
+  let lines: [Data]
+  private(set) var places: [Place] = []
+
+  /// Marks that don’t belong together are text to this, as they are to Git.
+  init(_ contents: Data) {
+    lines = contents.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false).map { Data($0) }
+    var (start, base, middle): (Int?, Int?, Int?) = (nil, nil, nil)
+    for (index, line) in lines.enumerated() {
+      switch Self.mark(line) {
+      case UInt8(ascii: "<"): (start, base, middle) = (index, nil, nil)
+      case UInt8(ascii: "|") where start != nil && middle == nil: base = index
+      case UInt8(ascii: "=") where start != nil && middle == nil: middle = index
+      case UInt8(ascii: ">"):
+        if let start, let middle {
+          places.append(Place(range: start..<(index + 1), ours: (start + 1)..<(base ?? middle), theirs: (middle + 1)..<index))
+        }
+        (start, base, middle) = (nil, nil, nil)
+      default: break
+      }
+    }
+  }
+
+  private static func mark(_ line: Data) -> UInt8? {
+    guard let first = line.first, "<|=>".utf8.contains(first), line.prefix(7).count == 7, line.prefix(7).allSatisfy({ $0 == first }) else {
+      return nil
+    }
+    let next = line.dropFirst(7).first
+    return next == nil || next == UInt8(ascii: " ") || next == UInt8(ascii: "\r") ? first : nil
+  }
+
+  var shown: [FileConflict.Place] {
+    places.map { place in
+      let text = { (range: Range<Int>) in lines[range].map { String(decoding: $0, as: UTF8.self) } }
+      return .init(line: place.range.lowerBound + 1, ours: text(place.ours), theirs: text(place.theirs))
+    }
+  }
+
+  func solving(_ index: Int, with choice: ConflictChoice) -> Data {
+    let place = places[index]
+    let chosen =
+      switch choice {
+      case .ours: Array(lines[place.ours])
+      case .theirs: Array(lines[place.theirs])
+      case .both: Array(lines[place.ours]) + lines[place.theirs]
+      }
+    return Data((lines[..<place.range.lowerBound] + chosen + lines[place.range.upperBound...]).joined(separator: Data("\n".utf8)))
+  }
+}
+
+/// What solving a part of a conflict did to the file, and to what is staged once it was the last part.
+struct SolvedConflict: Equatable, Sendable {
+  let path: String
+  let before: Data
+  let after: Data
+  let index: [IndexEntries.Change]
+}
+
+private let largestConflict = 4 * 1_024 * 1_024
+
+extension RepositoryReader {
+  /// Nil when nothing is unfinished.
+  public func unfinishedMerge(at path: String, in workspaces: [WorkspaceRoot]) throws -> UnfinishedMerge? {
+    try read(path, in: workspaces) { directory in
+      guard let location = GitOutput.line(from: try git(["rev-parse", "--absolute-git-dir"], at: directory)) else {
+        throw RepositoryContentsParser.unreadable("folder")
+      }
+      let folder = try OwnedDirectory.open(path: location)
+      let text = { (name: String) in try folder.contents(at: name, limit: largestConflict).map { String(decoding: $0, as: UTF8.self) } }
+      // Git’s own remarks come last. They would be part of the message when it isn’t edited by an editor that Git started.
+      let message = try text("MERGE_MSG")?.split(separator: "\n", omittingEmptySubsequences: false).prefix { !$0.hasPrefix("# Conflicts:") }
+        .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+      if try ["rebase-merge", "rebase-apply"].contains(where: { try folder.information(named: $0) != nil }) {
+        return UnfinishedMerge(kind: .rebase, source: nil, message: message ?? "")
+      }
+      for (name, kind) in [("MERGE_HEAD", UnfinishedMerge.Kind.merge), ("CHERRY_PICK_HEAD", .cherryPick), ("REVERT_HEAD", .revert)] {
+        guard let commit = try text(name)?.split(separator: "\n").first else { continue }
+        let quoted = kind == .merge ? message?.split(separator: "\n").first?.split(separator: "'", omittingEmptySubsequences: false) : nil
+        let source = quoted.flatMap { $0.count > 2 ? String($0[1]) : nil }
+        return UnfinishedMerge(kind: kind, source: source ?? String(commit.prefix(7)), message: message ?? "")
+      }
+      guard try folder.information(named: "SQUASH_MSG") != nil else { return nil }
+      return UnfinishedMerge(kind: .squash, source: nil, message: "")
+    }
+  }
+
+  /// The files of an unfinished merge whose conflicts are solved.
+  public func solvedConflicts(at path: String, in workspaces: [WorkspaceRoot]) throws -> Set<String> {
+    try read(path, in: workspaces) { directory in
+      let output = try git(["ls-files", "--resolve-undo", "-z"], at: directory)
+      return Set(RepositoryContentsParser.paths(output).compactMap { $0.split(separator: "\t", maxSplits: 1).last.map(String.init) })
+    }
+  }
+
+  public func conflict(in file: ChangedFile, at path: String, in workspaces: [WorkspaceRoot]) throws -> FileConflict {
+    try read(path, in: workspaces) { directory in try conflict(in: file, at: directory).shown }
+  }
+
+  func conflict(in file: ChangedFile, at directory: OwnedDirectory) throws -> (shown: FileConflict, text: ConflictedText?) {
+    let entries = RepositoryContentsParser.paths(try git(["ls-files", "--unmerged", "-z", "--", file.path], at: directory))
+    let stages = Set(entries.compactMap { $0.split(separator: "\t").first?.last })
+    guard !stages.isEmpty else { throw LogbookError.invalid("The conflict in \(file.path) is solved already.") }
+    let whole = FileConflict.whole(hasOurs: stages.contains("2"), hasTheirs: stages.contains("3"))
+    guard stages.isSuperset(of: ["2", "3"]), let contents = try directory.contents(at: file.path, limit: largestConflict),
+      !contents.prefix(8_000).contains(0)
+    else { return (whole, nil) }
+    let text = ConflictedText(contents)
+    return (text.places.isEmpty ? .edited : .places(text.shown), text)
+  }
+}
+
+extension RepositoryWriter {
+  /// Puts the chosen lines in the place of a conflict. Once no other is left in the file, it is staged as solved.
+  public func solve(
+    _ place: FileConflict.Place, with choice: ConflictChoice, in file: ChangedFile, at path: String, in workspaces: [WorkspaceRoot]
+  ) throws -> UndoableChange {
+    try write(path, in: workspaces) { directory in
+      guard let text = try reader.conflict(in: file, at: directory).text, let index = text.shown.firstIndex(of: place) else {
+        throw LogbookError.invalid("\(file.path) has changed in the meantime. Look at it again first.")
+      }
+      let (before, after) = (Data(text.lines.joined(separator: Data("\n".utf8))), text.solving(index, with: choice))
+      try directory.replaceContents(at: file.path, with: after)
+      guard text.places.count == 1 else { return UndoableChange(.solved(.init(path: file.path, before: before, after: after, index: []))) }
+      let entries = try self.index(at: directory)
+      try git(["add", "--", file.path], at: directory)
+      let changes = entries.changes(to: try self.index(at: directory))
+      return UndoableChange(.solved(.init(path: file.path, before: before, after: after, index: changes)))
+    }
+  }
+
+  /// Uses the whole file of one side, or deletes it when that side did.
+  public func choose(_ side: FileConflict.Side, for file: ChangedFile, at path: String, in workspaces: [WorkspaceRoot]) throws
+    -> UndoableChange
+  {
+    try write(path, in: workspaces) { directory in
+      // It can also be a folder by now, or have been edited into something that is neither side.
+      guard case (let hasOurs, let hasTheirs)? = try sides(of: file, at: directory) else {
+        throw LogbookError.invalid("The conflict in \(file.path) is solved already.")
+      }
+      let before = try index(at: directory)
+      let held = HeldFile(
+        path: file.path, wasThere: try directory.information(at: file.path) != nil, isTracked: side == .ours ? hasOurs : hasTheirs)
+      let store = DiscardedFiles(checkout: directory, gitDirectory: try gitDirectory(of: directory), startingAt: now())
+      if held.wasThere { try store.take(file.path) }
+      do {
+        if held.isTracked {
+          try git(["checkout", "--quiet", side == .ours ? "--ours" : "--theirs", "--", file.path], at: directory)
+          try git(["add", "--", file.path], at: directory)
+        } else {
+          try git(["update-index", "--force-remove", "--", file.path], at: directory)
+        }
+      } catch {
+        if held.wasThere { try? store.putBack(file.path, replacing: true) }
+        throw error
+      }
+      return UndoableChange(.chosen(held, folder: store.name, before.changes(to: try index(at: directory))))
+    }
+  }
+
+  private func sides(of file: ChangedFile, at directory: OwnedDirectory) throws -> (hasOurs: Bool, hasTheirs: Bool)? {
+    let entries = RepositoryContentsParser.paths(try git(["ls-files", "--unmerged", "-z", "--", file.path], at: directory))
+    let stages = Set(entries.compactMap { $0.split(separator: "\t").first?.last })
+    return stages.isEmpty ? nil : (stages.contains("2"), stages.contains("3"))
+  }
+
+  func unsolve(_ change: SolvedConflict, in directory: OwnedDirectory) throws {
+    try refuseChanges(since: change.index, in: directory)
+    guard try directory.contents(at: change.path, limit: change.after.count) == change.after else {
+      throw LogbookError.invalid("\(change.path) has changed since, so this can’t be undone.")
+    }
+    try directory.replaceContents(at: change.path, with: change.before)
+    try revert(change.index, in: directory)
+  }
+
+  func unchoose(_ file: HeldFile, from folder: String, _ changes: [IndexEntries.Change], in directory: OwnedDirectory) throws {
+    try refuseChanges(since: changes, in: directory)
+    try putBack([file], from: folder, in: directory)
+    try revert(changes, in: directory)
+  }
+}

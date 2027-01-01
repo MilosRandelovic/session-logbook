@@ -761,6 +761,14 @@ public struct GitDiscovery: Sendable {
 struct GitDiscoveryQuery: Sendable {
   let directory: OwnedDirectory
   let arguments: [String]
+  /// Where Git keeps what it has to store for the answer, in place of the repository.
+  var storage: ObjectStorage?
+}
+
+struct ObjectStorage: Sendable {
+  let folder: URL
+  /// The objects of the repository.
+  let existing: String
 }
 
 // Paths retain the established normalization policy; opaque Git branch bytes do not use String's canonical equality.

@@ -1,0 +1,224 @@
+import Foundation
+
+/// A branch that now ends at another commit.
+struct BranchMove: Equatable, Sendable {
+  let from: String
+  let to: String
+  let branch: String?
+  /// It was moved to a commit that somebody else made, so that it doesn’t matter when that is on a remote.
+  let wasThereBefore: Bool
+}
+
+public enum PullOutcome: Equatable, Sendable {
+  case upToDate
+  /// Nil when there was no commit to go back to.
+  case moved(UndoableChange?)
+  /// Both have commits that the other lacks, so this branch has to be merged.
+  case diverged(from: Branch.Reference)
+}
+
+// A server can take its time, and a hook can run the tests before a push.
+private let networkTimeout: TimeInterval = 1_800
+
+/// What is exchanged with remotes.
+extension RepositoryWriter {
+  /// Finds out what is new on every remote, and forgets the branches that are gone there.
+  public func fetch(at path: String, in workspaces: [WorkspaceRoot]) throws {
+    _ = try write(path, in: workspaces) { directory in
+      try git(["fetch", "--quiet", "--all", "--prune"], at: directory, timeout: networkTimeout)
+    }
+  }
+
+  /// Takes over the newer commits of the branch that the checked out one follows, unless they have to be merged.
+  public func pull(at path: String, in workspaces: [WorkspaceRoot]) throws -> PullOutcome {
+    try write(path, in: workspaces) { directory in
+      let (branch, upstream) = try followed(at: directory)
+      try git(["fetch", "--quiet", "--prune", upstream.remote], at: directory, timeout: networkTimeout)
+      guard let tip = try resolve("@{upstream}", at: directory) else {
+        throw LogbookError.invalid("\(upstream.name) no longer exists on \(upstream.remote).")
+      }
+      let head = try head(of: directory)
+      if let head {
+        if try isAncestor(tip, of: head, at: directory) { return .upToDate }
+        guard try isAncestor(head, of: tip, at: directory) else {
+          return .diverged(from: .init(name: upstream.name, isRemote: upstream.remote != "."))
+        }
+      }
+      try git(["merge", "--quiet", "--ff-only", tip], at: directory)
+      return .moved(head.map { UndoableChange(.moved(.init(from: $0, to: tip, branch: branch, wasThereBefore: true))) })
+    }
+  }
+
+  /// Sends the commits of the checked out branch to the one it follows, or to one of its own name that it then follows.
+  public func push(publishing: Bool = false, at path: String, in workspaces: [WorkspaceRoot]) throws {
+    try write(path, in: workspaces) { directory in
+      let (destination, arguments): (String, [String])
+      if publishing {
+        guard let branch = try branch(of: directory) else { throw Self.noBranch }
+        let remote = try publishingRemote(at: directory)
+        (destination, arguments) = (remote, ["--set-upstream", remote, "\(branch):\(branch)"])
+      } else {
+        let (branch, upstream) = try followed(at: directory)
+        (destination, arguments) = (upstream.name, [upstream.remote, "\(branch):\(upstream.reference)"])
+      }
+      let result = try run(["push", "--porcelain"] + arguments, at: directory, timeout: networkTimeout)
+      guard result.status != 0 else { return }
+      // One line for the branch: its flag, its two names and what became of it.
+      let isRejected = result.standardOutput.split(separator: UInt8(ascii: "\n")).contains {
+        $0.first == UInt8(ascii: "!") && String(decoding: $0, as: UTF8.self).contains("\t[rejected]")
+      }
+      guard !isRejected else { throw LogbookError.invalid("\(destination) has commits that aren’t here yet. Pull them first.") }
+      throw failure(result, at: directory)
+    }
+  }
+
+  static var noBranch: LogbookError { .invalid("No branch is checked out here.") }
+
+  private struct Followed {
+    let remote: String
+    /// What the remote calls it.
+    let reference: String
+    let name: String
+  }
+
+  private func followed(at directory: OwnedDirectory) throws -> (branch: String, upstream: Followed) {
+    guard let branch = try branch(of: directory) else { throw Self.noBranch }
+    let format = "--format=%(upstream:remotename)%00%(upstream:remoteref)%00%(upstream:short)"
+    let fields = try git(["for-each-ref", format, branch], at: directory).split(separator: UInt8(ascii: "\n")).first?.split(
+      separator: 0, omittingEmptySubsequences: false
+    ).map { String(decoding: $0, as: UTF8.self) }
+    guard let fields, fields.count == 3, !fields[0].isEmpty, !fields[1].isEmpty else {
+      throw LogbookError.invalid("This branch doesn’t follow one on a remote yet. Publish it first.")
+    }
+    return (branch, Followed(remote: fields[0], reference: fields[1], name: fields[2]))
+  }
+
+  private func publishingRemote(at directory: OwnedDirectory) throws -> String {
+    let chosen = try git(["config", "--get", "remote.pushDefault"], at: directory, acceptedStatus: 1)
+    if let name = GitOutput.line(from: chosen), !name.isEmpty { return name }
+    let remotes = String(decoding: try git(["remote"], at: directory), as: UTF8.self).split(separator: "\n").map(String.init)
+    guard let remote = remotes.first(where: { $0 == "origin" }) ?? remotes.first else {
+      throw LogbookError.invalid("This repository has no remote to publish to.")
+    }
+    return remote
+  }
+
+  func isAncestor(_ commit: String, of other: String, at directory: OwnedDirectory) throws -> Bool {
+    let result = try run(["merge-base", "--is-ancestor", commit, other], at: directory)
+    guard result.status <= 1 else { throw failure(result, at: directory) }
+    return result.status == 0
+  }
+}
+
+// MARK: Merging
+
+public enum MergeMethod: CaseIterable, Sendable {
+  case merge
+  /// Makes the commits of the checked out branch again, on top of the other.
+  case rebase
+  /// Stages everything the other has as one change.
+  case squash
+}
+
+public enum MergeOutcome: Equatable, Sendable {
+  case merged(UndoableChange)
+  /// Everything is staged, with a message to start from.
+  case staged(UndoableChange, message: String)
+  case conflicts
+}
+
+extension RepositoryWriter {
+  /// Brings the commits of another branch into the checked out one.
+  public func merge(_ branch: Branch.Reference, by method: MergeMethod, at path: String, in workspaces: [WorkspaceRoot]) throws
+    -> MergeOutcome
+  {
+    try write(path, in: workspaces) { directory in
+      guard let head = try head(of: directory) else { throw LogbookError.invalid("This branch has no commits to merge into yet.") }
+      guard let tip = try resolve(branch.fullName, at: directory) else { throw LogbookError.invalid("\(branch.name) no longer exists.") }
+      let current = try self.branch(of: directory)
+      switch method {
+      case .merge:
+        // The message is made from the short name, which can also be that of something else, such as a tag.
+        let source = "\(tip)\t\t\(branch.isRemote ? "remote-tracking branch" : "branch") '\(branch.name)' of .\n"
+        let message = String(decoding: try git(["fmt-merge-msg"], input: Data(source.utf8), at: directory), as: UTF8.self)
+        try merging(["--no-edit", "--message", message, branch.fullName], at: directory)
+      case .rebase: try rebase(head, onto: tip, named: branch.name, at: directory)
+      case .squash: try merging(["--squash", branch.fullName], at: directory)
+      }
+      guard try !hasConflicts(at: directory) else { return .conflicts }
+      if method == .squash {
+        let tree = GitOutput.line(from: try git(["write-tree"], at: directory)) ?? ""
+        return .staged(UndoableChange(.squashed(tree)), message: try squashMessage(of: tip, named: branch.name, since: head, at: directory))
+      }
+      guard let result = try self.head(of: directory), result != head else {
+        throw LogbookError.invalid("This branch has all commits of \(branch.name) already.")
+      }
+      return .merged(UndoableChange(.moved(.init(from: head, to: result, branch: current, wasThereBefore: result == tip))))
+    }
+  }
+
+  private func merging(_ arguments: [String], at directory: OwnedDirectory) throws {
+    let result = try run(["merge"] + arguments, at: directory, timeout: networkTimeout)
+    guard result.status != 0, try !hasConflicts(at: directory) else { return }
+    throw failure(result, at: directory)
+  }
+
+  private func hasConflicts(at directory: OwnedDirectory) throws -> Bool {
+    try !git(["ls-files", "--unmerged", "-z"], at: directory).isEmpty
+  }
+
+  /// It stops at each commit that conflicts, where a merge has everything to solve at once. So Logbook only rebases when nothing conflicts.
+  private func rebase(_ head: String, onto tip: String, named name: String, at directory: OwnedDirectory) throws {
+    let own = ["rev-list", "--count", head, "^" + tip]
+    guard try git(own, at: directory) == git(own + ["--not", "--remotes"], at: directory) else {
+      throw LogbookError.invalid("Some commits of this branch are on a remote already, so others can have them. Merge instead.")
+    }
+    let result = try run(["rebase", "--quiet", "--no-autosquash", tip], at: directory, timeout: networkTimeout)
+    guard result.status != 0 else { return }
+    guard try isRebasing(at: directory) else { throw failure(result, at: directory) }
+    try git(["rebase", "--abort"], at: directory)
+    throw LogbookError.invalid("The commits can’t be moved onto \(name) without conflicts. Merge instead, and solve them all at once.")
+  }
+
+  private func isRebasing(at directory: OwnedDirectory) throws -> Bool {
+    let folder = try gitDirectory(of: directory)
+    return try ["rebase-merge", "rebase-apply"].contains { try folder.information(named: $0) != nil }
+  }
+
+  private func squashMessage(of tip: String, named name: String, since head: String, at directory: OwnedDirectory) throws -> String {
+    let output = try git(["log", "--reverse", "--format=%s", "--max-count=100", tip, "^" + head], at: directory)
+    let subjects = String(decoding: output, as: UTF8.self).split(separator: "\n").map(String.init)
+    return subjects.count == 1 ? subjects[0] : "Merge \(name)\n\n" + subjects.map { "- \($0)" }.joined(separator: "\n")
+  }
+
+  /// Goes back to before a merge, or something like it, that isn’t committed yet.
+  public func cancel(_ unfinished: UnfinishedMerge, at path: String, in workspaces: [WorkspaceRoot]) throws {
+    _ = try write(path, in: workspaces) { directory in
+      switch unfinished.kind {
+      case .merge: try git(["merge", "--abort"], at: directory)
+      case .cherryPick: try git(["cherry-pick", "--abort"], at: directory)
+      case .revert: try git(["revert", "--abort"], at: directory)
+      case .rebase: try git(["rebase", "--abort"], at: directory)
+      case .squash: try git(["reset", "--quiet", "--merge"], at: directory)
+      }
+    }
+  }
+
+  func moveBack(_ change: BranchMove, in directory: OwnedDirectory) throws {
+    guard try head(of: directory) == change.to, try branch(of: directory) == change.branch else {
+      throw LogbookError.invalid("Another commit is checked out by now, so this can’t be undone.")
+    }
+    guard try change.wasThereBefore || !isOnRemote(change.to, at: directory) else {
+      throw LogbookError.invalid("The result is on a remote already, so others can have it.")
+    }
+    // Refuses when a file that would change has uncommitted changes, and leaves those of all others alone.
+    try git(["reset", "--quiet", "--keep", change.from], at: directory)
+  }
+
+  func unsquash(_ tree: String, in directory: OwnedDirectory) throws {
+    guard GitOutput.line(from: try git(["write-tree"], at: directory)) == tree else {
+      throw LogbookError.invalid("What is staged has changed since, so this can’t be undone.")
+    }
+    try git(["reset", "--quiet", "--merge"], at: directory)
+  }
+}
