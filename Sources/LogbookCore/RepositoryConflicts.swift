@@ -10,11 +10,14 @@ public struct UnfinishedMerge: Equatable, Sendable {
   public let source: String?
   /// What Git suggests for the commit.
   public let message: String
+  /// The commit that is being merged, or that a rebase began from. It tells one from another of the same kind and name.
+  public let commit: String?
 
-  public init(kind: Kind, source: String?, message: String) {
+  public init(kind: Kind, source: String?, message: String, commit: String? = nil) {
     self.kind = kind
     self.source = source
     self.message = message
+    self.commit = commit
   }
 }
 
@@ -146,18 +149,29 @@ extension RepositoryReader {
     // Git’s own remarks come last. They would be part of the message when it isn’t edited by an editor that Git started.
     let message = try text("MERGE_MSG")?.split(separator: "\n", omittingEmptySubsequences: false).prefix { !$0.hasPrefix("# Conflicts:") }
       .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-    if try isRebasing(in: folder) { return UnfinishedMerge(kind: .rebase, source: nil, message: message ?? "") }
+    if try isRebasing(in: folder) {
+      let start = try commit(in: "rebase-merge/orig-head", of: folder) ?? commit(in: "rebase-apply/orig-head", of: folder)
+      return UnfinishedMerge(kind: .rebase, source: nil, message: message ?? "", commit: start)
+    }
     for (name, kind) in [("MERGE_HEAD", UnfinishedMerge.Kind.merge), ("CHERRY_PICK_HEAD", .cherryPick), ("REVERT_HEAD", .revert)] {
-      guard let commit = try text(name)?.split(separator: "\n").first else { continue }
+      guard let commit = try commit(in: name, of: folder) else { continue }
       let quoted = kind == .merge ? message?.split(separator: "\n").first?.split(separator: "'", omittingEmptySubsequences: false) : nil
       let source = quoted.flatMap { $0.count > 2 ? String($0[1]) : nil }
-      return UnfinishedMerge(kind: kind, source: source ?? String(commit.prefix(7)), message: message ?? "")
+      return UnfinishedMerge(kind: kind, source: source ?? String(commit.prefix(7)), message: message ?? "", commit: commit)
     }
     // Git only forgets it with the next commit, also when nothing of it is staged any more.
     guard let tip = try squashedCommit(in: folder) else { return nil }
     let changed = try changedPaths(["HEAD...\(tip)"], at: directory)
     guard try !changed.isDisjoint(with: changedPaths(["--cached"], at: directory)) else { return nil }
-    return UnfinishedMerge(kind: .squash, source: nil, message: "")
+    return UnfinishedMerge(kind: .squash, source: nil, message: "", commit: tip)
+  }
+
+  /// What the first line of a file in Git’s folder names.
+  func commit(in name: String, of folder: OwnedDirectory) throws -> String? {
+    guard try folder.information(at: name) != nil else { return nil }
+    return try folder.contents(at: name, limit: largestConflict).flatMap {
+      String(decoding: $0, as: UTF8.self).split(separator: "\n").first.map(String.init)
+    }
   }
 
   /// Git lists the commits that it staged as one change, the newest first.

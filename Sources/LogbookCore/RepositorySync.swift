@@ -210,7 +210,7 @@ extension RepositoryWriter {
         let advice = unfinished.kind == .rebase ? "Discard them, or finish the rebase in the terminal" : "Unstage them first"
         throw LogbookError.invalid("\(other) has other changes, which would be lost as well. \(advice).")
       }
-      if let start = try start(of: unfinished.kind, at: directory) {
+      if let start = try start(of: unfinished, at: directory) {
         try refuseFilesInTheWay(of: files(of: start, at: directory), at: directory)
       }
       switch unfinished.kind {
@@ -224,18 +224,14 @@ extension RepositoryWriter {
   }
 
   /// The commit that Git goes back to when this is cancelled.
-  private func start(of unfinished: UnfinishedMerge.Kind, at directory: OwnedDirectory) throws -> String? {
-    let names =
-      switch unfinished {
-      case .merge, .squash: [String]()
-      case .cherryPick, .revert: ["sequencer/head"]
-      case .rebase: ["rebase-merge/orig-head", "rebase-apply/orig-head"]
+  private func start(of unfinished: UnfinishedMerge, at directory: OwnedDirectory) throws -> String? {
+    let start: String? =
+      switch unfinished.kind {
+      case .merge, .squash: nil
+      case .cherryPick, .revert: try reader.commit(in: "sequencer/head", of: reader.gitDirectory(of: directory))
+      case .rebase: unfinished.commit
       }
-    let folder = try reader.gitDirectory(of: directory)
-    for name in names where try folder.information(at: name) != nil {
-      if let commit = try folder.contents(at: name, limit: 100).flatMap({ GitOutput.line(from: $0) }) { return commit }
-    }
-    return try head(of: directory)
+    return try start ?? head(of: directory)
   }
 
   func moveBack(_ change: BranchMove, in directory: OwnedDirectory) throws {

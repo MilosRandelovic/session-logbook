@@ -644,7 +644,8 @@ final class RepositorySyncTests: XCTestCase {
   func testConflictsAreSolvedOneByOne() throws {
     try makeConflict()
     XCTAssertEqual(try merge("side"), .conflicts)
-    XCTAssertEqual(try unfinished(), UnfinishedMerge(kind: .merge, source: "side", message: "Merge branch 'side'"))
+    XCTAssertEqual(
+      try unfinished(), try UnfinishedMerge(kind: .merge, source: "side", message: "Merge branch 'side'", commit: fixture.hash("side")))
     let found = try parts("file")
     XCTAssertEqual(found, [.init(line: 2, ours: ["main"], theirs: ["side"]), .init(line: 12, ours: ["main too"], theirs: ["side too"])])
     let solve = { [self] (part: FileConflict.Part, choice: ConflictChoice) in
@@ -870,6 +871,20 @@ final class RepositorySyncTests: XCTestCase {
     XCTAssertEqual(try merge("another"), .conflicts)
     assertRefuses("has changed in the meantime", try cancel(asked))
     XCTAssertEqual(try unfinished()?.source, "another")
+
+    // The same branch, with a commit that it didn’t have then.
+    for method in [MergeMethod.merge, .squash] {
+      if method == .squash { XCTAssertEqual(try merge("another", by: .squash), .conflicts) }
+      let asked = try XCTUnwrap(unfinished())
+      try git("reset", "--quiet", "--merge")
+      try git("switch", "--quiet", "another")
+      try fixture.write("\(method)\n", to: "more")
+      try fixture.commit("More")
+      try git("switch", "--quiet", "main")
+      XCTAssertEqual(try merge("another", by: method), .conflicts)
+      assertRefuses("has changed in the meantime", try cancel(asked))
+      try cancel(XCTUnwrap(unfinished()))
+    }
   }
 
   func testAFileThatWasRenamedHereIsAPartOfWhatIsMergedIntoIt() throws {
@@ -919,7 +934,10 @@ final class RepositorySyncTests: XCTestCase {
       XCTAssertThrowsError(try fixtureGit(command.split(separator: " ").map(String.init) + ["side"], at: fixture.repository))
       let unfinished = try XCTUnwrap(unfinished(), command)
       XCTAssertEqual(unfinished.kind, kind)
-      if kind == .cherryPick { XCTAssertEqual(unfinished, .init(kind: kind, source: String(side.prefix(7)), message: "Side")) }
+      XCTAssertEqual(unfinished.commit, kind == .rebase ? before : side)
+      if kind == .cherryPick {
+        XCTAssertEqual(unfinished, .init(kind: kind, source: String(side.prefix(7)), message: "Side", commit: side))
+      }
       try writer.cancel(unfinished, at: place.path, in: place.workspaces)
       XCTAssertEqual(try fixture.hash("HEAD"), before, command)
       XCTAssertEqual(try status(), [], command)
