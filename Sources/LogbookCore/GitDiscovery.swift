@@ -496,25 +496,32 @@ public struct GitDiscovery: Sendable {
   private func discoverDefaultBranch(at repositoryURL: OwnedDirectory, branchNames: Set<Data>, diagnostics: ScanDiagnostics)
     -> DefaultBranch?
   {
-    let defaultBranch: (_ name: String) -> DefaultBranch = { name in
-      let query = ["show-ref", "--verify", "--quiet", "refs/remotes/origin/" + name]
-      return DefaultBranch(
-        name: name, isOnRemote: git(query, at: repositoryURL, diagnostics: diagnostics, expectedExitStatuses: [1]) != nil)
-    }
+    let namespace = "refs/remotes/origin/"
+    var named: String?
     if let output = git(
       ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"], at: repositoryURL, diagnostics: diagnostics, expectedExitStatuses: [1]),
       !GitOutput.line(from: output).isEmpty
     {
       let remote = GitOutput.line(from: output)
-      if let name = GitOutput.referenceName(remote, under: "refs/remotes/origin/") {
-        let named = defaultBranch(name)
-        // After the remote renames its default branch, the old name can stay here without a branch.
-        if named.isOnRemote || branchNames.contains(Data(name.utf8)) { return named }
+      if let name = GitOutput.referenceName(remote, under: namespace) {
+        let query = ["show-ref", "--verify", "--quiet", remote]
+        if git(query, at: repositoryURL, diagnostics: diagnostics, expectedExitStatuses: [1]) != nil {
+          return DefaultBranch(name: name, isOnRemote: true)
+        }
+        named = name
       } else {
         diagnostics.record("Default branch reference has an unexpected namespace in \(repositoryURL.url.path)")
       }
     }
-    return ["main", "master", "develop", "development"].first { branchNames.contains(Data($0.utf8)) }.map(defaultBranch)
+    // After the remote renames its default branch, the old name can stay here, as the one it names and as a branch. So what the remote has
+    // comes before what is only here.
+    let usual = ["main", "master", "develop", "development"]
+    let listed = git(["for-each-ref", "--format=%(refname)"] + usual.map { namespace + $0 }, at: repositoryURL, diagnostics: diagnostics)
+    let onRemote = Set((listed ?? "").split(separator: "\n").compactMap { GitOutput.referenceName(String($0), under: namespace) })
+    if let name = usual.first(where: onRemote.contains) { return DefaultBranch(name: name, isOnRemote: true) }
+    return ([named].compactMap { $0 } + usual).first { branchNames.contains(Data($0.utf8)) }.map {
+      DefaultBranch(name: $0, isOnRemote: false)
+    }
   }
 
   private func discoverMergedBranches(at repositoryURL: OwnedDirectory, into reference: String?, diagnostics: ScanDiagnostics) -> Set<Data>

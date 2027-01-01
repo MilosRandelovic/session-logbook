@@ -249,10 +249,18 @@ final class RepositoryStatusTests: XCTestCase {
       try runGit(["symbolic-ref"] + (name.map { [head, "refs/remotes/origin/" + $0] } ?? ["--delete", head]), at: repository)
       let scan = fixture.scan()
       XCTAssertEqual(scan.diagnostics, [], name ?? "none")
-      let isHere = name == "done"
-      XCTAssertEqual(scan.repositories.first?.defaultBranch, isHere ? "done" : "main", name ?? "none")
-      XCTAssertEqual(scan.repositories.first?.worktrees.first?.isMerged, !isHere, "Only the remote’s copy of main has the work")
+      XCTAssertEqual(scan.repositories.first?.defaultBranch, "main", name ?? "none")
+      XCTAssertEqual(scan.repositories.first?.worktrees.first?.isMerged, true, "The remote’s copy of main has the work")
     }
+
+    // Here the branch has the name that the remote gave up, and there is no branch for the new one.
+    try runGit(["branch", "-m", "main", "master"], at: repository)
+    try runGit(["symbolic-ref", head, "refs/remotes/origin/master"], at: repository)
+    XCTAssertEqual(try fixture.status().defaultBranch, "main")
+    // Nothing on the remote has a usual name, so the name it gave is the best there is.
+    try runGit(["update-ref", "-d", "refs/remotes/origin/main"], at: repository)
+    try runGit(["symbolic-ref", head, "refs/remotes/origin/done"], at: repository)
+    XCTAssertEqual(try fixture.status().defaultBranch, "done")
   }
 
   func testWithoutARemoteTheLocalDefaultBranchIsWhatCounts() throws {
