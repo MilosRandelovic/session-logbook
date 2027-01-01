@@ -125,6 +125,11 @@ struct RepositoryEntry: Identifiable, Equatable, Sendable {
 }
 
 extension RepositoryEntry {
+  /// Also those whose checkout is gone or has another branch by now.
+  func openClaims(on branch: String) -> [WorkItem] {
+    sessions.flatMap(\.claims).map(\.item).filter { $0.status.isOpen && ActivityReconciler.sameIdentity($0.branch, as: branch) }
+  }
+
   /// The repository has another remote than the configuration says.
   struct RemoteDifference: Equatable {
     /// Nil when it has none.

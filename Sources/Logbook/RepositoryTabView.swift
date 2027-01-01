@@ -260,6 +260,12 @@ private struct RepositoryTabSidebar<BranchMenu: View>: View {
         if let checkout = repository.checkout(of: branch), checkout.id != repository.path {
           Text("Worktree").font(.caption).foregroundStyle(.secondary)
         } else {
+          if repository.checkout(of: branch) == nil,
+            let harness = model.reviews.askingHarness(among: repository.openClaims(on: branch.name))
+          {
+            HarnessMark(harness: harness, size: 16).help("\(harness.displayHarnessName) asked for a review").accessibilityLabel(
+              "\(harness.displayHarnessName) asked for a review")
+          }
           BadgeRow(badges: RepositoryBadge.badges(for: branch, in: repository))
         }
       }.contextMenu { branchActions(branch) }

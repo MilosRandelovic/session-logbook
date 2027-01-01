@@ -75,7 +75,7 @@ Every checkout comes with its `branch`, the number of its uncommitted files in `
 
 | Tool | Consumer-visible result |
 | --- | --- |
-| `request_review` | Acknowledges that the app shows the request, with an optional `note` of what to look at; asking again opens it again |
+| `request_review` | Acknowledges that the app shows the request beside the claim, with an optional `note` of what to look at; asking again opens it again |
 | `read_review` | Returns the request and every comment that was sent, in the order of files and lines |
 | `answer_review_comment` | Acknowledges an answer, with the `commit` that solves the comment when there is one; another answer replaces it |
 | `read_checks` | Returns how the configured checks went that the user ran last in a checkout, with the end of their output |

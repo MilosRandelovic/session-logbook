@@ -49,6 +49,9 @@ import Observation
 
   func comments(on subject: ReviewSubject) -> [ReviewComment] { snapshot.comments.filter { $0.subject == subject } }
 
+  /// Claims whose session still waits for a review.
+  var askingClaims: Set<WorkItem.ID> { Set(snapshot.requests.filter(\.isOpen).map(\.workID)) }
+
   /// The newest request of one of these claims that the user hasn’t finished.
   func openRequest(of claims: [WorkItem]) -> ReviewRequest? {
     let ids = Set(claims.map(\.id))

@@ -124,6 +124,26 @@ final class ReviewWindowTests: RepositoryWindowTestCase {
     try await waitUntil { self.reviews.texts[editor] == "a b" }
   }
 
+  func testARequestIsSeenWhereverTheSessionWorks() async throws {
+    try runGit(["worktree", "remove", "--force", work], at: URL(fileURLWithPath: app))
+    let elsewhere = try registerWork(in: store, sessionID: "other", repositoryPath: path("unlisted"), branch: "main")
+    try store.requestReview(ofWork: claim.id)
+    try store.requestReview(ofWork: elsewhere.id)
+    await model.rescan()
+    await model.refresh()
+    open()
+    tabs.selection = .activity
+    try await window.waitFor("asked-\(claim.id)")
+    try await window.waitFor("asked-\(elsewhere.id)")
+    let repository = try XCTUnwrap(model.repositories.first { $0.path == app })
+    tabs.open(repository)
+    try await window.press("branch-local:work")
+    try await waitUntil { self.window.text(of: "branch-local:work").contains { $0.contains("asked for a review") } }
+    tabs.repositories[0].browser.section = .comparison
+    try await window.press("send-review")
+    try await waitUntil { self.reviews.askingClaims == [elsewhere.id] }
+  }
+
   func testSaysWhoAskedForAReviewAndFinishesIt() async throws {
     try store.requestReview(ofWork: claim.id, note: "The second line")
     await model.refresh()

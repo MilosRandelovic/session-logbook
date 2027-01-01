@@ -125,7 +125,7 @@ extension MCPServer {
       respond(
         id: id,
         result: toolResult(
-          summary: "The user sees that you ask for a review. Nobody was interrupted, so it can take a while.",
+          summary: "The app shows your request beside your claim. Nobody was interrupted, so it can take a while.",
           payload: ReviewPayload(try store.review(ofWork: workID))))
     case "read_review":
       let arguments = try ToolArguments(arguments, allowedKeys: ["workId"])
