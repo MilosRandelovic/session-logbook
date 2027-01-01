@@ -14,7 +14,7 @@ struct RepositoryDetailView: View {
   let open: () -> Void
 
   var body: some View {
-    if repository.status?.condition == .absent {
+    if repository.isMissing {
       UnreadRepositoryView(model: model, editor: editor, repository: repository).background(Color.detailBackground)
     } else {
       details
@@ -61,7 +61,7 @@ struct UnreadRepositoryView: View {
   let repository: RepositoryEntry
 
   var body: some View {
-    if repository.status?.condition == .absent, let workspace = model.workspaces.first(where: { $0.id == repository.workspaceID }) {
+    if repository.isMissing, let workspace = model.workspaces.first(where: { $0.id == repository.workspaceID }) {
       MissingRepositoryView(model: model, editor: editor, repository: repository, workspace: workspace)
     } else {
       reason
@@ -76,7 +76,8 @@ struct UnreadRepositoryView: View {
   private var explanation: String {
     switch repository.status?.condition {
     case nil: "Logbook is reading \(repository.path.abbreviatedPath)."
-    case .absent, .unreadable, .read: "Git couldn’t read \(repository.path.abbreviatedPath). The scan details say why."
+    case .absent: "It isn’t at \(repository.path.abbreviatedPath), and its workspace is no longer in the configuration."
+    case .unreadable, .read: "Git couldn’t read \(repository.path.abbreviatedPath). The scan details say why."
     }
   }
 }

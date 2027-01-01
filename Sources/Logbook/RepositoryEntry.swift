@@ -149,9 +149,12 @@ extension RepositoryEntry {
     }
   }
 
+  /// Whether it is listed without being on this Mac.
+  var isMissing: Bool { status?.condition == .absent }
+
   /// Where it can be had from, when it isn’t on this Mac.
   var cloneAddress: String? {
-    guard status?.condition == .absent, case .address(let address)? = remoteDecision?.remote else { return nil }
+    guard isMissing, case .address(let address)? = remoteDecision?.remote else { return nil }
     return address
   }
 }
