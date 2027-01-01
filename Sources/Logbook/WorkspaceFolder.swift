@@ -2,7 +2,7 @@ import Foundation
 import LogbookCore
 
 extension LogbookConfiguration.Workspace {
-  /// Compares the paths as they are written. Another way to write a folder that is in use is refused when the change is saved.
+  /// Compares the paths without following links. A link to a folder that is in use is refused when the change is saved.
   func usesFolder(_ folder: URL) -> Bool { LogbookConfiguration.expandedPath(root) == folder.standardizedFileURL.path }
 
   init(folder: URL, besides others: [LogbookConfiguration.Workspace], repositories: [String]) {

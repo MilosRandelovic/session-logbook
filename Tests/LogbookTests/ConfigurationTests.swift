@@ -563,6 +563,39 @@ final class ConfigurationStoreTests: XCTestCase {
     XCTAssertEqual(Set(try XCTUnwrap(try configuration.read()).configuration.workspaces.map(\.name)), Set((0..<12).map { "w\($0)" }))
   }
 
+  func testOfChangesMadeToOneDocumentOnlyOneIsSaved() throws {
+    let configuration = ConfigurationStore(fileURL: file)
+    try write([.init(name: "start", root: "~/start")])
+    let changes = 4
+    for round in 0..<25 {
+      let document = try configuration.read()
+      // All are checked before any is saved, so that they reach the file together.
+      let checked = DispatchGroup()
+      for _ in 0..<changes { checked.enter() }
+      let database = LogbookStore(
+        runtime: fixtureRuntime, databaseURL: directory.appendingPathComponent("logbook.sqlite3"),
+        testHooks: LogbookStoreTestHooks(connectionCleanup: { _, stage, _ in
+          guard stage == .budgetRemoved else { return }
+          checked.leave()
+          XCTAssertEqual(checked.wait(timeout: .now() + 10), .success)
+        }))
+      let saved = LockedValues<String>()
+      let finished = DispatchGroup()
+      for change in 0..<changes {
+        DispatchQueue.global().async(group: finished) {
+          let name = "\(round)-\(change)"
+          do {
+            _ = try configuration.edit(.addWorkspace(.init(name: name, root: "~/\(name)")), of: document, for: database)
+            saved.append(name)
+          } catch { XCTAssertEqual(error as? ConfigurationError, .fileChanged) }
+        }
+      }
+      finished.wait()
+      XCTAssertEqual(saved.values.count, 1)
+      XCTAssertEqual(try configuration.read()?.configuration.workspaces.last?.name, saved.values.first)
+    }
+  }
+
   func testAChangeMadeWhileAnotherIsCheckedIsKept() throws {
     let configuration = ConfigurationStore(fileURL: file)
     try write([.init(name: "one", root: "~/one")])

@@ -779,7 +779,7 @@ struct CleanupPresentation: Identifiable {
   private func writeConfiguration(finding folders: [URL] = [], _ edits: @escaping ConfigurationChange) async throws {
     try await ownedBackgroundTask { [store, configuration, findRepositories] in
       do {
-        // Found before the file is locked, because a walk can take long and a change made in Settings waits for the same lock.
+        // Found before the update, which works the change out again when the file changed meanwhile and would repeat the walk.
         let found = try folders.map { (folder: $0, repositories: try findRepositories($0)) }
         try configuration.update(for: store) { try edits($0, found) }
       } catch { throw RefusedChange(reason: error.localizedDescription) }

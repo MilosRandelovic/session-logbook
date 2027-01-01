@@ -6,14 +6,6 @@ import XCTest
 @testable import LogbookCore
 @testable import LogbookMCP
 
-// The lock protects all reads and writes of the stored values shared with worker callbacks.
-private final class LockedValues<Value: Sendable>: @unchecked Sendable {
-  private let lock = NSLock()
-  private var stored: [Value] = []
-  func append(_ value: Value) { lock.withLock { stored.append(value) } }
-  var values: [Value] { lock.withLock { stored } }
-}
-
 // The lock owns the virtual instant read and advanced from competing observation callbacks.
 private final class LockedObservationInstant: @unchecked Sendable {
   private let lock = NSLock()

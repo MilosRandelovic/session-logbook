@@ -110,6 +110,14 @@ func initializeRepository(at url: URL, branch: String = "main") throws {
   try runGit(["commit", "-m", "Initial commit"], at: url)
 }
 
+// The lock protects all reads and writes of the stored values shared with worker callbacks.
+final class LockedValues<Value: Sendable>: @unchecked Sendable {
+  private let lock = NSLock()
+  private var stored: [Value] = []
+  func append(_ value: Value) { lock.withLock { stored.append(value) } }
+  var values: [Value] { lock.withLock { stored } }
+}
+
 @discardableResult func runSQLite(databaseURL: URL, sql: String) throws -> String {
   let process = Process()
   let output = Pipe()

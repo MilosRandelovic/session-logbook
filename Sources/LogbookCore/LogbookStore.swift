@@ -353,9 +353,9 @@ public final class LogbookStore: Sendable {
   /// One that isn’t on this Mac is kept without a grant, so it is shown but never read, and is granted by a later call once it is there.
   public func apply(_ configuration: LogbookConfiguration) throws { try apply(configuration, budget: nil) }
 
-  /// Throws what `apply` would, and leaves everything as it was. A file is checked with this before it is saved, so a save and a load never
-  /// disagree. Only the store can tell whether two roots lead to one folder through a link, because it keeps the folder it granted when the link
-  /// is pointed elsewhere. The reader and `usesFolder` compare roots as they are written.
+  /// Throws what `apply` would, and leaves everything as it was. A file is checked with this before it is saved, so that one rule judges
+  /// a save and a load. Only the store can tell whether two roots lead to one folder through a link, because it keeps the folder it granted when
+  /// the link is pointed elsewhere. `LogbookConfiguration.init(text:)` and `usesFolder` compare roots without following links.
   func checkApplying(_ configuration: LogbookConfiguration) throws {
     struct Undo: Error {}
     do { try apply(configuration, budget: nil) { throw Undo() } } catch is Undo {}

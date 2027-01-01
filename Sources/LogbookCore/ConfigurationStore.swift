@@ -18,8 +18,8 @@ public final class ConfigurationStore: Sendable {
   }
 
   public let fileURL: URL
-  // Held while the file is compared with what a change was made to and replaced, so of two changes made at once through one `ConfigurationStore`
-  // the second sees the first. Never held while waiting for the `LogbookStore`.
+  // Held while a save checks that the file still holds the text the change was made to, and then replaces it. Never held while waiting for the
+  // `LogbookStore`, which `testAChangeMadeWhileAnotherIsCheckedIsKept` checks.
   private let writing = NSLock()
 
   public init(fileURL: URL) { self.fileURL = fileURL }
@@ -55,8 +55,7 @@ public final class ConfigurationStore: Sendable {
   /// complete, and a change made without it would start a new file that holds nothing else.
   private func document(for store: LogbookStore, budget: ObservationBudget? = nil) throws -> Document? {
     let document = try read()
-    if let document, try !LogbookConfiguration.isBlank(document.text) { return document }
-    guard try store.listWorkspaces(budget: budget).isEmpty else {
+    if try isUnexpectedlyBlank(document?.text, for: store, budget: budget) {
       let path = (fileURL.path as NSString).abbreviatingWithTildeInPath
       throw ConfigurationError(
         line: nil, message: "There is no configuration in \(path). Restore the file, or add your workspaces again in Settings.")
@@ -64,8 +63,15 @@ public final class ConfigurationStore: Sendable {
     return document
   }
 
-  /// The document the edit was made against is compared with the file first, so a change made elsewhere in the meantime is never overwritten.
-  /// Throws without writing when `store` could not load the result.
+  /// True for a missing or blank file while the store has workspaces. `checkApplying` doesn’t catch it, because an empty list of workspaces is
+  /// how the user removes them all.
+  private func isUnexpectedlyBlank(_ text: String?, for store: LogbookStore, budget: ObservationBudget? = nil) throws -> Bool {
+    if let text, try !LogbookConfiguration.isBlank(text) { return false }
+    return try !store.listWorkspaces(budget: budget).isEmpty
+  }
+
+  /// The file is compared with the document the edit was made against just before it is replaced, so a change made in the meantime is never
+  /// overwritten. Throws without writing when `store` could not load the result.
   public func edit(_ edit: ConfigurationEdit, of document: Document?, for store: LogbookStore) throws -> Document {
     let edited = try LogbookConfiguration.editing(document?.text ?? "", with: edit)
     try store.checkApplying(edited.configuration)
@@ -91,7 +97,7 @@ public final class ConfigurationStore: Sendable {
   /// Saves text typed by the user. Throws without writing when `store` could not load it.
   public func save(_ text: String, replacing previous: String?, for store: LogbookStore) throws -> Document {
     let configuration = try LogbookConfiguration(text: text)
-    if try LogbookConfiguration.isBlank(text), try !store.listWorkspaces().isEmpty {
+    if try isUnexpectedlyBlank(text, for: store) {
       throw ConfigurationError(
         line: nil, message: "A blank file doesn’t remove your workspaces. To remove them all, leave an empty “workspaces” list.")
     }
