@@ -198,10 +198,7 @@ public struct RepositoryReader: Sendable {
   private func read<Value>(_ path: String, in workspaces: [WorkspaceRoot], _ body: (_ directory: OwnedDirectory) throws -> Value) throws
     -> Value
   {
-    let grants = workspaces.filter(\.hasStablePath).flatMap { workspace in
-      ([workspace.path] + workspace.aliases).map { WorkspacePathGrant(lexicalPath: $0, canonicalRoot: workspace.path) }
-    }
-    let resolution = workspacePathResolution(path, grants: grants)
+    let resolution = workspacePathResolution(path, grants: stableGrants(workspaces))
     guard let root = resolution.authorizedRoot else {
       throw LogbookError.invalid("\(path) isn’t in a configured workspace, or isn’t there.")
     }

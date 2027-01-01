@@ -93,6 +93,13 @@ func workspacePathResolution(_ path: String, grants: [WorkspacePathGrant], resol
   return .authorized(path: resolvedPath, root: grant.canonicalRoot)
 }
 
+/// What the workspaces allow to be looked at now.
+func stableGrants(_ workspaces: [WorkspaceRoot]) -> [WorkspacePathGrant] {
+  workspaces.filter(\.hasStablePath).flatMap { workspace in
+    ([workspace.path] + workspace.aliases).map { WorkspacePathGrant(lexicalPath: $0, canonicalRoot: workspace.path) }
+  }
+}
+
 public func canonicalWorkspacePath(_ path: String) -> String {
   resolvedWorkspacePath(path) ?? macOSRootAlias(URL(fileURLWithPath: path).standardizedFileURL.path)
 }

@@ -108,12 +108,6 @@ public struct ActivityReconciler: Sendable {
     }
   }
 
-  private func stableGrants(_ workspaces: [WorkspaceRoot]) -> [WorkspacePathGrant] {
-    workspaces.filter(\.hasStablePath).flatMap { root in
-      ([root.path] + root.aliases).map { WorkspacePathGrant(lexicalPath: $0, canonicalRoot: root.path) }
-    }
-  }
-
   private func authorizedPath(_ item: WorkItem, grants: [WorkspacePathGrant]) -> String? {
     guard item.hasEligiblePaths else { return nil }
     let resolution = workspacePathResolution(item.worktreePath ?? item.repositoryPath, grants: grants)

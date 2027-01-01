@@ -950,10 +950,7 @@ public struct LocalGitMaintenance: Sendable {
   }
 
   private func pathResolution(_ path: String, workspaces: [WorkspaceRoot]) -> WorkspacePathResolution {
-    let grants = workspaces.filter(\.hasStablePath).flatMap { root in
-      ([root.path] + root.aliases).map { WorkspacePathGrant(lexicalPath: $0, canonicalRoot: root.path) }
-    }
-    return workspacePathResolution(path, grants: grants)
+    workspacePathResolution(path, grants: stableGrants(workspaces))
   }
 
   private func openAuthorized(_ path: String, workspaces: [WorkspaceRoot]) throws -> [OwnedDirectory] {
