@@ -143,12 +143,12 @@ public struct SubprocessCapture: Sendable {
 
   /// Runs a command and its group, and hands over what it prints while it runs, its errors in between.
   func follow(
-    executable: URL, arguments: [String], timeout: TimeInterval, workingDirectoryDescriptor: Int32,
+    executable: URL, arguments: [String], timeout: TimeInterval, workingDirectoryDescriptor: Int32, afterLaunch: (() throws -> Void)?,
     _ received: @escaping @Sendable (_ output: Data) -> Void
   ) throws -> Int32 {
     try run(
       executable: executable, arguments: arguments, timeout: timeout, workingDirectoryDescriptor: workingDirectoryDescriptor, isGroup: true,
-      received: received, afterLaunch: nil
+      received: received, afterLaunch: afterLaunch
     ).status
   }
 

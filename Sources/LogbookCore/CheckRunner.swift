@@ -130,12 +130,15 @@ public struct CheckRunner: Sendable {
   public static let timeLimit: Duration = .seconds(60 * 60)
 
   /// `shell` is the user’s own, which knows where their programs are.
-  public init(runtime: LogbookRuntime, shell: URL, timeLimit: Duration = Self.timeLimit) {
+  public init(runtime: LogbookRuntime, shell: URL) { self.init(runtime: runtime, shell: shell, timeLimit: Self.timeLimit) }
+
+  /// The time begins after `afterLaunch`, in which a test can wait until the command is ready for its end.
+  init(runtime: LogbookRuntime, shell: URL, timeLimit: Duration, afterLaunch: (@Sendable () throws -> Void)? = nil) {
     run = { command, directory, output in
       do {
         return try SubprocessCapture(runtime: runtime).follow(
           executable: shell, arguments: ["-l", "-c", command], timeout: timeLimit / .seconds(1),
-          workingDirectoryDescriptor: directory.descriptor
+          workingDirectoryDescriptor: directory.descriptor, afterLaunch: afterLaunch
         ) { output.append($0) }
       } catch SubprocessError.timedOut {
         let limit = timeLimit.formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide).locale(Locale(identifier: "en_US")))
