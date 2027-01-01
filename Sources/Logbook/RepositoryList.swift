@@ -43,29 +43,37 @@ struct RepositoryViewOptions: Codable, Equatable {
   var remote = Remote.any
   var order = Order.name
 
-  /// The options that leave repositories out, each with a name for it and a way back.
-  var filters: [Filter] {
+  /// The options that leave some of these workspaces or their repositories out, each with a name for it and a way back.
+  func filters(among workspaces: [WorkspaceRoot]) -> [Filter] {
     var filters: [Filter] = []
     if worktrees != .all {
-      filters.append(Filter(name: worktrees == .with ? "With worktrees" : "Without worktrees") { $0.worktrees = .all })
+      filters.append(Filter(id: .worktrees, name: worktrees == .with ? "With worktrees" : "Without worktrees") { $0.worktrees = .all })
     }
-    if !hiddenWorkspaces.isEmpty { filters.append(Filter(name: "Some workspaces") { $0.hiddenWorkspaces = [] }) }
+    let shown = workspaces.filter { !hiddenWorkspaces.contains($0.path) }
+    if shown.count < workspaces.count {
+      let name = shown.count == 1 ? "\(shown[0].name) only" : "Some workspaces"
+      filters.append(Filter(id: .workspaces, name: name) { $0.hiddenWorkspaces = [] })
+    }
     if checkedOut != .any {
-      filters.append(Filter(name: checkedOut == .defaultBranch ? "On default branch" : "Not on default branch") { $0.checkedOut = .any })
+      let name = checkedOut == .defaultBranch ? "On default branch" : "Not on default branch"
+      filters.append(Filter(id: .checkedOut, name: name) { $0.checkedOut = .any })
     }
     switch agent {
     case .any: break
-    case .none: filters.append(Filter(name: "No agent") { $0.agent = .any })
-    case .harness(let name): filters.append(Filter(name: name.displayHarnessName) { $0.agent = .any })
+    case .none: filters.append(Filter(id: .agent, name: "No agent") { $0.agent = .any })
+    case .harness(let name): filters.append(Filter(id: .agent, name: name.displayHarnessName) { $0.agent = .any })
     }
-    if remote != .any { filters.append(Filter(name: remote == .published ? "Published" : "Not published") { $0.remote = .any }) }
+    if remote != .any {
+      filters.append(Filter(id: .remote, name: remote == .published ? "Published" : "Not published") { $0.remote = .any })
+    }
     return filters
   }
 
   struct Filter: Identifiable {
+    enum Kind { case worktrees, workspaces, checkedOut, agent, remote }
+    let id: Kind
     let name: String
     let remove: (_ options: inout RepositoryViewOptions) -> Void
-    var id: String { name }
   }
 
   func includes(_ repository: RepositoryEntry, at date: Date) -> Bool {
@@ -137,7 +145,7 @@ struct RepositoryList: Equatable {
     let byWorkspace = Dictionary(grouping: repositories, by: \.workspaceID)
     let unlistedByWorkspace = Dictionary(grouping: unlisted, by: \.workspaceID)
     // A repository nobody has listed has no status to filter by.
-    let showsUnlisted = filter == .all && options.filters.allSatisfy { $0.name == "Some workspaces" }
+    let showsUnlisted = filter == .all && options.filters(among: workspaces).allSatisfy { $0.id == .workspaces }
     sections = workspaces.filter { !options.hiddenWorkspaces.contains($0.path) }.map { workspace in
       let rows = (byWorkspace[workspace.id] ?? []).filter { options.includes($0, at: date) }.compactMap { repository -> Row? in
         let isFound = found([repository.name, repository.main?.status.branch])

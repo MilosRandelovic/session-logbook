@@ -184,9 +184,12 @@ final class RepositoryListTests: XCTestCase {
       $0.remote = .unpublished
       $0.order = .mostBehind
     }
-    XCTAssertEqual(all.filters.map(\.name), ["With worktrees", "Some workspaces", "Not on default branch", "Codex", "Not published"])
+    let filters = all.filters(among: [personal, other])
+    XCTAssertEqual(filters.map(\.name), ["With worktrees", "other only", "Not on default branch", "Codex", "Not published"])
+    XCTAssertEqual(all.filters(among: [other]).map(\.id), [.worktrees, .checkedOut, .agent, .remote], "That workspace is gone")
+    XCTAssertEqual(all.filters(among: [personal])[1].name, "Some workspaces", "None is left to name")
     var cleared = all
-    for filter in all.filters { filter.remove(&cleared) }
+    for filter in filters { filter.remove(&cleared) }
     XCTAssertEqual(
       cleared,
       options {
@@ -199,7 +202,7 @@ final class RepositoryListTests: XCTestCase {
         $0.checkedOut = .defaultBranch
         $0.agent = .none
         $0.remote = .published
-      }.filters.map(\.name), ["Without worktrees", "On default branch", "No agent", "Published"])
+      }.filters(among: [personal]).map(\.name), ["Without worktrees", "On default branch", "No agent", "Published"])
     XCTAssertEqual(try JSONDecoder().decode(RepositoryViewOptions.self, from: JSONEncoder().encode(all)), all)
   }
 

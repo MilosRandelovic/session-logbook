@@ -25,6 +25,8 @@ struct RepositorySidebar: View {
   @State private var showsScanDetails = false
   @FocusState private var isListFocused: Bool
 
+  private var filters: [RepositoryViewOptions.Filter] { state.options.filters(among: model.workspaces) }
+
   private var list: RepositoryList {
     RepositoryList(
       workspaces: model.workspaces, repositories: model.repositories, unlisted: model.unlistedRepositories, filter: state.filter,
@@ -43,7 +45,7 @@ struct RepositorySidebar: View {
         Picker("Status", selection: $state.filter) { ForEach(RepositoryStatusFilter.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(
           .segmented
         ).labelsHidden().controlSize(.small).accessibilityIdentifier("repository-filter")
-        if !state.options.filters.isEmpty { filterChips }
+        if !filters.isEmpty { filterChips }
       }.padding(10)
       if model.workspaces.isEmpty {
         noWorkspaces
@@ -69,7 +71,7 @@ struct RepositorySidebar: View {
   }
 
   private var optionsButton: some View {
-    let count = state.options.filters.count
+    let count = filters.count
     return Button {
       showsOptions.toggle()
     } label: {
@@ -98,7 +100,7 @@ struct RepositorySidebar: View {
 
   private var filterChips: some View {
     FlowLayout(spacing: 6) {
-      ForEach(state.options.filters) { filter in
+      ForEach(filters) { filter in
         Button {
           filter.remove(&state.options)
         } label: {
