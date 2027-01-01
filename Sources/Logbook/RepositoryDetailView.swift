@@ -126,7 +126,7 @@ struct PlaceView: View {
   }
 
   @ViewBuilder private func comparison(at date: Date) -> some View {
-    if let defaultBranch, place.branchName != defaultBranch {
+    if let defaultBranch, !repository.isDefaultBranch(place.branchName) {
       ChangesView(
         browser: browser.compared, source: comparison(with: defaultBranch), heading: "Changed since \(defaultBranch)",
         workspaces: model.workspaces, revision: model.scanRevision, date: date, preferences: preferences)

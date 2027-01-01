@@ -96,6 +96,10 @@ struct RepositoryEntry: Identifiable, Equatable, Sendable {
     case .read: return main?.branchName ?? "No checkout"
     }
   }
+  func isDefaultBranch(_ branch: String?) -> Bool {
+    guard let branch, let defaultBranch = status?.defaultBranch else { return false }
+    return ActivityReconciler.sameIdentity(branch, as: defaultBranch)
+  }
   var main: CheckoutEntry? { checkouts.first { $0.status.path == path } }
   var worktrees: [CheckoutEntry] { checkouts.filter { $0.status.path != path } }
 

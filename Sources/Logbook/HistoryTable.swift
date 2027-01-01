@@ -33,7 +33,7 @@ struct HistoryTable: Equatable {
     rows = changed + history.commits.map { .commit($0, checkouts: checkouts[$0.id] ?? []) }
     let defaultBranch = repository.status?.defaultBranch
     let mainline =
-      changed.first { if case .uncommitted(let checkout, _) = $0 { checkout.status.branch == defaultBranch } else { false } }?.id
+      changed.first { if case .uncommitted(let checkout, _) = $0 { repository.isDefaultBranch(checkout.status.branch) } else { false } }?.id
       ?? history.commits.first { $0.isTip(of: defaultBranch) }?.id
     graph = CommitGraph(
       nodes: rows.map { row in

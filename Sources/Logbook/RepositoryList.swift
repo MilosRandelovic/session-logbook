@@ -75,7 +75,7 @@ struct RepositoryViewOptions: Codable, Equatable {
       case .with: !repository.worktrees.isEmpty
       case .without: repository.worktrees.isEmpty
       }
-    let isOnDefault = repository.main?.status.branch.map { $0 == repository.status?.defaultBranch } ?? false
+    let isOnDefault = repository.main.map { repository.isDefaultBranch($0.status.branch) } ?? false
     let isPublished = repository.main?.status.upstream.map { !$0.isGone } ?? false
     let agents = Set(repository.checkouts.compactMap { $0.harness(at: date) }.map(ActivityReconciler.canonicalHarness))
     let includesAgent =
