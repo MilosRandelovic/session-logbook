@@ -346,9 +346,22 @@ final class SessionMailboxTests: XCTestCase {
       runtime: fixtureRuntime, store: store, discovery: FixtureEmptyDiscovery(), harnessActivityDiscovery: FixtureEmptyHarnessDiscovery())
     await model.refresh()
     XCTAssertEqual(Set(model.items.map(\.id)), [fixture.sender.id, fixture.recipient.id])
-    XCTAssertEqual(
-      model.errorMessage, "Message cleanup: attempt to write a readonly database\nReviews: attempt to write a readonly database")
+    // Reading the reviews writes nothing.
+    XCTAssertEqual(model.errorMessage, "Message cleanup: attempt to write a readonly database")
     XCTAssertFalse(model.isRefreshing)
+  }
+
+  @MainActor func testReviewsThatCannotBeReadDoNotSuppressClaimRefresh() async throws {
+    let fixture = try MailboxFixture()
+    let model = LogbookModel(
+      runtime: fixtureRuntime, store: fixture.store, discovery: FixtureEmptyDiscovery(),
+      harnessActivityDiscovery: FixtureEmptyHarnessDiscovery())
+    try fixture.store.withDatabase {
+      try fixture.store.executeRaw($0, sql: "ALTER TABLE review_comments RENAME COLUMN touched_at TO moved")
+    }
+    await model.refresh()
+    XCTAssertEqual(Set(model.items.map(\.id)), [fixture.sender.id, fixture.recipient.id])
+    XCTAssertEqual(model.errorMessage, "Reviews: no such column: touched_at")
   }
 
   func testExpiredUnreadMessagesAndContactsArePrunedAcrossStoreInstances() throws {

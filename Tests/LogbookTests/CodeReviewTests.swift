@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 import XCTest
 
 @testable import LogbookCore
@@ -167,6 +168,20 @@ final class CodeReviewTests: XCTestCase {
     try store.setViewed("a.swift", contents: nil, of: .init(repositoryPath: subject.repositoryPath, branch: "other"))
     try store.setViewed("b.swift", contents: nil, of: subject)
     XCTAssertEqual(try store.reviews().viewed.map(\.path), ["a.swift"])
+  }
+
+  func testReadingWritesNothing() throws {
+    try comment("Here")
+    let run = CheckRun(checkout: "/a", head: "1", startedAt: fixture.clock(), commands: ["make"])
+    try store.save(run)
+    var hooks = LogbookStoreTestHooks()
+    hooks.connectionPrepared = { XCTAssertEqual(sqlite3_exec($0, "PRAGMA query_only = ON", nil, nil, nil), SQLITE_OK) }
+    let reading = LogbookStore(
+      runtime: fixtureRuntime.replacingNow(fixture.clock.callAsFunction), databaseURL: store.databaseURL, testHooks: hooks)
+    XCTAssertEqual(try reading.reviews().comments.map(\.text), ["Here"])
+    XCTAssertEqual(try reading.review(ofWork: work.id).comments, [])
+    XCTAssertEqual(try reading.checkRun(in: "/a"), run)
+    assertRefuses("attempt to write a readonly database", try reading.save(run))
   }
 
   func testWhatNobodyTouchesIsRemovedAfterAWhile() throws {

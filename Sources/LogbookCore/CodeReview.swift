@@ -133,20 +133,32 @@ extension LogbookStore {
     ] { try executeRaw(database, sql: "CREATE TABLE IF NOT EXISTS " + table) }
   }
 
+  private static let reviewTables = ["review_comments", "review_requests", "viewed_files", "check_runs"]
+  private var oldestReview: TimeInterval { now().timeIntervalSince1970 - Self.reviewRetention }
+
   private func changeReviews<Value>(_ change: (_ database: OpaquePointer) throws -> Value) throws -> Value {
     try withDatabase { database in
       try withImmediateTransaction(database) {
-        for table in ["review_comments", "review_requests", "viewed_files", "check_runs"] {
-          try execute(
-            database, sql: "DELETE FROM \(table) WHERE touched_at <= ?", values: [now().timeIntervalSince1970 - Self.reviewRetention])
-        }
+        for table in Self.reviewTables { try execute(database, sql: "DELETE FROM \(table) WHERE touched_at <= ?", values: [oldestReview]) }
         return try change(database)
       }
     }
   }
 
+  /// Writes only when something is old enough to be removed. The window reads every few seconds, and would keep the agents’ servers waiting.
+  private func readReviews<Value>(_ read: (_ database: OpaquePointer) throws -> Value) throws -> Value {
+    let oldest = oldestReview
+    let hasOld = try withDatabase { database in
+      try Self.reviewTables.contains { table in
+        try scalarString(database, sql: "SELECT 1 FROM \(table) WHERE touched_at <= ? LIMIT 1", values: [oldest]) != nil
+      }
+    }
+    return hasOld
+      ? try changeReviews(read) : try withDatabase { database in try withTransaction(database, begin: "BEGIN") { try read(database) } }
+  }
+
   public func reviews() throws -> ReviewSnapshot {
-    try changeReviews { database in
+    try readReviews { database in
       var snapshot = ReviewSnapshot()
       snapshot.comments = try payloads(database, "SELECT payload FROM review_comments ORDER BY rowid")
       snapshot.requests = try payloads(database, "SELECT payload FROM review_requests ORDER BY rowid")
@@ -246,7 +258,7 @@ extension LogbookStore {
 
   /// The comments that were sent to this claim, and those that an earlier one on the same branch got.
   public func review(ofWork workID: String) throws -> WorkReview {
-    try changeReviews { database in
+    try readReviews { database in
       guard let work = try fetch(database, id: workID) else { throw LogbookError.notFound("No logbook entry found for \(workID)") }
       return WorkReview(work: work, request: try request(ofWork: workID, in: database), comments: try sentComments(to: work, in: database))
     }
@@ -284,7 +296,7 @@ extension LogbookStore {
   }
 
   public func checkRun(in checkout: String) throws -> CheckRun? {
-    try changeReviews { database in
+    try readReviews { database in
       try payloads(database, "SELECT payload FROM check_runs WHERE checkout = ?", [pathForIdentity(checkout, database: database)]).first
     }
   }

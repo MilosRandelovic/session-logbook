@@ -692,7 +692,7 @@ public final class LogbookStore: Sendable {
     try withTransaction(database, begin: "BEGIN IMMEDIATE", body: body)
   }
 
-  private func withTransaction<T>(_ database: OpaquePointer, begin: String, body: () throws -> T) throws -> T {
+  func withTransaction<T>(_ database: OpaquePointer, begin: String, body: () throws -> T) throws -> T {
     try executeRaw(database, sql: begin)
     do {
       let value = try body()
