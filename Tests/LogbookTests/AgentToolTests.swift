@@ -37,6 +37,7 @@ final class AgentToolTests: XCTestCase {
           defaults:
             worktrees: .trees
             protected: [main, release]
+            remote: https://example.com/{name}.git
           repositories:
             - name: app
               checks: [make lint, make test]
@@ -311,11 +312,15 @@ final class AgentToolTests: XCTestCase {
   }
 
   func testRefusesAPathThatIsNotAWholeOne() throws {
-    for path in ["app", "/work/a\0b"] {
+    for (path, reason) in [("app", "Path must be absolute"), ("/work/a\0b", "Path must not contain NUL")] {
       for (tool, arguments) in [
         ("list_repositories", ["repositoryPath": path]), ("create_worktree", ["repositoryPath": path, "branch": "a"]),
         ("read_checks", ["checkoutPath": path]),
-      ] { XCTAssertTrue(try call(tool, arguments).isError, tool) }
+      ] {
+        let refused = try call(tool, arguments)
+        XCTAssertTrue(refused.isError, tool)
+        XCTAssertTrue(refused.text.contains(reason), "\(tool): \(refused.text)")
+      }
     }
   }
 
@@ -393,6 +398,8 @@ final class AgentToolTests: XCTestCase {
       XCTAssertTrue(refused.isError, path)
       XCTAssertTrue(refused.text.contains(reason), refused.text)
     }
+    let rules = ["protectedBranches", "worktreeFolder", "checks", "remote"]
+    for rule in rules { XCTAssertNotNil(try repositories().first?[rule], rule) }
     try Data("version: [".utf8).write(to: store.fixtureConfiguration.fileURL)
     XCTAssertTrue(try call("create_worktree", ["repositoryPath": fixture.repository.path, "branch": "a"]).isError)
     XCTAssertEqual(try fixtureGit(["worktree", "list"], at: fixture.repository).split(separator: UInt8(ascii: "\n")).count, 1)
@@ -400,7 +407,7 @@ final class AgentToolTests: XCTestCase {
     XCTAssertEqual(listed.payload["scanComplete"] as? Bool, false)
     let repository = try XCTUnwrap((listed.payload["repositories"] as? [[String: Any]])?.first)
     XCTAssertEqual(repository["name"] as? String, "app")
-    for rule in ["protectedBranches", "worktreeFolder", "checks", "remote"] { XCTAssertNil(repository[rule], rule) }
+    for rule in rules { XCTAssertNil(repository[rule], rule) }
   }
 
   func testWithoutWorkspacesNothingIsComplete() throws {
@@ -410,11 +417,7 @@ final class AgentToolTests: XCTestCase {
 
   func testKeepsThePasswordOfARemoteToItself() throws {
     let text = try String(contentsOf: store.fixtureConfiguration.fileURL, encoding: .utf8)
-    try Data(
-      text.replacing(
-        "      worktrees: .trees\n", with: "      worktrees: .trees\n      remote: https://user:token@example.com/{name}.git\n"
-      ).utf8
-    ).write(to: store.fixtureConfiguration.fileURL)
+    try Data(text.replacing("https://", with: "https://user:token@").utf8).write(to: store.fixtureConfiguration.fileURL)
     let listed = try call("list_repositories")
     XCTAssertEqual(
       (listed.payload["repositories"] as? [[String: Any]])?.first?["remote"] as? String, "https://example.com/app.git", listed.text)
