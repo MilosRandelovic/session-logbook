@@ -113,8 +113,8 @@ struct GitPatch: Equatable {
     return patch
   }
 
-  /// The picked lines of a run of changed ones. Those that aren’t picked either are in the target, and stay there, or are not, and have no
-  /// place in the patch.
+  /// The part of a patch for one run of changed lines. A picked line is changed. Any other stays as context when the target has it, and is
+  /// left out when it doesn’t.
   ///
   /// Git prints what was removed before what was added, so nothing says which line took the place of which. The picked lines that the target
   /// lacks go where the picked ones that it has are, and otherwise where their number in the run suggests.

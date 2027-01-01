@@ -107,7 +107,7 @@ public struct RepositoryWriter: Sendable {
   /// What they were moves into the folder that Git keeps for the checkout, so that it can come back.
   public func discard(_ files: [ChangedFile], at path: String, in workspaces: [WorkspaceRoot]) throws -> UndoableChange {
     try write(path, in: workspaces) { directory in
-      // A new name that Git was only told about is a file that is gone and one that is new.
+      // After `git add --intent-to-add` Git lists a renaming that isn’t staged. It is a file that is gone and one that is new.
       let files = try single(files, at: directory).flatMap { file in
         file.kind == .renamed ? file.paths.map { ChangedFile(path: $0, kind: $0 == file.path ? .added : .deleted) } : [file]
       }
@@ -168,7 +168,7 @@ public struct RepositoryWriter: Sendable {
   }
 
   /// A patch with only these lines. Nil when they are all that changed in the file, because its name and mode then belong to them, which a
-  /// part can’t have.
+  /// part can’t have. It changes nothing, but asks Git with the configuration that the patch will be applied with.
   private func part(
     _ lines: Set<Int>, of hunk: FileDifference.Hunk, in file: ChangedFile, for target: GitPatch.Target, at path: String,
     in workspaces: [WorkspaceRoot]
@@ -344,6 +344,8 @@ public struct RepositoryWriter: Sendable {
 
   // MARK: Git
 
+  /// Unlike `RepositoryReader.read` this doesn’t look at the folder again afterwards. What was done is done, and Git worked in the folder that
+  /// was opened, wherever it is by now.
   func write<Value>(_ path: String, in workspaces: [WorkspaceRoot], _ body: (_ directory: OwnedDirectory) throws -> Value) throws -> Value {
     try body(RepositoryReader.open(path, in: workspaces).checkout)
   }

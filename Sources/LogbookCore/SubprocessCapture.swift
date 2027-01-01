@@ -154,7 +154,9 @@ public struct SubprocessCapture: Sendable {
 
   // Tests can wait for a fixture to announce that its signal handler is installed before the timeout starts.
   /// `isGroup` is for what starts other programs, such as hooks. They are stopped together with it, after a moment to clear up, and one that
-  /// it leaves running in the background when it ends doesn’t keep this from returning. `received` also gets the errors, in between.
+  /// it leaves running in the background when it ends doesn’t keep this from returning.
+  ///
+  /// With `received` the output is handed over and not returned, and the errors come in between. Nothing else changes with it.
   func run(
     executable: URL, arguments: [String], timeout: TimeInterval, maximumOutputBytes: Int = 8 * 1_024 * 1_024,
     workingDirectoryDescriptor: Int32? = nil, standardInput: Data? = nil, environment: [String: String]? = nil, isGroup: Bool = false,

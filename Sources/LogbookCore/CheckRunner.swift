@@ -1,7 +1,8 @@
 import Darwin
 import Foundation
 
-/// How the checks of a checkout went, which are the commands that the configuration lists for its repository.
+/// How the checks of a checkout went, which are the commands that the configuration lists for its repository. `LogbookStore` keeps the last
+/// one of each checkout beside the reviews.
 public struct CheckRun: Codable, Equatable, Sendable {
   public enum Outcome: Codable, Equatable, Sendable {
     case ended(Int32)
@@ -59,8 +60,9 @@ public struct CheckRun: Codable, Equatable, Sendable {
   }
 }
 
-// The lock protects what was collected between the thread that reads the output and those that show it.
 /// Collects what a command prints, and keeps the end of it.
+///
+/// Unchecked, because the compiler can’t see that `data` and `isCut` are only used inside the lock. A new member has to keep to that.
 public final class CheckOutput: @unchecked Sendable {
   public static let limit = 256 * 1_024
   private let lock = NSLock()
