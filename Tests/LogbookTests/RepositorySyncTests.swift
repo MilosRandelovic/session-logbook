@@ -572,6 +572,26 @@ final class RepositorySyncTests: XCTestCase {
     XCTAssertEqual(try git("show", ":new"), "new")
   }
 
+  func testWhatIsStagedStaysWhenGitWouldPutItAsideByItself() throws {
+    try makeBranches()
+    try git("branch", "behind", "HEAD~1")
+    try git("config", "merge.autoStash", "true")
+    try git("config", "rebase.autoStash", "true")
+    for branch in ["main", "behind"] {
+      try git("switch", "--quiet", branch)
+      try git("branch", "--quiet", "--set-upstream-to=side")
+      try fixture.write("staged\n", to: "README.md")
+      try git("add", "README.md")
+      try fixture.write("later\n", to: "README.md")
+      assertRefuses("uncommitted changes", try merge("side", by: .rebase))
+      if branch == "behind" { guard case .moved = try pull() else { return XCTFail("It wasn’t moved on") } }
+      XCTAssertEqual(try git("show", ":README.md"), "staged")
+      XCTAssertEqual(text("README.md"), "later\n")
+      XCTAssertEqual(try stashes(), [])
+      try git("reset", "--quiet", "--hard")
+    }
+  }
+
   func testRebasingLeavesOtherBranchesWhereTheyAre() throws {
     try makeBranches()
     try git("branch", "between")

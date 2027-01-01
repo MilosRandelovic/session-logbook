@@ -35,8 +35,15 @@ public struct RepositoryWriter: Sendable {
     }
   }
 
-  // Housekeeping in the background would keep the output open after Git is done.
-  private static let fixedArguments = ["--literal-pathspecs", "-C", ".", "-c", "gc.autoDetach=false", "-c", "maintenance.autoDetach=false"]
+  private static let fixedArguments =
+    ["--literal-pathspecs", "-C", "."]
+    + [
+      // Housekeeping in the background would keep the output open after Git is done.
+      "gc.autoDetach=false", "maintenance.autoDetach=false",
+      // The user can have Git put changes aside before it merges or rebases. It then forgets what was staged, and ends well even when it can’t
+      // bring them back. Like this it refuses instead.
+      "merge.autoStash=false", "rebase.autoStash=false",
+    ].flatMap { ["-c", $0] }
   static let newFiles = ["ls-files", "-z", "--others", "--exclude-standard"]
   private static let pathsFromInput = ["--pathspec-from-file=-", "--pathspec-file-nul"]
 
