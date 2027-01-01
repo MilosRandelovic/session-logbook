@@ -248,8 +248,8 @@ import XCTest
   }
 
   /// Afterwards the window refreshes the model itself, so a test makes its changes before.
-  func open() {
-    tabs = OpenedTabs(reader: RepositoryReader(runtime: fixtureRuntime), preferences: preferences)
+  func open(reader: RepositoryReader = RepositoryReader(runtime: fixtureRuntime)) {
+    tabs = OpenedTabs(reader: reader, preferences: preferences)
     window = HostedView(ContentView(model: model, preferences: preferences, tabs: tabs))
   }
 }

@@ -336,6 +336,24 @@ final class SessionActivityTests: XCTestCase {
     try await window.waitFor("Nothing Found")
   }
 
+  func testSaysWhichPartOfTheRepositoryCouldNotBeRead() async throws {
+    var reader = RepositoryReader(runtime: fixtureRuntime)
+    let capture = reader.capture
+    let unreadable = ["refs/heads", "stash", "refs/tags"]
+    reader.capture = { query in
+      if let name = unreadable.first(where: { name in query.arguments.contains { $0.contains(name) } }) {
+        throw LogbookError.invalid("No \(name).")
+      }
+      return try capture(query)
+    }
+    open(reader: reader)
+    tabs.open(try XCTUnwrap(model.repositories.first), at: app)
+    for failure in [
+      "Branches couldn’t be read. No refs/heads.", "Stashes couldn’t be read. No stash.", "Tags couldn’t be read. No refs/tags.",
+    ] { try await window.waitFor(failure) }
+    XCTAssertNotNil(window.element("checkout-main"), "What the scan found stays")
+  }
+
   func testTheComparisonFollowsTheDefaultBranch() async throws {
     let worktree = root.appendingPathComponent("app-work")
     try runGit(["add", "notes.txt"], at: worktree)
