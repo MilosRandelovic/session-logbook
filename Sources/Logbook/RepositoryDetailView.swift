@@ -78,13 +78,29 @@ struct PlaceView: View {
   private var shown: RepositoryBrowser.Section { browser.shownSection(of: offered) }
 
   var body: some View {
+    if let inspection = browser.inspections.last {
+      FileInspectionView(
+        browser: browser, inspection: inspection, repository: repository, workspaces: model.workspaces, revision: model.scanRevision,
+        date: model.activityEvaluationDate, preferences: preferences
+      ).id(inspection).feedback(of: place.checkout ?? repository.main, in: repository, model: model, browser: browser, editor: editor)
+    } else {
+      views
+    }
+  }
+
+  private var views: some View {
     VStack(spacing: 0) {
       HStack {
         Picker("View", selection: Binding(get: { shown }, set: { browser.section = $0 })) {
           ForEach(offered) { Text($0.title(defaultBranch: defaultBranch)).tag($0) }
         }.pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityIdentifier("repository-section")
         Spacer()
-        Text(shown == .comparison ? comparisonNote : note).foregroundStyle(.secondary).accessibilityIdentifier("place-note")
+        Text(shown == .comparison ? comparisonNote : note).foregroundStyle(.secondary).lineLimit(1).accessibilityIdentifier("place-note")
+        if shown == .history {
+          SearchField(prompt: "Message, author, path or contents", text: $browser.searchedText, identifier: "history-search").frame(
+            minWidth: 160, maxWidth: 260
+          ).onExitCommand { browser.searchedText = "" }
+        }
       }.padding(.horizontal, 16).frame(height: 44)
       Divider()
       if let upstream = repository.upstream(of: place), upstream.behind > 0 { newerCommits(upstream) }
@@ -146,7 +162,7 @@ struct PlaceView: View {
         ChangesView(
           browser: browser.uncommitted, source: .workingTree(checkout.id), checkout: checkout,
           isMainCheckout: checkout.id == repository.path, editor: editor, workspaces: model.workspaces, revision: model.scanRevision,
-          date: date, preferences: preferences)
+          date: date, preferences: preferences, inspect: { browser.inspections = [$0] })
       } else {
         ContentUnavailableView(
           place.checkout?.summary(at: date) ?? "", systemImage: "folder.badge.questionmark",
@@ -174,7 +190,7 @@ struct PlaceView: View {
     } else if let defaultBranch, !repository.isDefaultBranch(place.branchName) {
       ChangesView(
         browser: browser.compared, source: comparisonSource, heading: "Changed against \(defaultBranch)", workspaces: model.workspaces,
-        revision: model.scanRevision, date: date, preferences: preferences)
+        revision: model.scanRevision, date: date, preferences: preferences, inspect: { browser.inspections = [$0] })
     } else {
       ContentUnavailableView(
         "This Is \(defaultBranch ?? "the Default Branch")", systemImage: "arrow.triangle.branch",

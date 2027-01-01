@@ -11,12 +11,13 @@ private extension ChangedFile {
 }
 
 /// What is different in one file, with what can be done about it.
-struct DifferenceView: View {
+struct DifferenceView<Subject: Equatable & Sendable>: View {
   let file: ChangedFile
-  let subject: ChangesBrowser.FileSubject
-  let difference: Loader<ChangesBrowser.FileSubject, FileDifference>
+  let subject: Subject
+  let difference: Loader<Subject, FileDifference>
   let isBusy: Bool
   let edit: ((_ action: CheckoutAction) -> Void)?
+  var inspect: (() -> Void)?
 
   /// It has buttons of its own only when there are no lines to put them on.
   private var hasLines: Bool { if case .text(let hunks) = difference.value(for: subject) { !hunks.isEmpty } else { false } }
@@ -28,6 +29,10 @@ struct DifferenceView: View {
         Text(file.subtitle).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
         Spacer()
         if let lines = file.lines { LineCounts(lines: lines) }
+        if let inspect {
+          Button("Blame", action: inspect).buttonStyle(.link).help("Show which commit each line comes from").accessibilityIdentifier(
+            "blame")
+        }
         if let edit, !hasLines, difference.value(for: subject) != nil {
           Group {
             if file.canBeDiscarded { Button("Discard") { edit(.discard([file])) }.accessibilityIdentifier("discard-file") }
@@ -68,6 +73,15 @@ private struct HunkList: View {
   let isBusy: Bool
   let edit: ((_ action: CheckoutAction) -> Void)?
   @State private var selection = LineSelection()
+  private let language: CodeLanguage?
+
+  init(file: ChangedFile, hunks: [FileDifference.Hunk], isBusy: Bool, edit: ((_ action: CheckoutAction) -> Void)?) {
+    self.file = file
+    self.hunks = hunks
+    self.isBusy = isBusy
+    self.edit = edit
+    language = CodeLanguage(path: file.path)
+  }
 
   private struct Row: Identifiable {
     enum Kind {
@@ -103,7 +117,7 @@ private struct HunkList: View {
 
   @ViewBuilder private func line(_ index: Int, in hunk: Int) -> some View {
     let (lines, picked) = (hunks[hunk].lines, selection.lines(in: hunk))
-    let line = DifferenceLine(line: lines[index])
+    let line = DifferenceLine(line: lines[index], language: language)
     if edit == nil {
       line
     } else {
@@ -170,13 +184,15 @@ private struct HunkEdge: ViewModifier {
 
 private struct DifferenceLine: View {
   let line: FileDifference.Line
+  let language: CodeLanguage?
 
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: 0) {
       number(line.oldNumber)
       number(line.newNumber)
       Text(line.kind.sign).frame(width: 22)
-      Text(line.text.isEmpty ? " " : line.text).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+      MarkedText(text: line.text, language: language).frame(maxWidth: .infinity, alignment: .leading).fixedSize(
+        horizontal: false, vertical: true)
     }.font(.system(size: 12, design: .monospaced)).padding(.vertical, 2).padding(.trailing, 8).background(line.kind.background)
       .accessibilityElement(children: .ignore).accessibilityLabel(line.text).accessibilityValue(line.kind.name)
   }

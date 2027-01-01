@@ -22,12 +22,26 @@ import Observation
   }
 
   /// The chosen view. It stays chosen while something is shown that doesn’t have it.
-  var section = Section.history
+  var section = Section.history { didSet { inspections = [] } }
   private(set) var subject: Subject?
   /// The picked row of the history. Nil until someone picks one.
   var pickedRow: HistoryTable.Row.ID?
 
+  /// What is looked for in the history.
+  var searchedText = ""
+  var searchScope = HistoryQuery.Scope.everything
+  /// The files that are looked at line by line. Each was opened from the one before, and the last is shown.
+  var inspections: [FileInspection] = []
+
+  /// A commit to show as soon as it is known whether the history that is read has it.
+  @ObservationIgnored private var soughtCommit: String?
+
   let history = Loader<Subject, History>()
+  let matches = Loader<SearchSubject, HistoryMatches>()
+  let blame = Loader<FileInspection, BlameResult>()
+  let fileHistory = Loader<FileInspection, [CommitWithFiles]>()
+  /// What the commit that is picked in the history of a file changed in it.
+  let fileDifference = Loader<FileChange, FileDifference>()
   let branches = Loader<Subject, [Branch]>()
   let stashes = Loader<Subject, [Stash]>()
   let tags = Loader<Subject, [Tag]>()
@@ -53,9 +67,13 @@ import Observation
   func show(_ place: String, of repository: RepositoryEntry) {
     let subject = Subject(repository: repository.id, place: place)
     guard self.subject != subject else { return }
-    if self.subject?.repository != subject.repository { historyLimit = Self.historyPage }
+    if self.subject?.repository != subject.repository {
+      historyLimit = Self.historyPage
+      searchedText = ""
+    }
     self.subject = subject
     pickedRow = nil
+    inspections = []
   }
 
   /// The chosen checkout while it is there, and otherwise the main one. The choice stays, because a checkout can be gone for one scan only.
@@ -78,9 +96,34 @@ import Observation
   func loadHistory(of place: RepositoryPlace, in repository: RepositoryEntry, workspaces: [WorkspaceRoot]) async {
     guard let path = repository.readablePath(preferring: place.id) else { return history.clear() }
     let (reader, tips, limit) = (reader, repository.historyTips(of: place), historyLimit)
-    await history.load(Self.historySubject(of: place, in: repository)) {
-      try reader.history(of: path, in: workspaces, tips: tips, limit: limit)
-    }
+    let subject = Self.historySubject(of: place, in: repository)
+    await history.load(subject) { try reader.history(of: path, in: workspaces, tips: tips, limit: limit) }
+    lookFurtherBack(than: history.value(for: subject))
+  }
+
+  /// Nil while nothing is looked for.
+  var query: HistoryQuery? {
+    let text = searchedText.trimmingCharacters(in: .whitespacesAndNewlines)
+    return text.isEmpty ? nil : HistoryQuery(text, in: searchScope)
+  }
+
+  /// Waits a moment first, because the next character often follows at once.
+  func loadMatches(_ subject: SearchSubject?, of place: RepositoryPlace, in repository: RepositoryEntry, workspaces: [WorkspaceRoot]) async
+  {
+    guard let subject, let path = repository.readablePath(preferring: place.id) else { return matches.clear() }
+    if matches.subject != subject { try? await Task.sleep(for: .milliseconds(250)) }
+    guard !Task.isCancelled else { return }
+    let (reader, tips) = (reader, repository.historyTips(of: place))
+    await matches.load(subject) { try reader.search(subject.query, tips: tips, at: path, in: workspaces, limit: Self.historyPage) }
+  }
+
+  /// Shows a commit in the history, or by itself when it is further back than what is read of it.
+  func show(commit: String) { (section, searchedText, pickedRow, soughtCommit) = (.history, "", commit, commit) }
+
+  private func lookFurtherBack(than history: History?) {
+    guard let commit = soughtCommit, let history else { return }
+    soughtCommit = nil
+    if !history.commits.contains(where: { $0.id == commit }) { (searchedText, searchScope) = (commit, .everything) }
   }
 
   func showMoreHistory() { historyLimit += Self.historyPage }
@@ -94,7 +137,49 @@ import Observation
   }
 }
 
+/// What is looked for, and in which history.
+struct SearchSubject: Equatable, Sendable {
+  let history: RepositoryBrowser.Subject
+  let query: HistoryQuery
+}
+
+/// A file that is looked at line by line, and the checkout to read it in.
+struct FileInspection: Hashable, Sendable {
+  let file: FileVersion
+  let checkout: String
+}
+
+/// What one commit changed in one file.
+struct FileChange: Equatable, Sendable {
+  let commit: String
+  let file: ChangedFile
+  let checkout: String
+}
+
 extension RepositoryBrowser {
+  func loadBlame(_ inspection: FileInspection, in workspaces: [WorkspaceRoot]) async {
+    let reader = reader
+    await blame.load(inspection) { try reader.blame(inspection.file, at: inspection.checkout, in: workspaces) }
+  }
+
+  /// `head` is what the checkout is at, for a file that isn’t looked at in a commit.
+  func loadHistory(of inspection: FileInspection, from head: String, in workspaces: [WorkspaceRoot]) async {
+    let reader = reader
+    await fileHistory.load(inspection) {
+      try reader.history(
+        ofFile: inspection.file.path, from: inspection.file.commit ?? head, at: inspection.checkout, in: workspaces, limit: Self.historyPage
+      )
+    }
+  }
+
+  func loadDifference(_ change: FileChange?, in workspaces: [WorkspaceRoot]) async {
+    guard let change else { return fileDifference.clear() }
+    let reader = reader
+    await fileDifference.load(change) {
+      try reader.difference(of: change.file, fromCommit: change.commit, at: change.checkout, in: workspaces)
+    }
+  }
+
   func loadMerge(_ subject: MergeSubject?, in workspaces: [WorkspaceRoot]) async {
     guard let subject else { return merge.clear() }
     let reader = reader
@@ -192,13 +277,17 @@ extension RepositoryBrowser {
     return if case .workingTree = contents.subject { loaded.conflicts + loaded.staged + loaded.unstaged } else { loaded.files }
   }
 
-  /// The picked file, or the first one while nothing is picked or the picked one is gone.
+  /// The paths of the files in which something was found that is looked for.
+  private(set) var found: Set<String> = []
+
+  /// The picked file. While nothing is picked or the picked one is gone, it is the first one in which something was found, or else the first.
   var file: ChangedFile? {
     let files = files
-    return files.first { $0.id == pickedFile } ?? files.first
+    return files.first { $0.id == pickedFile } ?? files.first { found.contains($0.path) } ?? files.first
   }
 
-  func load(_ source: Source?, in workspaces: [WorkspaceRoot]) async {
+  func load(_ source: Source?, finding found: Set<String> = [], in workspaces: [WorkspaceRoot]) async {
+    self.found = found
     guard let source else {
       contents.clear()
       return difference.clear()

@@ -14,6 +14,7 @@ A **workspace** is a folder and the repositories listed under it. A **theme** is
 - A search with ⌘K for repositories, worktrees, sessions and branches with unfinished work, which opens what you pick in a tab
 - A `logbook` command that opens the repository or worktree you are in
 - Staging by file, hunk or line, and committing, pulling, pushing, merging and stashing, with undo for what you discard or commit
+- A history search over messages, authors, paths and contents, and the commit each line of a file comes from
 - Conflicts shown before a merge starts, and solved side by side
 - New branches in worktrees of their own
 - One history graph for all checkouts of a repository, with their uncommitted changes at the top, and the files and differences of each commit
@@ -140,6 +141,12 @@ The **Repositories** tab lists the repositories of the configuration file by wor
 Select a repository or a worktree for its details: **File Status** shows its uncommitted files and **History** the commits of all checkouts of the repository in one graph. The main checkout also has **Branches**, with the local and remote branches, and a worktree has **Against main**, which is named after the default branch. It shows every file the branch changed since it left the default branch, as far as it is committed, its commits, how many it is ahead and behind, and which files would conflict if the default branch were merged now. While a session with a claim works in a checkout, **Message…** above its files writes to it. Double-click a row, or press Return or **Open in Tab**, to [open the repository in a tab](#opened-repositories). The arrow keys move through the repositories, the commits and the files, and through the sidebar of an opened repository. Right-click a repository or a worktree and choose **Clean Up…** to remove branches and worktrees that are no longer needed.
 
 The **+** button adds a repository to the workspace whose folder it is in, or adds a workspace. A repository that a claim names but the file doesn't list appears under **Not in config**, with a button to add it. To take one off the list, right-click it and choose **Remove from Workspace**; its folder stays.
+
+### Find a commit and where a line comes from
+
+The search field above **History** finds commits by their message, author, paths and contents, and by the beginning of their hash. **Search in** narrows that down. What you type is taken literally, in upper or lower case, and marked wherever it was found. Contents are those a commit added or removed.
+
+**Blame**, above a file's changes and in its menu, shows the whole file with the commit each line comes from. Pick a line and choose **Blame Before This Commit** to see what was there before, or **Show Commit** to go to it in the history. **History of This File** lists the commits that changed the file, also those from before it was renamed.
 
 ### Stage and commit
 

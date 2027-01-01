@@ -12,6 +12,7 @@ Notable changes to Logbook are recorded here. It was called Session Logbook up t
 - A checkout can be fetched, pulled, pushed, published and brought up to date with the default branch. **Merge** shows which files would conflict before it starts, and conflicts are solved in the window.
 - New branches get a worktree of their own, in the folder that the configuration names for it. Changes can be stashed, and stashes applied and deleted.
 - Clean Up keeps the branches that the configuration protects, and committing on one or pushing it asks first.
+- **History** can be searched by message, author, path and contents. **Blame** shows which commit each line of a file comes from and what it was before, and a file has a history of its own. Keywords, strings and comments in code have colours.
 - ⌘K searches repositories, worktrees, branches with unfinished work, sessions and commands, and opens what it finds in a tab.
 - The `logbook` command opens the repository or worktree of the current folder, or of another one, as a tab, and offers to add a repository that isn't listed.
 - There is one main window. After closing it, **Window → Logbook** or the command brings it back with the tabs it had.

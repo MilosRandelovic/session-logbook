@@ -16,10 +16,15 @@ struct ChangesView: View {
   let revision: Int
   let date: Date
   let preferences: UserDefaults
+  /// The files in which something was found that is looked for.
+  var found: Set<String> = []
+  /// Shows where the lines of a file come from, where that is offered.
+  var inspect: ((_ inspection: FileInspection) -> Void)?
   @FocusState private var isListFocused: Bool
 
   private struct ContentsKey: Equatable {
     let source: ChangesBrowser.Source?
+    let found: Set<String>
     let revision: Int
     let edits: Int
   }
@@ -37,8 +42,8 @@ struct ChangesView: View {
 
   var body: some View {
     panes.background(Color.detailBackground).task(
-      id: ContentsKey(source: source, revision: source?.canChange == true ? revision : 0, edits: edits)
-    ) { await browser.load(source, in: workspaces) }.task(
+      id: ContentsKey(source: source, found: found, revision: source?.canChange == true ? revision : 0, edits: edits)
+    ) { await browser.load(source, finding: found, in: workspaces) }.task(
       id: DifferenceKey(
         source: browser.contents.subject, file: browser.file, base: browser.base,
         revision: browser.contents.subject?.canChange == true ? revision : 0, edits: edits)
@@ -128,16 +133,22 @@ struct ChangesView: View {
     ForEach(files) { file in
       let mark: ChangedFileRow.Mark? =
         areConflicts
-        ? (file.kind == .conflicted ? .conflict : .solved) : contents?.comparison?.conflicts.contains(file.path) == true ? .expected : nil
+        ? (file.kind == .conflicted ? .conflict : .solved)
+        : contents?.comparison?.conflicts.contains(file.path) == true ? .expected : found.contains(file.path) ? .found : nil
       ChangedFileRow(
         file: file, mark: mark, isSelected: browser.file?.id == file.id, isBusy: isBusy,
         toggle: canToggle && !areConflicts ? edit.map { edit in { toggle(file, edit) } } : nil,
-        discard: edit.flatMap { edit in file.canBeDiscarded ? { edit(.discard([file])) } : nil }
+        discard: edit.flatMap { edit in file.canBeDiscarded ? { edit(.discard([file])) } : nil }, inspect: inspection(of: file)
       ) {
         isListFocused = true
         browser.pickedFile = file.id
       }
     }
+  }
+
+  private func inspection(of file: ChangedFile) -> (() -> Void)? {
+    guard let inspect, let inspection = source?.inspection(of: file) else { return nil }
+    return { inspect(inspection) }
   }
 
   private typealias Edit = (_ action: CheckoutAction) -> Void
@@ -186,7 +197,8 @@ struct ChangesView: View {
         )
       } else if contents != nil, let source, let file = browser.file {
         DifferenceView(
-          file: file, subject: .init(source: source, file: file.id), difference: browser.difference, isBusy: isBusy, edit: edit)
+          file: file, subject: .init(source: source, file: file.id), difference: browser.difference, isBusy: isBusy, edit: edit,
+          inspect: inspection(of: file))
       } else {
         Color.clear
       }
@@ -225,8 +237,8 @@ private struct CommitMessage: View {
     let parts = commit.message.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
     let body = parts.count > 1 ? parts[1].trimmingCharacters(in: .whitespacesAndNewlines) : ""
     VStack(alignment: .leading, spacing: 6) {
-      Text(parts.first ?? "").font(.headline)
-      if !body.isEmpty { Text(body).font(.callout).foregroundStyle(.secondary) }
+      MarkedText(text: String(parts.first ?? "")).font(.headline)
+      if !body.isEmpty { MarkedText(text: body).font(.callout).foregroundStyle(.secondary) }
       Text("\(commit.author), \(commit.authoredAt.formatted(date: .abbreviated, time: .shortened)), \(String(commit.id.prefix(7)))").font(
         .caption
       ).foregroundStyle(.secondary).help("\(commit.authorEmail)\n\(commit.id)")
@@ -259,6 +271,8 @@ private struct ChangedFileRow: View {
     case solved
     /// It would be, if the default branch were merged.
     case expected
+    /// It has something that is looked for.
+    case found
   }
 
   let file: ChangedFile
@@ -268,6 +282,7 @@ private struct ChangedFileRow: View {
   /// Stages or unstages it, where that is offered.
   let toggle: (() -> Void)?
   let discard: (() -> Void)?
+  let inspect: (() -> Void)?
   let select: () -> Void
 
   var body: some View {
@@ -285,6 +300,7 @@ private struct ChangedFileRow: View {
         Button(file.kind == .untracked ? "Discard New \(file.isFolder ? "Folder" : "File")" : "Discard Changes", action: discard).disabled(
           isBusy)
       }
+      if let inspect { Button("Blame", action: inspect) }
     }
   }
 
@@ -293,6 +309,7 @@ private struct ChangedFileRow: View {
       switch mark {
       case .solved: ", conflict solved"
       case .expected: ", would conflict"
+      case .found: ", has what you search for"
       case .conflict, nil: file.isStaged ? ", staged" : ""
       }
     return "\(file.path), \(file.kind.name)\(state)"
@@ -307,17 +324,18 @@ private struct ChangedFileRow: View {
       switch mark {
       case .conflict: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).frame(width: 16)
       case .solved: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).frame(width: 16)
-      case .expected, nil: if toggle == nil { letter }
+      case .expected, .found, nil: if toggle == nil { letter }
       }
       ViewThatFits(in: .horizontal) {
         HStack(spacing: 7) {
-          Text(file.name).fixedSize()
-          Text(file.folder).font(.callout).foregroundStyle(.secondary).truncationMode(.head).frame(
+          MarkedText(text: file.name).fixedSize()
+          MarkedText(text: file.folder).font(.callout).foregroundStyle(.secondary).truncationMode(.head).frame(
             minWidth: 50, idealWidth: 50, maxWidth: .infinity, alignment: .leading)
         }
         Text(file.name).truncationMode(.middle)
       }.lineLimit(1)
       Spacer(minLength: 4)
+      if mark == .found { Text("Found").font(.caption.weight(.medium)).foregroundStyle(.orange).fixedSize() }
       if mark == .expected {
         Text("Conflict").font(.caption.weight(.semibold)).foregroundStyle(.orange).padding(.horizontal, 6).padding(.vertical, 2).background(
           Color.orange.opacity(0.14), in: Capsule()
@@ -379,6 +397,22 @@ extension ChangedFile.Kind {
     case .added, .untracked, .copied: .green
     case .modified, .renamed, .typeChanged: .orange
     case .deleted, .conflicted: .red
+    }
+  }
+}
+
+extension ChangesBrowser.Source {
+  /// Nil for a file whose lines don’t come from commits, or that isn’t there any more.
+  func inspection(of file: ChangedFile) -> FileInspection? {
+    switch self {
+    case .commit(let commit, let path), .comparison(let commit, _, let path):
+      file.kind == .deleted ? nil : FileInspection(file: .init(path: file.path, commit: commit), checkout: path)
+    case .workingTree(let path):
+      switch file.kind {
+      case .modified, .renamed: FileInspection(file: .init(path: file.path), checkout: path)
+      case .added, .copied, .deleted, .typeChanged, .untracked, .conflicted: nil
+      }
+    case .stash: nil
     }
   }
 }

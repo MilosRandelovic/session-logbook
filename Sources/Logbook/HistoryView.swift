@@ -19,10 +19,20 @@ struct HistoryView: View {
   }
 
   var body: some View {
+    if let query = browser.query {
+      FoundCommits(
+        browser: browser, subject: .init(history: RepositoryBrowser.historySubject(of: place, in: repository), query: query),
+        repository: repository, place: place, workspaces: workspaces, revision: revision, date: date, preferences: preferences)
+    } else {
+      history
+    }
+  }
+
+  private var history: some View {
     let subject = RepositoryBrowser.historySubject(of: place, in: repository)
     let table = browser.history.value(for: subject).map { HistoryTable(history: $0, of: place, in: repository) }
     let row = table.flatMap(picked)
-    SplitLayout(axis: .vertical, name: "history", initialLength: 340, range: 140...1_200, preferences: preferences) {
+    return SplitLayout(axis: .vertical, name: "history", initialLength: 340, range: 140...1_200, preferences: preferences) {
       Group {
         if let failure = browser.history.failure(for: subject) {
           ContentUnavailableView("History Couldn’t Be Read", systemImage: "exclamationmark.triangle", description: Text(failure))
@@ -64,7 +74,7 @@ struct HistoryView: View {
     let changed: CheckoutEntry? = if case .uncommitted(let checkout, _) = row { checkout } else { nil }
     return ChangesView(
       browser: browser.picked, source: source, checkout: changed, isMainCheckout: changed?.id == repository.path, workspaces: workspaces,
-      revision: revision, date: date, preferences: preferences)
+      revision: revision, date: date, preferences: preferences, inspect: { browser.inspections = [$0] })
   }
 }
 
