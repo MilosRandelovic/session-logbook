@@ -110,9 +110,7 @@ struct CheckoutToolbar: View {
       self.button(tool, "Branch", "arrow.triangle.branch", "Make a new branch", showsTitle) { isBranching = true }.popover(
         isPresented: $isBranching, arrowEdge: .bottom
       ) {
-        NewBranchForm(browser: browser, editor: editor, repository: repository, checkout: checkout, settings: settings, model: model) {
-          isBranching = false
-        }
+        NewBranchForm(browser: browser, editor: editor, repository: repository, checkout: checkout, model: model) { isBranching = false }
       }
     case .merge:
       self.button(tool, "Merge", "arrow.triangle.merge", "Merge another branch into this one", showsTitle) {

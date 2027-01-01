@@ -14,23 +14,28 @@ struct NewBranch: Equatable {
   var start: Branch.Reference?
   var destination = Destination.worktree
 
+  static let unknownWorktree = "config.yml says where worktrees belong, but it couldn’t be read."
+
   private var trimmedName: String { name.trimmingCharacters(in: .whitespaces) }
 
   /// Nil while something is missing.
-  func action(in repository: RepositoryEntry, branches: [Branch], settings: LogbookConfiguration.Settings) -> CheckoutAction? {
-    guard !trimmedName.isEmpty, let start, !isTaken(among: branches) else { return nil }
-    return .createBranch(trimmedName, from: start, Self.destination(destination, of: trimmedName, in: repository, settings: settings))
+  func action(in repository: RepositoryEntry, branches: [Branch], settings: LogbookConfiguration.Settings?) -> CheckoutAction? {
+    guard !trimmedName.isEmpty, let start, !isTaken(among: branches),
+      let destination = Self.destination(destination, of: trimmedName, in: repository, settings: settings)
+    else { return nil }
+    return .createBranch(trimmedName, from: start, destination)
   }
 
   func isTaken(among branches: [Branch]) -> Bool { branches.contains { !$0.isRemote && $0.name == trimmedName } }
 
-  static func destination(_ choice: Destination, of branch: String, in repository: RepositoryEntry, settings: LogbookConfiguration.Settings)
-    -> BranchDestination
-  {
+  /// Without settings, nobody knows where a worktree belongs.
+  static func destination(
+    _ choice: Destination, of branch: String, in repository: RepositoryEntry, settings: LogbookConfiguration.Settings?
+  ) -> BranchDestination? {
     switch choice {
     case .here: .here
     case .nowhere: .nowhere
-    case .worktree: .worktree(for: branch, besides: repository.worktrees.map(\.id), settings: settings)
+    case .worktree: settings.map { .worktree(for: branch, besides: repository.worktrees.map(\.id), settings: $0) }
     }
   }
 
@@ -42,12 +47,12 @@ struct NewBranch: Equatable {
       ?? branches.first?.reference
   }
 
-  func explanation(in repository: RepositoryEntry, checkout: CheckoutEntry, settings: LogbookConfiguration.Settings) -> String {
+  func explanation(in repository: RepositoryEntry, checkout: CheckoutEntry, settings: LogbookConfiguration.Settings?) -> String {
     switch destination {
     case .worktree:
-      guard case .worktree(let folder, let name) = Self.destination(.worktree, of: trimmedName, in: repository, settings: settings) else {
-        return ""
-      }
+      guard let settings,
+        case .worktree(let folder, let name) = Self.destination(.worktree, of: trimmedName, in: repository, settings: settings)
+      else { return Self.unknownWorktree }
       let source = settings.worktrees == nil ? "" : settings.workspace.map { ", as config.yml says for \($0)" } ?? ""
       return "The worktree will be in \(folder)\(name.isEmpty ? "" : "/" + name)\(source)."
     case .here:
@@ -69,20 +74,18 @@ struct NewBranchForm: View {
   let editor: CheckoutEditor
   let repository: RepositoryEntry
   let checkout: CheckoutEntry
-  let settings: LogbookConfiguration.Settings
   let model: LogbookModel
   let close: () -> Void
   @State private var branch: NewBranch
 
   init(
-    browser: RepositoryBrowser, editor: CheckoutEditor, repository: RepositoryEntry, checkout: CheckoutEntry,
-    settings: LogbookConfiguration.Settings, model: LogbookModel, start: Branch.Reference? = nil, close: @escaping () -> Void
+    browser: RepositoryBrowser, editor: CheckoutEditor, repository: RepositoryEntry, checkout: CheckoutEntry, model: LogbookModel,
+    start: Branch.Reference? = nil, close: @escaping () -> Void
   ) {
     self.browser = browser
     self.editor = editor
     self.repository = repository
     self.checkout = checkout
-    self.settings = settings
     self.model = model
     self.close = close
     self._branch = State(initialValue: NewBranch(start: start))
@@ -91,7 +94,7 @@ struct NewBranchForm: View {
   private var branches: [Branch] { browser.branches.value(for: RepositoryBrowser.repositorySubject(of: repository)) ?? [] }
 
   var body: some View {
-    let branches = branches
+    let (branches, settings) = (branches, model.knownSettings(of: repository))
     let action = branch.action(in: repository, branches: branches, settings: settings)
     VStack(alignment: .leading, spacing: 16) {
       VStack(alignment: .leading, spacing: 2) {

@@ -335,10 +335,9 @@ private struct BranchesView: View {
     }.frame(maxWidth: .infinity, maxHeight: .infinity).task(id: Key(repository: repository.id, revision: model.scanRevision)) {
       await browser.loadBranches(of: repository, in: model.workspaces)
     }.sheet(item: $newBranch) { request in
-      NewBranchForm(
-        browser: browser, editor: editor, repository: repository, checkout: checkout, settings: model.settings(of: repository),
-        model: model, start: request.start
-      ) { newBranch = nil }
+      NewBranchForm(browser: browser, editor: editor, repository: repository, checkout: checkout, model: model, start: request.start) {
+        newBranch = nil
+      }
     }
   }
 

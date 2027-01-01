@@ -201,7 +201,7 @@ enum BranchProtection: Equatable {
   var reason: String {
     switch self {
     case .protected(let branch): "\(branch) is protected in config.yml."
-    case .unknown(let branch): "\(branch) can be protected, but config.yml couldn’t be read."
+    case .unknown(let branch): "\(branch) may be protected, but config.yml couldn’t be read."
     }
   }
 }

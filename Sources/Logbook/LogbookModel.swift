@@ -860,8 +860,12 @@ struct CleanupPresentation: Identifiable {
   }
 
   func settings(of repository: RepositoryEntry) -> LogbookConfiguration.Settings {
-    (configured ?? LogbookConfiguration()).settings(
-      ofRepositoryAt: repository.path, in: workspaces.first { $0.id == repository.workspaceID })
+    knownSettings(of: repository) ?? LogbookConfiguration.Settings()
+  }
+
+  /// Nil while the configuration file couldn’t be read since Logbook was opened, for what would go wrong without it.
+  func knownSettings(of repository: RepositoryEntry) -> LogbookConfiguration.Settings? {
+    configured?.settings(ofRepositoryAt: repository.path, in: workspaces.first { $0.id == repository.workspaceID })
   }
 
   /// Nil for a branch that isn’t protected.

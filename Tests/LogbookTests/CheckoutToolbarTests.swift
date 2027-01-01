@@ -76,6 +76,16 @@ final class CheckoutToolsTests: XCTestCase {
     XCTAssertNil(NewBranch(name: "new").action(in: repository, branches: [], settings: settings), "It starts nowhere")
   }
 
+  func testAWorktreeIsOnlyMadeWhereTheConfigurationSays() {
+    let main = checkout("/r/app", "main")
+    let repository = repository([main])
+    var new = NewBranch(name: "new", start: .init(name: "main"))
+    XCTAssertNil(new.action(in: repository, branches: [], settings: nil))
+    XCTAssertEqual(new.explanation(in: repository, checkout: main, settings: nil), NewBranch.unknownWorktree)
+    new.destination = .here
+    XCTAssertNotNil(new.action(in: repository, branches: [], settings: nil))
+  }
+
   func testSaysWhereABranchWillBe() {
     let (main, work) = (checkout("/r/app", "main"), checkout("/r/work", "work"))
     let repository = repository([main, work])
@@ -151,7 +161,7 @@ final class CheckoutToolsTests: XCTestCase {
     XCTAssertNil(commit.question(about: nil))
     XCTAssertEqual(commit.question(about: .protected("main"))?.title, "main is protected in config.yml.")
     XCTAssertEqual(CheckoutAction.push("main", to: "origin/main").question(about: .protected("main"))?.confirm, "Push Anyway")
-    XCTAssertEqual(commit.question(about: .unknown("main"))?.title, "main can be protected, but config.yml couldn’t be read.")
+    XCTAssertEqual(commit.question(about: .unknown("main"))?.title, "main may be protected, but config.yml couldn’t be read.")
     XCTAssertNil(CheckoutAction.pull.question(about: .protected("main")))
     let cancel = CheckoutAction.cancel(.init(kind: .cherryPick, source: nil, message: "")).question(about: nil)
     XCTAssertEqual(cancel?.confirm, "Cancel Cherry-Pick")
@@ -401,12 +411,12 @@ final class CheckoutToolsTests: XCTestCase {
     XCTAssertNotNil(model.configurationError)
     try await show(app)
     try await window.press("tool-push")
-    try await waitUntil { self.editor[self.app].confirmation?.question.title == "main can be protected, but config.yml couldn’t be read." }
+    try await waitUntil { self.editor[self.app].confirmation?.question.title == "main may be protected, but config.yml couldn’t be read." }
     XCTAssertFalse(editor[app].isWorking)
     model.showCleanup(.entry(repository: app, branch: "work", worktreePath: work))
     try await waitUntil { !self.model.cleanupCandidates.isEmpty }
     let branch = try XCTUnwrap(model.cleanupCandidates.first { $0.kind == .branch })
-    XCTAssertTrue(branch.blockers.contains("work can be protected, but config.yml couldn’t be read."), "\(branch.blockers)")
+    XCTAssertTrue(branch.blockers.contains("work may be protected, but config.yml couldn’t be read."), "\(branch.blockers)")
   }
 
   func testTheSpinnerIsOnTheButtonThatStartedIt() {

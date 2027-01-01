@@ -45,10 +45,8 @@ struct RepositoryTabView: View {
       await tab.browser.loadReferences(of: repository, in: model.workspaces)
     }.cleanupSheet(for: model).sheet(item: $newBranch) { request in
       if let checkout = tab.checkout(in: repository) {
-        NewBranchForm(
-          browser: tab.browser, editor: editor, repository: repository, checkout: checkout, settings: model.settings(of: repository),
-          model: model, start: request.start
-        ) { newBranch = nil }
+        NewBranchForm(browser: tab.browser, editor: editor, repository: repository, checkout: checkout, model: model, start: request.start)
+        { newBranch = nil }
       }
     }
   }

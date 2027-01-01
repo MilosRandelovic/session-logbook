@@ -91,7 +91,9 @@ struct BranchActions: View {
         show(repository.path)
         checkOut(name, .here, in: repository.path)
       }.disabled(repository.main == nil)
-      Button("Check Out in New Worktree") { checkOut(name, .worktree, in: checkout.id) }
+      Button("Check Out in New Worktree") { checkOut(name, .worktree, in: checkout.id) }.disabled(
+        model.knownSettings(of: repository) == nil
+      ).help(model.knownSettings(of: repository) == nil ? NewBranch.unknownWorktree : "")
       Divider()
     }
     if checkout.status.branch != nil, repository.checkout(of: branch)?.id != checkout.id {
@@ -110,7 +112,9 @@ struct BranchActions: View {
   }
 
   private func checkOut(_ name: String, _ choice: NewBranch.Destination, in path: String) {
-    let destination = NewBranch.destination(choice, of: name, in: repository, settings: model.settings(of: repository))
+    guard let destination = NewBranch.destination(choice, of: name, in: repository, settings: model.knownSettings(of: repository)) else {
+      return
+    }
     editor.perform(
       branch.isRemote ? .createBranch(name, from: branch.reference, destination) : .checkOut(name, destination), in: path,
       of: model.workspaces)
