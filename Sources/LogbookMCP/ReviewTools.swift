@@ -5,7 +5,7 @@ let reviewTools: [ToolDefinition] = [
   ToolDefinition(
     name: "request_review",
     description:
-      "Ask the user to review what your claimed branch changes. They see it in the app. Commit first: they review the commits that the default branch does not have. Their comments come to your inbox when it is connected; otherwise read them with read_review when the user says they are done.",
+      "Ask the user to review what your claimed branch changes. They see it in the app for as long as your claim is open, so keep it open while you wait. Commit first: they review the commits that the default branch does not have. Their comments come to your inbox when it is connected; otherwise read them with read_review when the user says they are done.",
     inputSchema: ObjectSchema(
       properties: [
         "workId": stringProperty,
