@@ -167,7 +167,8 @@ struct RepositorySidebar: View {
     let isCollapsed = state.collapsedRepositories.contains(repository.id)
     RepositoryRow(
       repository: repository, date: model.activityEvaluationDate, hasWorktrees: !row.worktrees.isEmpty, isExpanded: !isCollapsed,
-      isSelected: shown == main, isAskingForReview: model.reviews.openRequest(of: repository.main?.claims ?? []) != nil,
+      isSelected: shown == main,
+      isAskingForReview: repository.main.flatMap { model.reviews.openRequest(of: repository.claims(on: .checkout($0))) } != nil,
       isCloning: editor[repository.path].isWorking, clone: clone(repository), toggle: { state.toggle(repository: repository) },
       select: { select(repository.path, of: repository) }, open: { open(repository, repository.path) }
     ).id(main).contextMenu {
@@ -189,8 +190,8 @@ struct RepositorySidebar: View {
         let subject = RepositoryBrowser.Subject(repository: repository.id, place: worktree.id)
         WorktreeRow(
           worktree: worktree, repository: repository, date: model.activityEvaluationDate, isSelected: shown == subject,
-          askingHarness: model.reviews.askingHarness(among: worktree.claims), select: { select(worktree.id, of: repository) },
-          open: { open(repository, worktree.id) }
+          askingHarness: model.reviews.askingHarness(among: repository.claims(on: .checkout(worktree))),
+          select: { select(worktree.id, of: repository) }, open: { open(repository, worktree.id) }
         ).id(subject).contextMenu {
           Button("Open in Tab") { open(repository, worktree.id) }
           Divider()

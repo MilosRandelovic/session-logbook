@@ -100,8 +100,7 @@ struct PlaceView: View {
   private var defaultBranch: String? { repository.status?.defaultBranch }
   private var offered: [RepositoryBrowser.Section] { repository.sections(of: place, inOwnTab: isInOwnTab, hasChecks: !checks.isEmpty) }
   private var checks: [String] { model.settings(of: repository).checks }
-  /// A session can also work on a branch that is checked out nowhere at the moment.
-  private var claims: [WorkItem] { place.checkout?.claims ?? place.branchName.map(repository.openClaims) ?? [] }
+  private var claims: [WorkItem] { repository.claims(on: place) }
   private var shown: RepositoryBrowser.Section { browser.shownSection(of: offered) }
 
   var body: some View {

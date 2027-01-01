@@ -162,7 +162,10 @@ final class ReviewWindowTests: RepositoryWindowTestCase {
   func testARequestIsSeenWhereverTheSessionWorks() async throws {
     try runGit(["worktree", "remove", "--force", work], at: URL(fileURLWithPath: app))
     let elsewhere = try registerWork(in: store, sessionID: "other", repositoryPath: path("unlisted"), branch: "main")
-    try store.requestReview(ofWork: claim.id)
+    let ended = try registerWork(in: store, sessionID: "ended", repositoryPath: path("unlisted"), branch: "ended")
+    try store.requestReview(ofWork: ended.id)
+    _ = try store.update(id: ended.id, status: .completed)
+    try store.requestReview(ofWork: claim.id, note: "The second line")
     try store.requestReview(ofWork: elsewhere.id)
     await model.rescan()
     await model.refresh()
@@ -170,13 +173,40 @@ final class ReviewWindowTests: RepositoryWindowTestCase {
     tabs.selection = .activity
     try await window.waitFor("asked-\(claim.id)")
     try await window.waitFor("asked-\(elsewhere.id)")
+    XCTAssertTrue(window.text(of: "asked-\(claim.id)").contains("Asked for a review: The second line"), window.outline)
     let repository = try XCTUnwrap(model.repositories.first { $0.path == app })
     tabs.open(repository)
     try await window.press("branch-local:work")
     try await waitUntil { self.window.text(of: "branch-local:work").contains { $0.contains("asked for a review") } }
     tabs.repositories[0].browser.section = .comparison
     try await window.press("send-review")
-    try await waitUntil { self.reviews.askingClaims == [elsewhere.id] }
+    try await waitUntil { Set(self.reviews.openRequests.keys) == [elsewhere.id, ended.id] }
+  }
+
+  func testAnEndedClaimAsksForNothing() async throws {
+    try store.requestReview(ofWork: claim.id)
+    _ = try store.update(id: claim.id, status: .completed)
+    await model.refresh()
+    open()
+    tabs.selection = .activity
+    model.selectedScope = .archived
+    try await window.waitFor(claim.summary)
+    XCTAssertNil(window.element("asked-\(claim.id)"))
+  }
+
+  func testARequestIsSeenWhereItsBranchIsCheckedOutLater() async throws {
+    try runGit(["worktree", "remove", "--force", work], at: URL(fileURLWithPath: app))
+    try runGit(["checkout", "-q", "work"], at: URL(fileURLWithPath: app))
+    try store.requestReview(ofWork: claim.id)
+    await model.rescan()
+    await model.refresh()
+    open()
+    try await waitUntil { self.window.text(of: self.row("app")).contains { $0.contains("review requested") } }
+    tabs.open(entry("app"))
+    try await waitUntil { self.window.text(of: "checkout-main").contains { $0.contains("review requested") } }
+    tabs.repositories[0].browser.section = .comparison
+    try await window.press("send-review")
+    try await waitUntil { self.reviews.openRequests.isEmpty }
   }
 
   func testSaysWhoAskedForAReviewAndFinishesIt() async throws {

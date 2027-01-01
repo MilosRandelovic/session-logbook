@@ -64,8 +64,10 @@ import Observation
     }
   }
 
-  /// Claims whose session still waits for a review.
-  var askingClaims: Set<WorkItem.ID> { Set(snapshot.requests.filter(\.isOpen).map(\.workID)) }
+  /// What sessions ask for and the user hasn’t finished, by their claim.
+  var openRequests: [WorkItem.ID: ReviewRequest] {
+    Dictionary(snapshot.requests.filter(\.isOpen).map { ($0.workID, $0) }, uniquingKeysWith: { $1 })
+  }
 
   /// The newest request of one of these claims that the user hasn’t finished.
   func openRequest(of claims: [WorkItem]) -> ReviewRequest? {

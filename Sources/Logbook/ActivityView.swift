@@ -8,13 +8,13 @@ private struct OpenClaimKey: EnvironmentKey {
   static let defaultValue: @MainActor @Sendable (_ item: WorkItem) -> (@MainActor () -> Void)? = { _ in nil }
 }
 
-private struct AskingClaimsKey: EnvironmentKey { static let defaultValue: Set<WorkItem.ID> = [] }
+private struct ReviewRequestsKey: EnvironmentKey { static let defaultValue: [WorkItem.ID: ReviewRequest] = [:] }
 
 private extension EnvironmentValues {
-  /// Those whose session asked for a review.
-  var askingClaims: Set<WorkItem.ID> {
-    get { self[AskingClaimsKey.self] }
-    set { self[AskingClaimsKey.self] = newValue }
+  /// What sessions ask the user to look at, by their claim.
+  var reviewRequests: [WorkItem.ID: ReviewRequest] {
+    get { self[ReviewRequestsKey.self] }
+    set { self[ReviewRequestsKey.self] = newValue }
   }
   /// Nil for a claim that no repository can show.
   var openClaim: @MainActor @Sendable (_ item: WorkItem) -> (@MainActor () -> Void)? {
@@ -361,7 +361,7 @@ struct ActivityView: View {
     ).environment(\.openClaim) { item in
       guard let (repository, row) = model.repositories.location(of: item) else { return nil }
       return { open(repository, row) }
-    }.environment(\.askingClaims, model.reviews.askingClaims)
+    }.environment(\.reviewRequests, model.reviews.openRequests)
   }
 
   private func showCleanup(_ scope: CleanupScope) {
@@ -1033,7 +1033,7 @@ private struct WorkItemRow: View {
   @Environment(\.maintenanceActions) private var maintenance
   @Environment(\.activityEvaluationDate) private var activityEvaluationDate
   @Environment(\.openClaim) private var openClaim
-  @Environment(\.askingClaims) private var askingClaims
+  @Environment(\.reviewRequests) private var reviewRequests
   let item: WorkItem
   let showTheme: Bool
   let showSession: Bool
@@ -1091,8 +1091,9 @@ private struct WorkItemRow: View {
           }
           if item.isPullRequest, item.checkStatus != .unknown { CheckBadge(status: item.checkStatus) }
           // Also for a repository that isn’t in the configuration, which has no other place to say it.
-          if askingClaims.contains(item.id) {
-            Label("Asked for a review", systemImage: "text.bubble").foregroundStyle(.orange).accessibilityIdentifier("asked-\(item.id)")
+          if item.status.isOpen, let request = reviewRequests[item.id] {
+            Label("Asked for a review" + (request.note.map { ": " + $0 } ?? ""), systemImage: "text.bubble").foregroundStyle(.orange)
+              .lineLimit(1).truncationMode(.tail).help(request.note ?? "").accessibilityIdentifier("asked-\(item.id)")
           }
           Label {
             CalmRelativeTime(date: item.heartbeatAt)

@@ -234,7 +234,9 @@ private struct RepositoryTabSidebar<BranchMenu: View>: View {
     case .checkout(let checkout) where checkout.id == repository.path:
       SelectableRow(isSelected: isSelected, indentation: 20, identifier: "checkout-main", select: select) {
         SidebarRow(
-          title: row.title, detail: "Main checkout" + (model.reviews.openRequest(of: checkout.claims) != nil ? ", review requested" : ""),
+          title: row.title,
+          detail: "Main checkout"
+            + (model.reviews.openRequest(of: repository.claims(on: .checkout(checkout))) != nil ? ", review requested" : ""),
           showsBranch: false, isSelected: isSelected
         ) {
           Image(systemName: "folder").foregroundStyle(.secondary)
@@ -246,7 +248,7 @@ private struct RepositoryTabSidebar<BranchMenu: View>: View {
     case .checkout(let checkout):
       WorktreeRow(
         worktree: checkout, repository: repository, date: date, isSelected: isSelected,
-        askingHarness: model.reviews.askingHarness(among: checkout.claims), indentation: 20, select: select
+        askingHarness: model.reviews.askingHarness(among: repository.claims(on: .checkout(checkout))), indentation: 20, select: select
       ).contextMenu { checkoutActions(checkout) }
     case .session(let session):
       SelectableRow(isSelected: isSelected, indentation: 20, identifier: "session-\(session.id)", select: select) {
