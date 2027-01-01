@@ -425,9 +425,11 @@ public struct GitDiscovery: Sendable {
             latestChange: workingTreeState?.latestChange), dirtyObservations: workingTreeState?.observations ?? [],
           hasValidDirtyAncestry: workingTreeState?.hasValidAncestry ?? true, dirtyDirectories: workingTreeState?.directories ?? []))
     }
+    let remotes = git(["remote", "--verbose"], at: repository, diagnostics: diagnostics).map(RemoteAddress.remotes)
+    let main = remotes.flatMap { RemoteAddress.main(of: $0.map(\.name)) }
     return InspectedRepository(
-      isComplete: inventory != nil, defaultBranch: defaultBranch,
-      remotes: git(["remote"], at: repository, diagnostics: diagnostics)?.split(separator: "\n").map(String.init), work: results)
+      isComplete: inventory != nil, defaultBranch: defaultBranch, remotes: remotes?.map(\.name),
+      remoteAddress: remotes?.first { $0.name == main }?.address, work: results)
   }
 
   private func openCommonDirectory(at directory: OwnedDirectory, diagnostics: ScanDiagnostics) -> OwnedDirectory? {
@@ -791,6 +793,7 @@ private struct InspectedRepository: Sendable {
   let isComplete: Bool
   let defaultBranch: String?
   let remotes: [String]?
+  let remoteAddress: String?
   let work: [StagedWork]
 }
 
@@ -826,6 +829,7 @@ private struct StagedRepository: Sendable {
     }
     return RepositoryStatus(
       workspaceID: workspaceID, path: path, condition: condition, defaultBranch: inspected.defaultBranch, remotes: inspected.remotes,
+      remoteAddress: inspected.remoteAddress,
       checkouts: checkouts.values.sorted { ($0.path == path ? 0 : 1, $0.path) < ($1.path == path ? 0 : 1, $1.path) })
   }
 }

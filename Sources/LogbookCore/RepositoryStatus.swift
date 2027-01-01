@@ -17,6 +17,8 @@ public struct RepositoryStatus: Identifiable, Equatable, Sendable {
   public let defaultBranch: String?
   /// Nil when Git couldn’t say, which is different from having none.
   public let remotes: [String]?
+  /// Where `origin` is, or else the first of its remotes.
+  public let remoteAddress: String?
   /// The checkout at `path` first, then the other worktrees by path.
   public let checkouts: [CheckoutStatus]
 
@@ -29,13 +31,14 @@ public struct RepositoryStatus: Identifiable, Equatable, Sendable {
 
   public init(
     workspaceID: String, path: String, condition: Condition = .read, defaultBranch: String? = nil, remotes: [String]? = nil,
-    checkouts: [CheckoutStatus] = []
+    remoteAddress: String? = nil, checkouts: [CheckoutStatus] = []
   ) {
     self.workspaceID = workspaceID
     self.path = path
     self.condition = condition
     self.defaultBranch = defaultBranch
     self.remotes = remotes
+    self.remoteAddress = remoteAddress
     self.checkouts = checkouts
   }
 }

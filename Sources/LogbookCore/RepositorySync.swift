@@ -96,10 +96,7 @@ extension RepositoryWriter {
   private func publishingRemote(at directory: OwnedDirectory) throws -> String {
     let chosen = try git(["config", "--get", "remote.pushDefault"], at: directory, acceptedStatus: 1)
     if let name = GitOutput.line(from: chosen), !name.isEmpty { return name }
-    let remotes = String(decoding: try git(["remote"], at: directory), as: UTF8.self).split(separator: "\n").map(String.init)
-    guard let remote = remotes.first(where: { $0 == "origin" }) ?? remotes.first else {
-      throw LogbookError.invalid("This repository has no remote to publish to.")
-    }
+    guard let remote = try mainRemote(at: directory) else { throw LogbookError.invalid("This repository has no remote to publish to.") }
     return remote
   }
 

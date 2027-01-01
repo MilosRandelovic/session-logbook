@@ -79,6 +79,7 @@ final class RepositoryStatusTests: XCTestCase {
     XCTAssertEqual(status.condition, .read)
     XCTAssertEqual(status.defaultBranch, "main")
     XCTAssertEqual(status.remotes, ["origin"])
+    XCTAssertEqual(status.remoteAddress, fixture.folder("app-remote.git").path)
     XCTAssertEqual(status.worktrees, [])
     let checkout = try XCTUnwrap(status.mainCheckout)
     XCTAssertEqual(checkout.branch, "main")
@@ -357,6 +358,7 @@ final class RepositoryStatusTests: XCTestCase {
     try fixture.commit("work", in: worktree)
     var status = try fixture.status()
     XCTAssertEqual(status.remotes, [])
+    XCTAssertNil(status.remoteAddress)
     XCTAssertEqual(status.worktrees.first?.aheadOfDefault, 1)
     try runGit(["merge", "--ff-only", "work"], at: repository)
     status = try fixture.status()
@@ -434,7 +436,7 @@ final class RepositoryStatusTests: XCTestCase {
     let capture = discovery.capture
     // The list of remotes is the last thing read from a repository before its checkouts are proven again.
     discovery.capture = { query in
-      if query.arguments == ["remote"] { try runGit(["checkout", "-b", "moved-on"], at: worktree) }
+      if query.arguments == ["remote", "--verbose"] { try runGit(["checkout", "-b", "moved-on"], at: worktree) }
       return try capture(query)
     }
     let status = try fixture.status(discovery)
@@ -480,7 +482,9 @@ final class RepositoryStatusTests: XCTestCase {
     let moved = fixture.folder("moved")
     // While it is being read, while the next one is, and in the two rounds that prove every checkout again.
     let branch = ["symbolic-ref", "--quiet", "HEAD"]
-    for (reading, arguments, time) in [(repository, ["remote"], 1), (next, ["remote"], 1), (next, branch, 2), (next, branch, 3)] {
+    for (reading, arguments, time) in [
+      (repository, ["remote", "--verbose"], 1), (next, ["remote", "--verbose"], 1), (next, branch, 2), (next, branch, 3),
+    ] {
       let moment = "\(reading.lastPathComponent) \(arguments) \(time)"
       let times = LockedValues<Bool>()
       var discovery = GitDiscovery(runtime: fixtureRuntime)
@@ -528,7 +532,7 @@ final class RepositoryStatusTests: XCTestCase {
       overlap.enter(repository)
       defer { overlap.leave(repository) }
       // The first repository is held back until the last one is being read, so it is the last to finish.
-      if query.arguments == ["remote"] {
+      if query.arguments == ["remote", "--verbose"] {
         if repository == "one" { XCTAssertEqual(others.wait(timeout: .now() + 30), .success, "Only one repository was read at a time") }
         if repository == "four" { others.signal() }
       }

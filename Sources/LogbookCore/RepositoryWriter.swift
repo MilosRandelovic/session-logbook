@@ -246,6 +246,7 @@ public struct RepositoryWriter: Sendable {
       case .stashed(let stash):
         try git(["stash", "apply", "--quiet", "--index", stash], at: directory)
         try drop(stash, at: directory)
+      case .remote(let change): try setBack(change, in: directory)
       case .deletedStash(let stash, let message): try git(["stash", "store", "--message", message, stash], at: directory)
       case .commit(let created, let previous, let branch):
         guard try head(of: directory) == created, try self.branch(of: directory) == branch else {
@@ -335,6 +336,7 @@ public struct UndoableChange: Equatable, Sendable {
     case chosen(HeldFile, folder: String, [IndexEntries.Change])
     case stashed(String)
     case deletedStash(String, message: String)
+    case remote(RemoteChange)
   }
 
   let action: Action
