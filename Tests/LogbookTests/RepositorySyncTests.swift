@@ -528,6 +528,42 @@ final class RepositorySyncTests: XCTestCase {
     for name in ["secret", "old/secret"] { XCTAssertEqual(text(name), "mine\n") }
   }
 
+  func testAFileThatBothSidesForgotIsNotInTheWay() throws {
+    try fixture.write("mine\n", to: "secret")
+    try fixture.commit("Before")
+    try git("switch", "--quiet", "--create", "side")
+    try git("rm", "--quiet", "secret")
+    try fixture.commit("Forget it")
+    try git("switch", "--quiet", "main")
+    try git("rm", "--quiet", "--cached", "secret")
+    try fixture.write("secret\n", to: ".git/info/exclude")
+    // Git refuses this by itself, because the file would be removed. It is not one that is replaced.
+    assertRefuses("would be removed by merge", try merge("side"))
+    XCTAssertEqual(text("secret"), "mine\n")
+  }
+
+  func testAFileThatGitIgnoresAndThatAppearsAfterTheCheckStays() throws {
+    try makeIgnoredFile(isAhead: false)
+    let secret = fixture.repository.appendingPathComponent("secret")
+    let late = writer.answering { arguments in
+      if ["merge", "switch"].contains(arguments[0]) { try? Data("mine\n".utf8).write(to: secret) }
+      return nil
+    }
+    let target = Branch.Reference(name: "tracking")
+    let actions: [(String, () throws -> Any)] = [
+      ("switch", { try late.checkOut("tracking", .here, at: self.place.path, in: self.place.workspaces) }),
+      (
+        "branch", { try late.createBranch("other", from: target, checkedOut: .here, at: self.place.path, in: self.place.workspaces) as Any }
+      ), ("merge", { try late.merge(target, by: .merge, at: self.place.path, in: self.place.workspaces) }),
+      ("squash", { try late.merge(target, by: .squash, at: self.place.path, in: self.place.workspaces) }),
+    ]
+    for (name, action) in actions {
+      XCTAssertThrowsError(try action(), name) { XCTAssertTrue($0.localizedDescription.contains("would be overwritten"), "\(name): \($0)") }
+      XCTAssertEqual(text("secret"), "mine\n", name)
+      try FileManager.default.removeItem(at: secret)
+    }
+  }
+
   func testAFileInPlaceOfASubmoduleIsInTheWay() throws {
     try git("switch", "--quiet", "--create", "with")
     try fixture.write("theirs\n", to: "own")

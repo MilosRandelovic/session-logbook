@@ -25,8 +25,8 @@ struct IncomingFiles {
 
 /// When Git puts a file of another commit into the folder, it replaces one there that it ignores without a word, because it takes that for
 /// something that can be made again. A `.env` can’t. So Logbook looks for such files before it has Git do that. Git’s own
-/// `--no-overwrite-ignore` isn’t enough, because only switching branches and a merge without a commit know it. They get it as well, for a file that
-/// appears in between.
+/// `--no-overwrite-ignore` isn’t enough, because only switching branches and a merge that just moves the branch forward heed it. They get it as
+/// well, for a file that appears in between.
 extension RepositoryWriter {
   /// For when the folder goes from what is checked out to another commit. That it doesn’t exist is for Git to say.
   func refuseFilesInTheWay(ofMovingTo revision: String, at directory: OwnedDirectory) throws {

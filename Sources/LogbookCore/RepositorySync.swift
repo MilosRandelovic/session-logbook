@@ -168,7 +168,7 @@ extension RepositoryWriter {
   }
 
   private func merging(_ arguments: [String], at directory: OwnedDirectory) throws {
-    let result = try run(["merge"] + arguments, at: directory)
+    let result = try run(["merge", "--no-overwrite-ignore"] + arguments, at: directory)
     guard result.status != 0, try !reader.hasUnmergedFiles(at: directory) else { return }
     throw failure(result, at: directory)
   }
