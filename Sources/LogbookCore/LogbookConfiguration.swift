@@ -88,20 +88,6 @@ extension LogbookConfiguration {
     return LogbookConfiguration(workspaces: workspaces)
   }
 
-  /// Reading the file compares folders as they are written. A root that a change brings in is compared with links followed too, because the store
-  /// refuses two names for one folder on every load. Roots that were there before are left alone: the store keeps the folder it granted when a
-  /// link is pointed elsewhere, so the file still loads, and refusing it here would stop every other change.
-  func requireSeparateFolders(changing earlier: LogbookConfiguration?) throws {
-    let known = Set(earlier?.workspaces.map(\.root) ?? [])
-    let folders = workspaces.map { Self.resolvedFolder($0.root) }
-    for (workspace, folder) in zip(workspaces, folders) where !known.contains(workspace.root) && folders.count(where: { $0 == folder }) > 1
-    { throw ConfigurationError.sameFolder(workspace.name) }
-  }
-
-  package static func resolvedFolder(_ root: String) -> String {
-    URL(fileURLWithPath: expandedPath(root)).standardizedFileURL.resolvingSymlinksInPath().path
-  }
-
   private static func workspace(_ node: YAMLNode) throws -> Workspace {
     let fields = try Fields(node, name: "A workspace", allowed: ["name", "root", "defaults", "repositories"])
     let name = try fields.text("name", required: true) ?? ""
@@ -153,7 +139,7 @@ extension LogbookConfiguration {
     return repository
   }
 
-  static func expandedPath(_ path: String) -> String {
+  package static func expandedPath(_ path: String) -> String {
     URL(fileURLWithPath: NSString(string: path).expandingTildeInPath).standardizedFileURL.path
   }
 

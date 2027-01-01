@@ -65,9 +65,9 @@ public final class ConfigurationStore: Sendable {
   }
 
   /// The document the edit was made against is compared with the file first, so a change made elsewhere in the meantime is never overwritten.
-  public func edit(_ edit: ConfigurationEdit, of document: Document?) throws -> Document {
+  public func edit(_ edit: ConfigurationEdit, of document: Document?, for store: LogbookStore) throws -> Document {
     let edited = try LogbookConfiguration.editing(document?.text ?? "", with: edit)
-    return try writing.withLock { try write(edited.text, edited.configuration, replacing: document?.text) }
+    return try writing.withLock { try write(edited.text, edited.configuration, replacing: document?.text, for: store) }
   }
 
   /// Makes all the changes that `edits` works out from the file as it is now, or none of them. Like loading, it refuses a file that went away.
@@ -78,18 +78,20 @@ public final class ConfigurationStore: Sendable {
       let edits = try edits(edited.configuration)
       guard !edits.isEmpty else { return }
       for edit in edits { edited = try LogbookConfiguration.editing(edited.text, with: edit) }
-      _ = try write(edited.text, edited.configuration, replacing: document?.text)
+      _ = try write(edited.text, edited.configuration, replacing: document?.text, for: store)
     }
   }
 
-  public func save(_ text: String, replacing previous: String?) throws -> Document {
+  public func save(_ text: String, replacing previous: String?, for store: LogbookStore) throws -> Document {
     let configuration = try LogbookConfiguration(text: text)
-    return try writing.withLock { try write(text, configuration, replacing: previous) }
+    return try writing.withLock { try write(text, configuration, replacing: previous, for: store) }
   }
 
-  private func write(_ text: String, _ configuration: LogbookConfiguration, replacing previous: String?) throws -> Document {
+  private func write(_ text: String, _ configuration: LogbookConfiguration, replacing previous: String?, for store: LogbookStore) throws
+    -> Document
+  {
     guard try readText() == previous else { throw ConfigurationError.changedElsewhere }
-    try configuration.requireSeparateFolders(changing: previous.flatMap { try? LogbookConfiguration(text: $0) })
+    try store.checkApplying(configuration)
     // The file can be a link into a dotfiles repository. Replacing the link would cut that repository off from later changes.
     let destination = fileURL.resolvingSymlinksInPath()
     try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)

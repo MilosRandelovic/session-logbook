@@ -37,11 +37,16 @@ package enum LiveDependencies {
       grokSessionsURL: home.appendingPathComponent(".grok/sessions", isDirectory: true))
   }
 
+  private static func makeStore(runtime: LogbookRuntime) -> LogbookStore {
+    let home = FileManager.default.homeDirectoryForCurrentUser
+    return LogbookStore(
+      runtime: runtime, databaseURL: databaseURL(environment: runtime.environment, home: home),
+      codexTitleDirectory: home.appendingPathComponent(".codex"))
+  }
+
   @MainActor package static func makeModel() -> LogbookModel {
     let runtime = runtime
-    let store = LogbookStore(
-      runtime: runtime, databaseURL: databaseURL(environment: runtime.environment, home: FileManager.default.homeDirectoryForCurrentUser),
-      codexTitleDirectory: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex"))
+    let store = makeStore(runtime: runtime)
     return LogbookModel(
       runtime: runtime, store: store, discovery: GitDiscovery(runtime: runtime),
       harnessActivityDiscovery: harnessDiscovery(runtime: runtime), configuration: configuration,
@@ -51,16 +56,14 @@ package enum LiveDependencies {
   @MainActor package static func makeWorkspaceSettings(changed: @escaping @MainActor () async -> Void) -> WorkspaceSettingsModel {
     let runtime = runtime
     return WorkspaceSettingsModel(
-      configuration: configuration, findRepositories: { try GitDiscovery(runtime: runtime).repositories(below: $0) }, changed: changed)
+      store: makeStore(runtime: runtime), configuration: configuration,
+      findRepositories: { try GitDiscovery(runtime: runtime).repositories(below: $0) }, changed: changed)
   }
 
   @MainActor package static func makeMessages() -> MessagesModel {
     let runtime = runtime
     return MessagesModel(
-      runtime: runtime,
-      store: LogbookStore(
-        runtime: runtime, databaseURL: databaseURL(environment: runtime.environment, home: FileManager.default.homeDirectoryForCurrentUser),
-        codexTitleDirectory: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex")),
+      runtime: runtime, store: makeStore(runtime: runtime),
       startCodexDaemon: {
         guard let executable = CodexQueuePolicy.executable(isExecutable: FileManager.default.isExecutableFile(atPath:)) else {
           throw LogbookError.invalid("Install the Homebrew Codex CLI to enable automatic wake-up.")
@@ -94,9 +97,7 @@ package enum LiveDependencies {
 
   package static func runMCP() {
     let runtime = runtime
-    let store = LogbookStore(
-      runtime: runtime, databaseURL: databaseURL(environment: runtime.environment, home: FileManager.default.homeDirectoryForCurrentUser),
-      codexTitleDirectory: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex"))
+    let store = makeStore(runtime: runtime)
     if CommandLine.arguments.dropFirst().first == "--watch-grok-inbox" {
       guard CommandLine.arguments.count == 3 else { return }
       do {

@@ -1983,7 +1983,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
       try await waitUntil { gate.didEnter }
       let isEdited = expectation(description: "The file can be changed during the search")
       let edit = Task.detached {
-        _ = try configuration.edit(.addWorkspace(.init(name: "other", root: folders[1].path)), of: nil)
+        _ = try configuration.edit(.addWorkspace(.init(name: "other", root: folders[1].path)), of: nil, for: store)
         isEdited.fulfill()
       }
       // Shorter than the gate holds, so the change cannot pass by waiting for the search to end.

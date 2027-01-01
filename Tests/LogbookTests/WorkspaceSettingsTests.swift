@@ -15,8 +15,12 @@ import XCTest
 
   override func tearDown() async throws { try FileManager.default.removeItem(at: directory) }
 
+  private var store: LogbookStore {
+    LogbookStore(runtime: fixtureRuntime, databaseURL: directory.appendingPathComponent("logbook.sqlite3"))
+  }
+
   private func makeModel(found: [String] = ["listed", "new"], changed: @escaping @MainActor () async -> Void = {}) -> WorkspaceSettingsModel
-  { WorkspaceSettingsModel(configuration: configuration, findRepositories: { _ in found }, changed: changed) }
+  { WorkspaceSettingsModel(store: store, configuration: configuration, findRepositories: { _ in found }, changed: changed) }
 
   private func write(_ text: String) throws { try Data(text.utf8).write(to: configuration.fileURL, options: .atomic) }
 
@@ -43,6 +47,7 @@ import XCTest
     linked.load()
     await linked.addWorkspace(directory.appendingPathComponent("code"))
     XCTAssertEqual(linked.workspaces.map(\.name), ["linked"], "The folder a linked root leads to is already a workspace")
+    XCTAssertEqual(linked.errorMessage, "“code” uses the same folder as another workspace.")
   }
 
   func testRenamingKeepsTheSelectionAndARefusedChangeSaysWhyAndKeepsTheFile() throws {
@@ -131,7 +136,7 @@ import XCTest
 
   func testAFolderThatCannotBeSearchedIsReportedAndNotAdded() async {
     let model = WorkspaceSettingsModel(
-      configuration: configuration, findRepositories: { _ in throw LogbookError.invalid("Not readable") }, changed: {})
+      store: store, configuration: configuration, findRepositories: { _ in throw LogbookError.invalid("Not readable") }, changed: {})
     model.load()
     await model.addWorkspace(directory.appendingPathComponent("code"))
     XCTAssertEqual(model.errorMessage, LogbookError.invalid("Not readable").localizedDescription)

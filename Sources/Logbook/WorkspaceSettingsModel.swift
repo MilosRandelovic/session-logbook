@@ -4,6 +4,7 @@ import Observation
 
 /// The Workspaces settings: each change is written to the configuration file as soon as it is made.
 @MainActor @Observable package final class WorkspaceSettingsModel {
+  @ObservationIgnored private let store: LogbookStore
   @ObservationIgnored private let configuration: ConfigurationStore
   @ObservationIgnored private let findRepositories: @Sendable (_ folder: URL) throws -> [String]
   @ObservationIgnored private let changed: @MainActor () async -> Void
@@ -18,9 +19,10 @@ import Observation
   var code = ""
 
   package init(
-    configuration: ConfigurationStore, findRepositories: @escaping @Sendable (_ folder: URL) throws -> [String],
+    store: LogbookStore, configuration: ConfigurationStore, findRepositories: @escaping @Sendable (_ folder: URL) throws -> [String],
     changed: @escaping @MainActor () async -> Void
   ) {
+    self.store = store
     self.configuration = configuration
     self.findRepositories = findRepositories
     self.changed = changed
@@ -70,7 +72,7 @@ import Observation
   /// False leaves the file as it was, with the reason in `errorMessage`.
   @discardableResult func perform(_ edit: ConfigurationEdit) -> Bool {
     do {
-      document = try configuration.edit(edit, of: document)
+      document = try configuration.edit(edit, of: document, for: store)
       finishChange(after: edit)
       return true
     } catch {
@@ -95,7 +97,7 @@ import Observation
 
   func saveCode() {
     do {
-      document = try configuration.save(code, replacing: unreadableText ?? document?.text)
+      document = try configuration.save(code, replacing: unreadableText ?? document?.text, for: store)
       unreadableText = nil
       finishChange(after: nil)
     } catch let error as ConfigurationError where error == .changedElsewhere {

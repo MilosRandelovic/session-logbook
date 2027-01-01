@@ -353,7 +353,15 @@ public final class LogbookStore: Sendable {
   /// One that isn’t on this Mac is kept without a grant, so it is shown but never read, and is granted by a later call once it is there.
   public func apply(_ configuration: LogbookConfiguration) throws { try apply(configuration, budget: nil) }
 
-  func apply(_ configuration: LogbookConfiguration, budget: ObservationBudget?) throws {
+  /// Throws what `apply` would, and leaves everything as it was. A file is checked with this before it is saved, so that one rule decides which
+  /// workspaces can be used together. Comparing their folders anywhere else would disagree once a link is pointed elsewhere, because the store
+  /// keeps the folder it granted.
+  func checkApplying(_ configuration: LogbookConfiguration) throws {
+    struct Undo: Error {}
+    do { try apply(configuration, budget: nil) { throw Undo() } } catch is Undo {}
+  }
+
+  func apply(_ configuration: LogbookConfiguration, budget: ObservationBudget?, beforeCommit: () throws -> Void = {}) throws {
     try withDatabase(budget: budget) { database in
       let unchanged = try withTransaction(database, begin: "BEGIN") { Self.matches(configuration, stored: try fetchWorkspaces(database)) }
       guard !unchanged else { return }
@@ -376,6 +384,7 @@ public final class LogbookStore: Sendable {
         for workspace in try fetchWorkspaces(database) where !kept.contains(workspace.id) {
           try execute(database, sql: "DELETE FROM workspaces WHERE id = ?", values: [workspace.id])
         }
+        try beforeCommit()
       }
     }
   }
@@ -598,6 +607,7 @@ public final class LogbookStore: Sendable {
     let budget = ObservationBudget(
       timeSource: observationOptions.timeSource, busyHandlerEntered: observationOptions.busyHandlerEntered,
       busyWait: observationOptions.busyWait)
+    // Not reported from here: the app and `list_work` say what is wrong with the file, and the next database call throws when time has run out.
     try? configuration?.synchronize(self, budget: budget)
     let authorization = try withDatabase(budget: budget) { database in try resolveStoredPath(rawWorkingDirectory, database: database) }
     guard let workspaceRoot = authorization.authorizedRoot else { return [] }

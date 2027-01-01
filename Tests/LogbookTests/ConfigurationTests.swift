@@ -521,10 +521,10 @@ final class ConfigurationStoreTests: XCTestCase {
     let document = try configuration.read()
     try write([.init(name: "two", root: "~/two")])
     let elsewhere = try configuration.readText()
-    XCTAssertThrowsError(try configuration.edit(.removeWorkspace("one"), of: document)) {
+    XCTAssertThrowsError(try configuration.edit(.removeWorkspace("one"), of: document, for: store())) {
       XCTAssertEqual($0 as? ConfigurationError, .changedElsewhere)
     }
-    XCTAssertThrowsError(try configuration.edit(.addWorkspace(.init(name: "x", root: "~/x")), of: nil)) {
+    XCTAssertThrowsError(try configuration.edit(.addWorkspace(.init(name: "x", root: "~/x")), of: nil, for: store())) {
       XCTAssertEqual($0 as? ConfigurationError, .changedElsewhere)
     }
     XCTAssertEqual(try configuration.readText(), elsewhere)
@@ -591,7 +591,7 @@ final class ConfigurationStoreTests: XCTestCase {
     try write([.init(name: "a", root: real), .init(name: "b", root: try folder("other"))])
     let configuration = ConfigurationStore(fileURL: file)
     let document = try XCTUnwrap(configuration.read())
-    XCTAssertThrowsError(try configuration.edit(.setWorkspace("b", .root(link)), of: document)) {
+    XCTAssertThrowsError(try configuration.edit(.setWorkspace("b", .root(link)), of: document, for: store())) {
       XCTAssertEqual($0.localizedDescription, "“b” uses the same folder as another workspace.")
     }
     XCTAssertEqual(try configuration.read(), document)
@@ -611,6 +611,40 @@ final class ConfigurationStoreTests: XCTestCase {
     try configuration.synchronize(store)
     XCTAssertEqual(try store.listWorkspaces().map(\.name), ["linked", "renamed"])
     XCTAssertEqual(try store.listWorkspaces().map(\.path), [first, second])
+
+    let saved = try XCTUnwrap(configuration.readText())
+    XCTAssertThrowsError(try configuration.update(for: store) { _ in [.addWorkspace(.init(name: "c", root: first))] }) {
+      XCTAssertEqual(
+        $0.localizedDescription, "“c” uses the same folder as another workspace.", "The link still stands for the first folder")
+    }
+    XCTAssertEqual(try configuration.readText(), saved)
+    try Data("version: 1\nworkspaces: nope\n".utf8).write(to: file)
+    _ = try configuration.save(saved, replacing: "version: 1\nworkspaces: nope\n", for: store)
+    XCTAssertEqual(try configuration.readText(), saved, "A file with a mistake can be corrected")
+  }
+
+  func testAFileTheStoreRefusesIsNotChangedUntilItIsCorrected() throws {
+    let first = try folder("first")
+    let link = directory.appendingPathComponent("link").path
+    try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: first)
+    let store = store()
+    let configuration = ConfigurationStore(fileURL: file)
+    try write([.init(name: "a", root: first), .init(name: "c", root: try folder("third"))])
+    try configuration.synchronize(store)
+    let loaded = try store.listWorkspaces()
+    try write([.init(name: "a", root: first), .init(name: "b", root: link), .init(name: "c", root: try folder("third"))])
+    let saved = try configuration.readText()
+    for _ in 0..<2 {
+      XCTAssertThrowsError(try configuration.update(for: store) { _ in [.removeWorkspace("c")] }) {
+        XCTAssertEqual($0.localizedDescription, "“b” uses the same folder as another workspace.")
+      }
+    }
+    XCTAssertEqual(try configuration.readText(), saved)
+    XCTAssertEqual(try store.listWorkspaces(), loaded)
+    _ = try configuration.edit(.removeWorkspace("b"), of: try configuration.read(), for: store)
+    XCTAssertEqual(try store.listWorkspaces(), loaded, "Checking a file before it is saved must not load it")
+    try configuration.synchronize(store)
+    XCTAssertEqual(try store.listWorkspaces(), loaded)
   }
 
   func testEditKeepsALinkToTheFile() throws {
@@ -618,7 +652,7 @@ final class ConfigurationStoreTests: XCTestCase {
     try Data(LogbookConfiguration.emptyText.utf8).write(to: target)
     try FileManager.default.createSymbolicLink(at: file, withDestinationURL: target)
     let configuration = ConfigurationStore(fileURL: file)
-    _ = try configuration.edit(.addWorkspace(.init(name: "a", root: "~/a")), of: try configuration.read())
+    _ = try configuration.edit(.addWorkspace(.init(name: "a", root: "~/a")), of: try configuration.read(), for: store())
     XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: file.path), target.path)
     XCTAssertTrue(try String(contentsOf: target, encoding: .utf8).contains("name: a"))
   }
