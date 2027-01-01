@@ -378,7 +378,7 @@ struct CleanupPresentation: Identifiable {
       errorMessage = scanPersistenceError
 
       if workspaces.isEmpty || scanPersistenceError != nil || lastScanBasis != ScanBasis(workspaces) || lastDiscoveryAt == nil
-        || now().timeIntervalSince(lastDiscoveryAt!) >= 60
+        || now().timeIntervalSince(lastDiscoveryAt!) >= 60 || hasChangedDuringScan
       {
         await rescan()
       }
@@ -391,7 +391,8 @@ struct CleanupPresentation: Identifiable {
     }
   }
 
-  /// Scans after the user changed a repository here. A scan that is under way can have read it before that, so another one follows.
+  /// Scans after the user changed a repository here. A scan that is under way can have read it before that, so another one follows, with the
+  /// next refresh when that one is given up.
   func rescanAfterChange() { if isDiscovering { hasChangedDuringScan = true } else { startAction { [self] in await rescan() } } }
 
   func rescan() async {

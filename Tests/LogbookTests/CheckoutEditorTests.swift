@@ -293,6 +293,26 @@ import XCTest
     XCTAssertEqual(text("notes.txt"), "one\ntwo\n")
   }
 
+  func testAChangeDuringAScanThatIsGivenUpIsFoundWithTheNextRefresh() async throws {
+    let discovery = HeldDiscovery()
+    let model = makeModel(discovery: discovery)
+    await model.refresh()
+    await model.refresh()
+    let revision = model.scanRevision
+    await discovery.hold()
+    let scan = Task { await model.rescan() }
+    try await waitUntil { await discovery.isWaiting }
+    model.rescanAfterChange()
+    scan.cancel()
+    await scan.value
+    XCTAssertEqual(model.scanRevision, revision)
+    await discovery.release()
+    await model.refresh()
+    XCTAssertEqual(model.scanRevision, revision + 1)
+    await model.refresh()
+    XCTAssertEqual(model.scanRevision, revision + 1)
+  }
+
   func testAChangeDuringAScanIsFollowedByAnother() async throws {
     let discovery = HeldDiscovery()
     let model = makeModel(discovery: discovery)
