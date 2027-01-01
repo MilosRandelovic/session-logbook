@@ -24,7 +24,7 @@ struct RepositoryDetailView: View {
       if let checkout {
         PlaceView(
           model: model, browser: browser, preferences: preferences, repository: repository, place: .checkout(checkout),
-          sections: [.changes, .history, .branches], note: checkoutCount)
+          sections: [.changes, .history, checkout.id == repository.path ? .branches : .comparison], note: checkoutCount)
       } else {
         UnreadRepositoryView(repository: repository)
       }

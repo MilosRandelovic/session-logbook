@@ -22,8 +22,13 @@ import XCTest
     try await window.waitFor("two")
     browser.section = .changes
     try await window.waitFor("file-notes.txt")
+    browser.section = .comparison
+    try await window.waitFor("No Changes")
+    XCTAssertNil(window.element("Branches"))
     browser.section = .branches
     try await window.waitFor("branch-local:work")
+    XCTAssertNil(window.element("Against main"))
+    XCTAssertNil(window.element("clean-up"))
     try await window.press(row("library"))
     try await waitUntil { self.window.element("branch-local:work") == nil && self.window.element("branch-local:main") != nil }
     browser.section = .changes
