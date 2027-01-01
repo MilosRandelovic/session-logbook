@@ -16,7 +16,8 @@ final class AgentToolTests: XCTestCase {
     fixture = try ReaderFixture()
     try fixture.commit("Add")
     try runGit(["branch", "-M", "main"], at: fixture.repository)
-    store = LogbookStore(runtime: fixtureRuntime.replacingNow { [date] in date() }, databaseURL: fixture.root.appendingPathComponent("database.sqlite3"))
+    store = LogbookStore(
+      runtime: fixtureRuntime.replacingNow { [date] in date() }, databaseURL: fixture.root.appendingPathComponent("database.sqlite3"))
     try configure()
     let responses = responses
     server = MCPServer(
@@ -81,6 +82,196 @@ final class AgentToolTests: XCTestCase {
     let claims = try XCTUnwrap(checkouts[0]["claims"] as? [[String: Any]])
     XCTAssertEqual(claims.map { $0["workId"] as? String }, [work.id])
     XCTAssertEqual(claims[0]["summary"] as? String, "Working")
+  }
+
+  /// A whole answer as agents get it, with names for what is different each time.
+  private func wire(_ name: String, _ arguments: [String: Any] = [:], naming names: [(String, String)] = []) throws -> String {
+    let options: JSONSerialization.WritingOptions = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+    let text = String(decoding: try JSONSerialization.data(withJSONObject: call(name, arguments).payload, options: options), as: UTF8.self)
+    return ([(fixture.root.path, "ROOT"), (fixture.root.path.replacing("/private/var", with: "/var"), "ROOT")] + names).reduce(text) {
+      $0.replacing($1.0, with: $1.1)
+    }
+  }
+
+  func testEveryFieldOfARepository() throws {
+    let work = try registerWork(in: store, repositoryPath: fixture.repository.path, branch: "main", summary: "Working")
+    try fixture.write("a\n", to: "a.txt")
+    let text = try String(contentsOf: store.fixtureConfiguration.fileURL, encoding: .utf8)
+    try Data(text.replacing("    - gone\n", with: "").replacing("make test]", with: "make test]\n        remote: h:app").utf8).write(
+      to: store.fixtureConfiguration.fileURL)
+    try runGit(["config", "remote.origin.url", "/nowhere"], at: fixture.repository)
+    try runGit(["config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"], at: fixture.repository)
+    try runGit(["update-ref", "refs/remotes/origin/main", "main~1"], at: fixture.repository)
+    try runGit(["branch", "--set-upstream-to", "origin/main"], at: fixture.repository)
+    let names = [(work.id, "WORK"), (try fixture.hash("HEAD"), "HEAD")]
+    XCTAssertEqual(
+      try wire("list_repositories", naming: names),
+      """
+      {
+        "count" : 1,
+        "repositories" : [
+          {
+            "checkouts" : [
+              {
+                "ahead" : 1,
+                "behind" : 0,
+                "branch" : "main",
+                "changedFiles" : 1,
+                "claims" : [
+                  {
+                    "harness" : "codex",
+                    "sessionId" : "session-1",
+                    "stale" : false,
+                    "status" : "active",
+                    "summary" : "Working",
+                    "workId" : "WORK"
+                  }
+                ],
+                "conflictedFiles" : 0,
+                "head" : "HEAD",
+                "isMain" : true,
+                "merged" : false,
+                "path" : "ROOT/app",
+                "state" : "read",
+                "upstream" : "origin/main",
+                "upstreamGone" : false
+              }
+            ],
+            "checks" : [
+              "make lint",
+              "make test"
+            ],
+            "defaultBranch" : "main",
+            "name" : "app",
+            "path" : "ROOT/app",
+            "protectedBranches" : [
+              "main",
+              "release"
+            ],
+            "remote" : "h:app",
+            "state" : "read",
+            "workspace" : "personal",
+            "worktreeFolder" : ".trees"
+          }
+        ],
+        "scanComplete" : true,
+        "scanDiagnostics" : [
+
+        ]
+      }
+      """)
+    XCTAssertEqual(
+      try wire("create_worktree", ["repositoryPath": fixture.repository.path, "branch": "feature/new"]),
+      """
+      {
+        "branch" : "feature/new",
+        "createdBranch" : true,
+        "repositoryPath" : "ROOT/app",
+        "startedFrom" : "main",
+        "worktreePath" : "ROOT/app/.trees/new"
+      }
+      """)
+  }
+
+  func testEveryFieldOfAReview() throws {
+    let work = try registerWork(in: store, repositoryPath: fixture.repository.path, branch: "main")
+    _ = try call("request_review", ["workId": work.id, "note": "The parser"])
+    let subject = ReviewSubject(repositoryPath: work.repositoryPath, branch: "main")
+    let comment = try store.addComment("Why?", at: .init(path: "a.txt", isRemoved: true, line: 3, code: "let a"), of: subject)
+    _ = try store.sendReview(of: subject, toWork: work.id)
+    let answer: [String: Any] = ["workId": work.id, "commentId": comment.id, "solved": true, "commit": "4c1d2e3", "text": "Done"]
+    let names = [(work.id, "WORK"), (comment.id, "COMMENT")]
+    XCTAssertEqual(
+      try wire("answer_review_comment", answer, naming: names),
+      """
+      {
+        "answer" : "Done",
+        "code" : "let a",
+        "commentId" : "COMMENT",
+        "commit" : "4c1d2e3",
+        "isRemovedLine" : true,
+        "line" : 3,
+        "path" : "a.txt",
+        "sentAt" : "2033-05-18T03:33:20Z",
+        "solved" : true,
+        "text" : "Why?"
+      }
+      """)
+    XCTAssertEqual(
+      try wire("read_review", ["workId": work.id], naming: names),
+      """
+      {
+        "branch" : "main",
+        "comments" : [
+          {
+            "answer" : "Done",
+            "code" : "let a",
+            "commentId" : "COMMENT",
+            "commit" : "4c1d2e3",
+            "isRemovedLine" : true,
+            "line" : 3,
+            "path" : "a.txt",
+            "sentAt" : "2033-05-18T03:33:20Z",
+            "solved" : true,
+            "text" : "Why?"
+          }
+        ],
+        "count" : 1,
+        "note" : "The parser",
+        "requestedAt" : "2033-05-18T03:33:20Z",
+        "reviewedAt" : "2033-05-18T03:33:20Z",
+        "workId" : "WORK"
+      }
+      """)
+  }
+
+  func testEveryFieldOfTheChecks() throws {
+    var run = CheckRun(checkout: fixture.repository.path, head: "abc", changeCount: 2, startedAt: date(), commands: ["a", "b"])
+    (run.results[0].startedAt, run.results[0].seconds, run.results[0].outcome) = (date(), 1.5, .ended(2))
+    run.results[0].output = "error: a\n"
+    try store.save(run)
+    XCTAssertEqual(
+      try wire("read_checks", ["checkoutPath": fixture.repository.path]),
+      """
+      {
+        "changedFiles" : 2,
+        "checkoutPath" : "ROOT/app",
+        "checks" : [
+          {
+            "command" : "a",
+            "exitCode" : 2,
+            "isOutputCut" : false,
+            "output" : "error: a\\n",
+            "seconds" : 1.5,
+            "state" : "failed"
+          },
+          {
+            "command" : "b",
+            "isOutputCut" : false,
+            "output" : "",
+            "state" : "unfinished"
+          }
+        ],
+        "head" : "abc",
+        "startedAt" : "2033-05-18T03:33:20Z"
+      }
+      """)
+  }
+
+  func testRefusesArgumentsThatTheToolsDoNotHave() throws {
+    let work = try registerWork(in: store, repositoryPath: fixture.repository.path, branch: "main")
+    for (tool, arguments) in [
+      ("list_repositories", [:]), ("create_worktree", ["repositoryPath": fixture.repository.path, "branch": "new"]),
+      ("request_review", ["workId": work.id]), ("read_review", ["workId": work.id]),
+      ("answer_review_comment", ["workId": work.id, "commentId": "a", "solved": true]),
+      ("read_checks", ["checkoutPath": fixture.repository.path]),
+    ] as [(String, [String: Any])] {
+      let refused = try call(tool, arguments.merging(["force": true]) { $1 })
+      XCTAssertTrue(refused.isError, tool)
+      XCTAssertTrue(refused.text.contains("force"), refused.text)
+    }
+    XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.root.path + "/app/.trees"))
+    XCTAssertEqual(try store.reviews().requests, [])
   }
 
   func testSaysAboutAClaimWhatListWorkSays() throws {
