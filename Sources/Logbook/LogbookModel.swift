@@ -178,8 +178,8 @@ struct CleanupPresentation: Identifiable {
   @ObservationIgnored private let configuration: ConfigurationStore
   @ObservationIgnored private let findRepositories: @Sendable (_ folder: URL) throws -> [String]
   private(set) var configurationError: String?
-  /// Why the last change from the sidebar was not made. Kept until the user has seen it, apart from the state of the file, which each refresh
-  /// decides again.
+  /// Why the last change from the sidebar was not saved. Separate from `configurationError`, which every refresh decides again, so the reason
+  /// stays until the user dismisses it.
   var refusedChange: String?
   @ObservationIgnored var cleanupInspectionFinished: (@Sendable () -> Void)?
   private(set) var isRefreshing = false
@@ -764,15 +764,25 @@ struct CleanupPresentation: Identifiable {
     }
   }
 
+  /// The file is as it was.
+  private struct RefusedChange: Error { let reason: String }
+
   private func reportConfigurationChange(_ error: any Error) {
-    if error is ConfigurationError { refusedChange = error.localizedDescription } else { errorMessage = error.localizedDescription }
+    switch error {
+    case let refused as RefusedChange: refusedChange = refused.reason
+    // The change is in the file, and the file is what can't be used.
+    case is ConfigurationError: configurationError = error.localizedDescription
+    default: errorMessage = error.localizedDescription
+    }
   }
 
   private func writeConfiguration(finding folders: [URL] = [], _ edits: @escaping ConfigurationChange) async throws {
     try await ownedBackgroundTask { [store, configuration, findRepositories] in
-      // Found before the file is locked, because a walk can take long and a change made in Settings waits for the same lock.
-      let found = try folders.map { (folder: $0, repositories: try findRepositories($0)) }
-      try configuration.update(for: store) { try edits($0, found) }
+      do {
+        // Found before the file is locked, because a walk can take long and a change made in Settings waits for the same lock.
+        let found = try folders.map { (folder: $0, repositories: try findRepositories($0)) }
+        try configuration.update(for: store) { try edits($0, found) }
+      } catch { throw RefusedChange(reason: error.localizedDescription) }
       try configuration.synchronize(store)
     }
     configurationError = nil

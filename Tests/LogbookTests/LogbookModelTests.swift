@@ -270,28 +270,40 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     let earlier = StoreConnectionGate(runtime: fixtureRuntime)
     let latest = StoreConnectionGate(runtime: fixtureRuntime)
     let writes = SnapshotReadCount()
-    let armWrite = DispatchSemaphore(value: 0)
+    let armed = DispatchSemaphore(value: 0)
     let store = LogbookStore(
       runtime: fixtureRuntime, databaseURL: seed.databaseURL,
       testHooks: LogbookStoreTestHooks(connectionPrepared: { _ in
-        guard armWrite.wait(timeout: .now()) == .success else { return }
+        guard armed.wait(timeout: .now()) == .success else { return }
+        armed.signal()
         writes.increment()
-        if writes.value == 1 { earlier.pauseIfArmed() } else { latest.pauseIfArmed() }
+        // A reorder connects to check the file and again to load it. The failing action connects while the first check is held.
+        switch writes.value {
+        case 1: earlier.pauseIfArmed()
+        case 4: latest.pauseIfArmed()
+        default: break
+        }
       }))
     let model = LogbookModel(
       runtime: fixtureRuntime, store: store, discovery: StubDiscovery(items: []), harnessActivityDiscovery: StubHarnessActivityDiscovery())
     await model.refresh()
+    let claim = try registerWork(in: seed)
+    let missing = WorkItem(
+      id: "missing", sessionID: claim.sessionID, harness: claim.harness, theme: claim.theme, repositoryPath: claim.repositoryPath,
+      repositoryName: claim.repositoryName, branch: claim.branch, summary: claim.summary, worktreePath: nil, pullRequestURL: nil,
+      pullRequestState: nil, checkStatus: claim.checkStatus, status: claim.status, createdAt: claim.createdAt, updatedAt: claim.updatedAt,
+      heartbeatAt: claim.heartbeatAt, closedAt: nil)
     earlier.arm()
     latest.arm()
-    armWrite.signal()
+    armed.signal()
     model.moveWorkspaces(fromOffsets: IndexSet(integer: 0), toOffset: 3)
     do {
       try await waitUntil { earlier.didEnter }
       model.moveWorkspaces(fromOffsets: IndexSet(integer: 0), toOffset: 3)
-      model.addWorkspaces([directory.appendingPathComponent("missing")])
+      model.setStatus(.completed, for: missing)
       try await waitUntil { model.errorMessage != nil }
       let independentError = model.errorMessage
-      armWrite.signal()
+      XCTAssertEqual(writes.value, 2)
       earlier.resume.signal()
       try await waitUntil { latest.didEnter }
       XCTAssertEqual(model.errorMessage, independentError, "An obsolete success must preserve another action's error")
@@ -410,7 +422,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
       if phase == .duringRecovery {
         writeGate.resume.signal()
         try await waitUntil { recoveryGate.didEnter }
-        XCTAssertTrue(model.errorMessage?.contains("readonly") == true, "The actual SQLite write must fail before recovery")
+        XCTAssertTrue(model.refusedChange?.contains("readonly") == true, "The actual SQLite write must fail before recovery")
       }
       model.moveWorkspaces(fromOffsets: IndexSet(integer: 0), toOffset: 3)
       XCTAssertEqual(model.workspaces.map(\.id), latestOrder)
@@ -845,6 +857,52 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     try changed.write(to: file)
     await model.refresh()
     XCTAssertEqual(model.sidebarScanStatus, .ready)
+  }
+
+  func testOnlyAChangeThatWasNotSavedIsReportedAsRefused() async throws {
+    let (seed, directory) = try makeTemporaryStore(now: fixtureRuntime.now)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let roots = ["first", "second"].map { directory.appendingPathComponent($0) }
+    for root in roots { try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true) }
+    try seed.addWorkspace(path: roots[0].path)
+    let file = seed.fixtureConfiguration.fileURL
+    let store = LogbookStore(
+      runtime: fixtureRuntime, databaseURL: seed.databaseURL,
+      testHooks: LogbookStoreTestHooks(connectionPrepared: { database in
+        // Loading the file fails from the moment the new workspace is in it.
+        guard (try? String(contentsOf: file, encoding: .utf8))?.contains("second") == true else { return }
+        XCTAssertEqual(sqlite3_exec(database, "PRAGMA query_only = ON", nil, nil, nil), SQLITE_OK)
+      }))
+    let model = LogbookModel(
+      runtime: fixtureRuntime, store: store, discovery: StubDiscovery(items: []), harnessActivityDiscovery: StubHarnessActivityDiscovery())
+    await model.refresh()
+    let saved = try Data(contentsOf: file)
+
+    model.addWorkspaces([directory.appendingPathComponent("absent")])
+    try await waitUntil { model.refusedChange != nil }
+    XCTAssertEqual(try Data(contentsOf: file), saved)
+    model.refusedChange = nil
+
+    let dotfiles = directory.appendingPathComponent("dotfiles")
+    try FileManager.default.createDirectory(at: dotfiles, withIntermediateDirectories: false)
+    try FileManager.default.moveItem(at: file, to: dotfiles.appendingPathComponent("config.yml"))
+    try FileManager.default.createSymbolicLink(at: file, withDestinationURL: dotfiles.appendingPathComponent("config.yml"))
+    try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: dotfiles.path)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dotfiles.path) }
+    model.removeWorkspace(model.workspaces[0])
+    try await waitUntil { model.refusedChange != nil }
+    XCTAssertTrue(model.refusedChange?.contains("config.yml") == true, model.refusedChange ?? "")
+    XCTAssertEqual(try Data(contentsOf: file), saved)
+    XCTAssertNil(model.errorMessage)
+    model.refusedChange = nil
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dotfiles.path)
+
+    model.addWorkspaces([roots[1]])
+    try await waitUntil { model.errorMessage != nil }
+    XCTAssertTrue(model.errorMessage?.contains("readonly") == true, model.errorMessage ?? "")
+    XCTAssertNil(model.refusedChange, "The workspace is in the file")
+    XCTAssertEqual(try seed.fixtureConfiguration.read()?.configuration.workspaces.map(\.root), roots.map(\.path))
+    await model.cancelActions()
   }
 
   func testUngrantedLegacyWorkspaceCannotClaimLexicalMetadata() async throws {
@@ -1887,7 +1945,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
       await model.cancelActions()
       throw error
     }
-    XCTAssertNotNil(model.errorMessage)
+    XCTAssertNotNil(model.refusedChange)
     XCTAssertEqual(model.items.map(\.id), try fixture.store.list().map(\.id))
     XCTAssertEqual(model.items.first(where: { $0.id == fixture.fresh.id })?.status, .completed)
     XCTAssertEqual(model.discoveredWork, fixture.discoveries, "Retain raw scan without publishing incompatible derived state")
