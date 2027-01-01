@@ -585,13 +585,25 @@ final class RepositoryInventoryTests: XCTestCase {
     XCTAssertEqual(sessions.map { $0.claims.map(\.id) }, [["c"], ["a", "b"], ["d"], ["g"]])
     XCTAssertEqual(
       sessions.map { $0.claims.map(\.checkout) }, [[app], [work, nil], [nil], [app]], "A claim on another branch has no checkout")
-    let rows = items.map { item in inventory.repositories.location(of: item)?.item }
+    let location = { (item: WorkItem, isAsking: Bool) in inventory.repositories.location(of: item, isAskingForReview: isAsking)?.item }
+    let rows = items.map { location($0, false) }
     XCTAssertEqual(
       Dictionary(uniqueKeysWithValues: zip(items.map(\.id), rows)),
       [
         "a": .checkout(work), "b": .session(sessions[1].id), "c": .checkout(app), "d": .session(sessions[2].id), "e": nil, "f": nil,
         "i": nil, "g": .checkout(app), "h": nil, "j": .checkout(app),
       ])
+    XCTAssertEqual(location(items[1], true), .session(sessions[1].id), "Its branch is gone")
+    let elsewhere = claim("k", repository: app, branch: "feature", worktree: app, session: "one")
+    let branch = DiscoveredWork(workspaceID: "personal", repositoryPath: app, repositoryName: "app", branch: "x", lastCommitSubject: "")
+    let asking = WorkspaceInventory(
+      items: [elsewhere, items[3]], workspaces: [workspace], discoveries: [branch], repositories: [status], harnessActivity: [], at: now)
+    let places = { (isAsking: Bool) in
+      [elsewhere, items[3]].map { asking.repositories.location(of: $0, isAskingForReview: isAsking)?.item }
+    }
+    let own = try XCTUnwrap(asking.repositories.first).sessions.map { RepositoryOutline.Item.session($0.id) }
+    XCTAssertEqual(places(false), own)
+    XCTAssertEqual(places(true), [.checkout(work), .branch(Branch.id("x"))], "They are where their branches are by now")
     XCTAssertEqual(inventory.unlisted.map(\.path), [root + "/other"])
     XCTAssertEqual(inventory.unlisted.first?.claims.map(\.id), ["e"])
   }

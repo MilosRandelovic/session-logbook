@@ -72,15 +72,25 @@ struct RepositorySession: Identifiable, Equatable, Sendable {
 }
 
 extension [RepositoryEntry] {
-  /// Where a claim is to be seen: the checkout it works in, or its session when it has none. Nil when its repository isn’t listed or no scan
-  /// has looked at it yet, and for a claim that was finished too long ago to be listed.
-  func location(of item: WorkItem) -> (repository: RepositoryEntry, item: RepositoryOutline.Item)? {
+  /// Where a claim is to be seen: the checkout it works in, or its session when it has none. One that asks for a review is wherever its branch
+  /// is by now, because a session has nothing to review. Nil when its repository isn’t listed or no scan has looked at it yet, and for a claim
+  /// that was finished too long ago to be listed.
+  func location(of item: WorkItem, isAskingForReview: Bool) -> (repository: RepositoryEntry, item: RepositoryOutline.Item)? {
     for repository in self {
       for session in repository.sessions {
         guard let claim = session.claim(for: item) else { continue }
-        return (repository, claim.checkout.map(RepositoryOutline.Item.checkout) ?? .session(session.id))
+        if let checkout = claim.checkout { return (repository, .checkout(checkout)) }
+        return (repository, (isAskingForReview ? repository.location(ofBranch: item.branch) : nil) ?? .session(session.id))
       }
     }
     return nil
+  }
+}
+
+private extension RepositoryEntry {
+  func location(ofBranch name: String) -> RepositoryOutline.Item? {
+    let isIt = { (branch: String) in ActivityReconciler.sameIdentity(branch, as: name) }
+    if let checkout = checkouts.first(where: { $0.status.branch.map(isIt) == true }) { return .checkout(checkout.id) }
+    return unfinishedBranches.first { isIt($0.branch) }.map { .branch(Branch.id($0.branch)) }
   }
 }

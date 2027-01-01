@@ -359,7 +359,8 @@ struct ActivityView: View {
         archive: { theme, archived in if archived { themeToArchive = theme } else { model.setThemeArchived(theme, archived: false) } },
         association: { model.checkoutAssociation(for: $0) })
     ).environment(\.openClaim) { item in
-      guard let (repository, row) = model.repositories.location(of: item) else { return nil }
+      let isAsking = item.status.isOpen && model.reviews.openRequests[item.id] != nil
+      guard let (repository, row) = model.repositories.location(of: item, isAskingForReview: isAsking) else { return nil }
       return { open(repository, row) }
     }.environment(\.reviewRequests, model.reviews.openRequests)
   }
