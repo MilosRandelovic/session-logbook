@@ -232,7 +232,7 @@ extension RepositoryWriter {
 
   private func refuseFilesInTheWay(ofApplying stash: String, at directory: OwnedDirectory) throws {
     try refuseFilesInTheWay(ofChangesIn: [stash + "^1", stash], at: directory)
-    let files: Set<Data>
+    let files: IncomingFiles
     do { files = try pathsWritten(merging: stash, into: "HEAD", since: stash + "^1", at: directory) } catch is CannotTryMerge {
       // What could still be in the way needs a folder that was renamed.
       return
@@ -245,7 +245,8 @@ extension RepositoryWriter {
     let base = stash + "^1"
     let changed = try reader.changedPaths([base, stash], at: directory).union(reader.changedPaths([base, stash + "^2"], at: directory))
     guard let new = try resolve(stash + "^3", at: directory) else { return (changed, []) }
-    return (changed, try files(of: new, at: directory))
+    let files = try files(of: new, at: directory)
+    return (changed, files.paths.subtracting(files.submodules))
   }
 
   private static var noStash: LogbookError { .invalid("This stash no longer exists.") }

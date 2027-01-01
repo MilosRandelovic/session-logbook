@@ -1,6 +1,28 @@
 import Darwin
 import Foundation
 
+/// What another commit puts into the folder.
+struct IncomingFiles {
+  private(set) var paths = Set<Data>()
+  /// Git leaves the folder of one where it is, but replaces a file or a link.
+  private(set) var submodules = Set<Data>()
+
+  /// `list` has Git name them, with the option that it gets for the submodules.
+  init(_ list: (_ option: String) throws -> Set<Data>) rethrows {
+    paths = try list("--ignore-submodules=none")
+    if !paths.isEmpty { submodules = paths.subtracting(try list("--ignore-submodules=all")) }
+  }
+
+  /// From what `git ls-tree -z` lists.
+  init(tree: Data) {
+    for entry in tree.split(separator: 0) {
+      guard let path = entry.split(separator: UInt8(ascii: "\t"), maxSplits: 1).last.map({ Data($0) }) else { continue }
+      paths.insert(path)
+      if entry.starts(with: "160000 ".utf8) { submodules.insert(path) }
+    }
+  }
+}
+
 /// When Git puts a file of another commit into the folder, it replaces one there that it ignores without a word, because it takes that for
 /// something that can be made again. A `.env` can’t. So Logbook looks for such files before it has Git do that. Git’s own
 /// `--no-overwrite-ignore` isn’t enough, because only switching branches and a merge without a commit know it. They get it as well, for a file that
@@ -15,16 +37,15 @@ extension RepositoryWriter {
 
   /// For when the folder gets these changes, as `git diff` takes them.
   func refuseFilesInTheWay(ofChangesIn range: [String], at directory: OwnedDirectory) throws {
-    try refuseFilesInTheWay(
-      of: reader.changedPaths(["--diff-filter=d", RepositoryReader.withoutSubmodules] + range, at: directory), at: directory)
+    try refuseFilesInTheWay(of: IncomingFiles { try reader.changedPaths(["--diff-filter=d", $0] + range, at: directory) }, at: directory)
   }
 
   /// Git itself takes care of the files it knows.
-  func refuseFilesInTheWay(of paths: Set<Data>, at directory: OwnedDirectory) throws {
-    guard !paths.isEmpty else { return }
+  func refuseFilesInTheWay(of files: IncomingFiles, at directory: OwnedDirectory) throws {
+    guard !files.paths.isEmpty else { return }
     let known = RepositoryContentsParser.exactPaths(try git(["ls-files", "-z"], at: directory))
     let spellings = Dictionary(known.map { (Self.folded($0), $0) }, uniquingKeysWith: { first, _ in first })
-    for path in paths.subtracting(known).sorted(by: { $0.lexicographicallyPrecedes($1) }) {
+    for path in files.paths.subtracting(known).sorted(by: { $0.lexicographicallyPrecedes($1) }) {
       guard let found = try directory.first(onTheWayTo: String(decoding: path, as: UTF8.self)) else { continue }
       // Most volumes don’t tell apart names that differ only in case, such as the old and the new one of a file.
       if let other = spellings[Self.folded(Data(found.path.utf8))],
@@ -33,17 +54,17 @@ extension RepositoryWriter {
       {
         continue
       }
-      if found.information.st_mode & S_IFMT == S_IFDIR, try git(["ls-files", "-z", "--others", "--", found.path], at: directory).isEmpty {
+      if found.information.st_mode & S_IFMT == S_IFDIR,
+        try files.submodules.contains(path) || git(["ls-files", "-z", "--others", "--", found.path], at: directory).isEmpty
+      {
         continue
       }
       throw LogbookError.invalid("\(found.path) isn’t in Git here and would be replaced. Move it away first.")
     }
   }
 
-  /// Without its submodules, because Git leaves the folder of one where it is.
-  func files(of commit: String, at directory: OwnedDirectory) throws -> Set<Data> {
-    let entries = try git(["ls-tree", "-r", "-z", commit], at: directory).split(separator: 0).filter { !$0.starts(with: "160000 ".utf8) }
-    return Set(entries.compactMap { $0.split(separator: UInt8(ascii: "\t"), maxSplits: 1).last.map { Data($0) } })
+  func files(of commit: String, at directory: OwnedDirectory) throws -> IncomingFiles {
+    IncomingFiles(tree: try git(["ls-tree", "-r", "-z", commit], at: directory))
   }
 
   private static func folded(_ path: Data) -> String {

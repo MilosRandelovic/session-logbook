@@ -50,8 +50,6 @@ extension RepositoryReader {
     return MergePreview(commitCount: commits, fileCount: max(changed.count, conflicts.count), conflicts: conflicts)
   }
 
-  static let withoutSubmodules = "--ignore-submodules=all"
-
   /// `merge` runs Git. `body` gets what the merge comes to and the files that conflict.
   fileprivate func trying<Value>(
     toMerge tip: String, into head: String, since base: String? = nil, at directory: OwnedDirectory,
@@ -85,9 +83,10 @@ extension RepositoryWriter {
 
   /// The files that Git writes when it merges `tip` into `head`. One that is new in a folder which the other side renamed goes to the folder’s
   /// new name, which no comparison of two commits shows. `base` is what both are compared with, when it isn’t their last common commit.
-  func pathsWritten(merging tip: String, into head: String, since base: String? = nil, at directory: OwnedDirectory) throws -> Set<Data> {
+  func pathsWritten(merging tip: String, into head: String, since base: String? = nil, at directory: OwnedDirectory) throws -> IncomingFiles
+  {
     try trying(toMerge: tip, into: head, since: base, at: directory) { tree, _, storage in
-      try reader.changedPaths(["--diff-filter=d", RepositoryReader.withoutSubmodules, head, tree], at: directory, storage: storage)
+      try IncomingFiles { try reader.changedPaths(["--diff-filter=d", $0, head, tree], at: directory, storage: storage) }
     }
   }
 

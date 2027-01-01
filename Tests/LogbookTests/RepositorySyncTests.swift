@@ -528,6 +528,42 @@ final class RepositorySyncTests: XCTestCase {
     for name in ["secret", "old/secret"] { XCTAssertEqual(text(name), "mine\n") }
   }
 
+  func testAFileInPlaceOfASubmoduleIsInTheWay() throws {
+    try git("switch", "--quiet", "--create", "with")
+    try fixture.write("theirs\n", to: "own")
+    try fixture.commit("Theirs")
+    try git("-c", "protocol.file.allow=always", "submodule", "--quiet", "add", server.path, "module")
+    try git("config", "--file", ".gitmodules", "submodule.module.ignore", "all")
+    try fixture.commit("Add a submodule")
+    try git("switch", "--quiet", "main")
+    let module = fixture.repository.appendingPathComponent("module")
+    try FileManager.default.removeItem(at: module)
+    try fixture.write("/module\n", to: ".git/info/exclude")
+    try fixture.write("own\n", to: "own")
+    try fixture.commit("Own")
+    let refusesAll = {
+      for method in MergeMethod.allCases { assertRefuses("module isn’t in Git", try self.merge("with", by: method)) }
+      assertRefuses("module isn’t in Git", try self.checkOut("with", .here))
+    }
+    try fixture.write("mine\n", to: "module")
+    try refusesAll()
+    XCTAssertEqual(text("module"), "mine\n")
+    try FileManager.default.removeItem(at: module)
+    try FileManager.default.createSymbolicLink(at: module, withDestinationURL: server)
+    try refusesAll()
+    XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: module.path), server.path)
+
+    // Cancelling goes back to a commit that has it, from one that doesn’t.
+    try FileManager.default.removeItem(at: module)
+    try git("switch", "--quiet", "with")
+    XCTAssertThrowsError(try git("rebase", "main"))
+    XCTAssertNil(text("module/README.md"))
+    try? FileManager.default.removeItem(at: module)
+    try fixture.write("mine\n", to: "module")
+    assertRefuses("module isn’t in Git", try cancel(XCTUnwrap(unfinished())))
+    XCTAssertEqual(text("module"), "mine\n")
+  }
+
   func testTheFolderOfASubmoduleIsNotInTheWay() throws {
     try git("branch", "without")
     try git("-c", "protocol.file.allow=always", "submodule", "--quiet", "add", server.path, "module")
