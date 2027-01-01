@@ -46,7 +46,7 @@ Workspaces and repositories come from the configuration file, which the server r
 
 The app distinguishes inventory omissions (Scan incomplete) from unavailable activity evidence (Activity limited). Both remain incomplete on this wire contract; diagnostic categories and display grouping do not change its fields. Ordinary Git deletions retain dirty state without a timestamp and are not omissions merely because their deleted file is absent.
 
-If a workspace's folder, the symlink it was configured with, whether it may be read, or its list of repositories changes during scanning, the server returns a fresh committed claim snapshot without inferred activity, with an incomplete/retry diagnostic. It does not merge activity proved before the change.
+If a workspace is added or removed during scanning, or its folder, the symlink it was configured with, whether it may be read, or its list of repositories changes, the server returns a fresh committed claim snapshot without inferred activity, with an incomplete/retry diagnostic. It does not merge activity proved before the change.
 
 ## Activity and attention
 
