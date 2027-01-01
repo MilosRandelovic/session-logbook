@@ -151,12 +151,7 @@ extension MCPServer {
       let arguments = try ToolArguments(arguments, allowedKeys: ["checkoutPath"])
       let path = try arguments.requiredString("checkoutPath")
       let run = try store.checkRun(in: path)
-      let failures = run?.failures.count ?? 0
-      let summary =
-        run.map { run in
-          run.results.contains { $0.outcome == nil }
-            ? "The checks have not finished." : failures == 0 ? "All checks passed." : "\(failures) of \(run.results.count) checks failed."
-        } ?? "The user has not run any checks here."
+      let summary = run.map { $0.summary + "." } ?? "The user has not run any checks here."
       respond(
         id: id,
         result: toolResult(

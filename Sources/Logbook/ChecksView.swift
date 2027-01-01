@@ -29,7 +29,7 @@ struct ChecksView: View {
   private var shown: Int? {
     let results = results
     if let picked, results.indices.contains(picked) { return picked }
-    return results.firstIndex(where: \.isRunning) ?? results.firstIndex { $0.outcome != nil && !$0.hasPassed } ?? results.indices.first
+    return results.firstIndex(where: \.isRunning) ?? results.firstIndex(where: \.hasFailed) ?? results.indices.first
   }
 
   var body: some View {
@@ -54,7 +54,7 @@ struct ChecksView: View {
   private var bar: some View {
     HStack(spacing: 10) {
       if let last, !isOutdated || isRunning {
-        if isRunning { ProgressView().controlSize(.small) } else { CheckMark(hasPassed: last.failures.isEmpty, size: 20) }
+        if isRunning { ProgressView().controlSize(.small) } else { CheckMark(state: last.state, size: 20) }
         Text("\(Text(last.summary).fontWeight(.semibold))\(isRunning ? "" : ", \(last.startedAt.briefly(at: date)) \(subject(of: last))")")
           .lineLimit(1).truncationMode(.tail).accessibilityIdentifier("checks-summary")
       } else {
@@ -124,7 +124,7 @@ struct ChecksView: View {
         } else if result.outcome == nil {
           Image(systemName: "circle.dotted").foregroundStyle(.secondary)
         } else {
-          CheckMark(hasPassed: result.hasPassed, size: 18)
+          CheckMark(state: result.state, size: 18)
         }
       }.frame(width: 18)
       Text(result.command).font(.callout.monospaced()).lineLimit(1).truncationMode(.middle)
@@ -141,15 +141,30 @@ struct ChecksView: View {
   @ViewBuilder private var output: some View { if let shown { CheckOutputView(result: results[shown]).id(shown) } else { Color.clear } }
 }
 
+private enum CheckState {
+  case passed, failed, stopped
+
+  var appearance: (symbol: String, color: Color, label: String) {
+    switch self {
+    case .passed: ("checkmark", .green, "Passed")
+    case .failed: ("xmark", .red, "Failed")
+    case .stopped: ("stop.fill", .secondary, "Stopped")
+    }
+  }
+}
+
+private extension CheckRun.Result { var state: CheckState { hasPassed ? .passed : hasFailed ? .failed : .stopped } }
+
+private extension CheckRun { var state: CheckState { failures.isEmpty ? results.allSatisfy(\.hasPassed) ? .passed : .stopped : .failed } }
+
 private struct CheckMark: View {
-  let hasPassed: Bool
+  let state: CheckState
   let size: CGFloat
 
   var body: some View {
-    Image(systemName: hasPassed ? "checkmark" : "xmark").font(.system(size: size * 0.5, weight: .bold)).foregroundStyle(
-      hasPassed ? .green : .red
-    ).frame(width: size, height: size).background((hasPassed ? Color.green : .red).opacity(0.14), in: Circle()).accessibilityLabel(
-      hasPassed ? "Passed" : "Failed")
+    let (symbol, color, label) = state.appearance
+    Image(systemName: symbol).font(.system(size: size * 0.5, weight: .bold)).foregroundStyle(color).frame(width: size, height: size)
+      .background(color.opacity(0.14), in: Circle()).accessibilityLabel(label)
   }
 }
 

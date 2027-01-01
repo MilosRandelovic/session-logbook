@@ -325,6 +325,8 @@ final class ReviewWindowTests: RepositoryWindowTestCase {
     try await window.press("run-checks")
     try await waitUntil { self.printed(0) == "started\n" }
     XCTAssertEqual(text("checks-summary"), "Running check 1 of 2")
+    await model.checks.load(work)
+    XCTAssertEqual(model.checks.runs[work]?.results.map(\.outcome), [nil, nil], "They still run")
     XCTAssertEqual(try store.checkRun(in: work)?.results.map(\.outcome), [nil, nil], "An agent can see that they run")
     try await window.press("stop-checks")
     try await waitUntil { self.model.checks.running.isEmpty }
@@ -340,6 +342,7 @@ final class ReviewWindowTests: RepositoryWindowTestCase {
     try store.save(run)
     await model.checks.load(work)
     XCTAssertEqual(model.checks.runs[work]?.results.map(\.outcome), [.stopped], "Nothing runs any more")
+    XCTAssertEqual(try store.checkRun(in: work), model.checks.runs[work], "An agent would wait for them")
     run.results[0].outcome = .ended(0)
     try store.save(run)
     show(.checks)
@@ -432,6 +435,12 @@ final class ReviewTextTests: XCTestCase {
     XCTAssertEqual(run.results[1].summary, "It took too long.")
     run.results[1].outcome = .stopped
     XCTAssertEqual(run.summary, "The checks were stopped")
+    run.results[0].outcome = .failed("No shell")
+    XCTAssertEqual(run.summary, "1 of 2 checks failed before they were stopped")
+    XCTAssertEqual(run.failures.count, 1, "Stopping says nothing about the code")
+    run.results[0].outcome = nil
+    run.results[0].startedAt = nil
+    XCTAssertEqual(run.summary, "The checks have not finished")
     var single = CheckRun(checkout: "/a", head: "1", startedAt: .distantPast, commands: ["a"])
     single.results[0].outcome = .ended(1)
     XCTAssertEqual(single.summary, "The check failed")

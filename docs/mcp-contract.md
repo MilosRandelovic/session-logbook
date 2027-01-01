@@ -84,7 +84,7 @@ A review belongs to a repository and a branch, and is about the commits that the
 
 Changing a review needs an open claim. `line` counts in the new version of the file, or in the old one when `isRemovedLine` is true, and both are as they were when the comment was written; `code` is what the line said. Comments, requests and results of checks are removed 90 days after they last changed.
 
-`read_checks` has `head`, the commit that was checked out, and `changedFiles`, how many files had uncommitted changes, so that a client can tell whether the result is about what it has now. Agents can't run the checks with this server.
+`read_checks` has `head`, the commit that was checked out, and `changedFiles`, how many files had uncommitted changes, so that a client can tell whether the result is about what it has now. The `state` of a check is `passed`, `failed`, `stopped` when the user ended it, or `unfinished`. A check can stay `unfinished` when the app was quit while it ran, until the user looks at the checks of that checkout again. `problem` says why a check failed without an exit code, which includes one that went on for longer than an hour. Agents can't run the checks with this server.
 
 ## Consumers
 

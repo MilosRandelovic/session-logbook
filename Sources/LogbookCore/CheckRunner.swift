@@ -23,6 +23,7 @@ public struct CheckRun: Codable, Equatable, Sendable {
     public init(command: String) { self.command = command }
 
     public var hasPassed: Bool { outcome == .ended(0) }
+    public var hasFailed: Bool { outcome != nil && outcome != .stopped && !hasPassed }
     public var isRunning: Bool { startedAt != nil && outcome == nil }
   }
 
@@ -42,7 +43,20 @@ public struct CheckRun: Codable, Equatable, Sendable {
     results = commands.map(Result.init)
   }
 
-  public var failures: [Result] { results.filter { $0.outcome != nil && !$0.hasPassed } }
+  /// Not those that the user stopped, which says nothing about the code.
+  public var failures: [Result] { results.filter(\.hasFailed) }
+
+  /// “1 of 2 checks failed”, and the like.
+  public var summary: String {
+    let count = results.count
+    if let index = results.firstIndex(where: \.isRunning) { return "Running check \(index + 1) of \(count)" }
+    if results.contains(where: { $0.outcome == nil }) { return "The checks have not finished" }
+    let failed = failures.isEmpty ? "" : count == 1 ? "The check failed" : "\(failures.count) of \(count) checks failed"
+    if results.contains(where: { $0.outcome == .stopped }) {
+      return failed.isEmpty ? "The checks were stopped" : failed + " before they were stopped"
+    }
+    return !failed.isEmpty ? failed : count == 1 ? "The check passed" : "All \(count) checks passed"
+  }
 }
 
 // The lock protects what was collected between the thread that reads the output and those that show it.

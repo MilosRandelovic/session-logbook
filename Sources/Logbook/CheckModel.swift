@@ -35,13 +35,14 @@ import Observation
 
   /// Reads how they went last, unless they are running.
   func load(_ checkout: String) async {
-    guard !running.contains(checkout) else { return }
     do {
       var run = try await ownedBackgroundTask(priority: .userInitiated) { [store] in try store.checkRun(in: checkout) }
       guard !running.contains(checkout) else { return }
-      // Logbook was quit before they were done.
-      for index in run?.results.indices ?? 0..<0 where run?.results[index].outcome == nil { run?.results[index].outcome = .stopped }
+      let unfinished = run?.results.indices.filter { run?.results[$0].outcome == nil } ?? []
+      for index in unfinished { run?.results[index].outcome = .stopped }
       runs[checkout] = run
+      // Logbook was quit before they were done, which an agent that reads the result has to know too.
+      if !unfinished.isEmpty { await save(checkout) }
     } catch is CancellationError {} catch { failure = error.localizedDescription }
   }
 
@@ -178,23 +179,12 @@ extension CheckRun.Result {
 
   /// The lines that most likely say what is wrong, by their place in the output.
   func errorLines(in lines: [Substring]) -> [Int] {
-    guard !hasPassed else { return [] }
+    guard hasFailed else { return [] }
     return lines.indices.filter { index in
       let line = lines[index].lowercased()
       return ["error:", "error[", "fatal:", "panicked at"].contains(where: line.contains)
         || ["✗", "✖", "✘", "fail ", "fail:", "--- fail", "not ok "].contains(where: line.drop(while: \.isWhitespace).hasPrefix)
     }
-  }
-}
-
-extension CheckRun {
-  /// “1 of 2 checks failed”, and the like.
-  var summary: String {
-    if let index = results.firstIndex(where: \.isRunning) { return "Running check \(index + 1) of \(results.count)" }
-    if results.contains(where: { $0.outcome == .stopped }) { return "The checks were stopped" }
-    let count = results.count
-    if failures.isEmpty { return count == 1 ? "The check passed" : "All \(count) checks passed" }
-    return count == 1 ? "The check failed" : "\(failures.count) of \(count) checks failed"
   }
 }
 

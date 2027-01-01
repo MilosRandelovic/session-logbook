@@ -271,7 +271,7 @@ final class AgentToolTests: XCTestCase {
     run.results[3].outcome = .failed("Too slow")
     try store.save(run)
     let read = try call("read_checks", ["checkoutPath": path])
-    XCTAssertEqual(read.text, "3 of 4 checks failed.")
+    XCTAssertEqual(read.text, "2 of 4 checks failed before they were stopped.")
     XCTAssertEqual(read.payload["head"] as? String, "abc")
     XCTAssertEqual(read.payload["changedFiles"] as? Int, 2)
     let checks = try XCTUnwrap(read.payload["checks"] as? [[String: Any]])
