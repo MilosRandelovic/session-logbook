@@ -158,9 +158,14 @@ final class CancellableTask: @unchecked Sendable {
 }
 
 @MainActor func waitUntil(file: StaticString = #filePath, line: UInt = #line, _ condition: @MainActor () -> Bool) async throws {
+  let waiting: @MainActor () async -> Bool = { condition() }
+  try await waitUntil(file: file, line: line, waiting)
+}
+
+@MainActor func waitUntil(file: StaticString = #filePath, line: UInt = #line, _ condition: @MainActor () async -> Bool) async throws {
   let clock = ContinuousClock()
   let deadline = clock.now.advanced(by: .seconds(30))
-  while !condition() {
+  while await !condition() {
     if clock.now >= deadline {
       // The recorded failure carries the caller's line; the throw ends the test, so later waits do not each take their full limit.
       XCTFail("Timed out waiting for condition", file: file, line: line)

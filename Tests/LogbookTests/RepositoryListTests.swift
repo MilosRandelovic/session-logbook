@@ -595,7 +595,7 @@ final class RepositoryInventoryTests: XCTestCase {
     let third = root.appendingPathComponent("third")
     try initializeRepository(at: third)
     model.addRepositories([third])
-    while await !discovery.isWaiting { try await Task.sleep(for: .milliseconds(5)) }
+    try await waitUntil { await discovery.isWaiting }
     XCTAssertEqual(model.repositories.map(\.name), ["first", "second", "third"])
     XCTAssertEqual(model.repositories.compactMap(\.status), [], "What was read for other workspaces isn’t shown")
     await discovery.release()

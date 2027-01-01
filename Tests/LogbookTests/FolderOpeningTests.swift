@@ -153,7 +153,7 @@ final class CommandTests: XCTestCase {
     try await window.waitFor(row("app"))
     await discovery.hold()
     model.reloadScan()
-    while await !discovery.isWaiting { try await Task.sleep(for: .milliseconds(5)) }
+    try await waitUntil { await discovery.isWaiting }
     let new = root.appendingPathComponent("app-new")
     try runGit(["worktree", "add", "-q", "-b", "new", new.path], at: root.appendingPathComponent("app"))
     open("app-new")
@@ -193,7 +193,7 @@ final class CommandTests: XCTestCase {
     try await window.waitFor(row("app"))
     await discovery.hold()
     open("new")
-    while await !discovery.isWaiting { try await Task.sleep(for: .milliseconds(5)) }
+    try await waitUntil { await discovery.isWaiting }
     let second = root.appendingPathComponent("app-second")
     try runGit(["worktree", "add", "-q", "-b", "second", second.path], at: root.appendingPathComponent("app"))
     let before = model.reviewRevision
