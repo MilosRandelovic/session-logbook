@@ -401,4 +401,12 @@ public struct UndoableChange: Equatable, Sendable {
   let action: Action
 
   init(_ action: Action) { self.action = action }
+
+  /// Whether it can still be taken back once the branch ends at another commit, or its commits are on a remote.
+  public var isApartFromCommits: Bool {
+    switch action {
+    case .files, .lines, .deletedStash, .remote: true
+    case .index, .commit, .moved, .squashed, .solved, .chosen, .stashed: false
+    }
+  }
 }

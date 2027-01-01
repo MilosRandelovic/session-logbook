@@ -7,11 +7,8 @@ import Observation
 @MainActor @Observable final class CheckoutEditor {
   struct Step: Identifiable, Equatable {
     let id: Int
-    /// As the Edit menu calls it.
-    let name: String
+    let action: CheckoutAction
     let change: UndoableChange
-    /// That of a commit, which is there to edit again when the commit is undone.
-    let message: String?
   }
 
   struct Announcement: Equatable {
@@ -103,13 +100,13 @@ import Observation
       try action.carryOut(with: writer, at: path, in: workspaces)
     } then: { outcome in
       let message: String? = if case .commit(let message, _, _) = action { message } else { nil }
-      if outcome.endsSteps { self.forgetSteps(in: path) }
-      let step = outcome.change.map { Step(id: self.nextStep, name: action.name, change: $0, message: message) }
+      if outcome.endsSteps { self[path].steps.removeAll { !$0.change.isApartFromCommits } }
+      let step = outcome.change.map { Step(id: self.nextStep, action: action, change: $0) }
       if let step {
         self.nextStep += 1
         self[path].steps.append(step)
-        self.register(step, in: path)
       }
+      self.registerLastStep(of: path)
       if message != nil { (self[path].message, self[path].amended) = ("", nil) }
       if let message = outcome.message { self.suggest(message, in: path) }
       self[path].announcement = outcome.text.map { .init(text: $0, step: step?.id) }
@@ -136,8 +133,10 @@ import Observation
     } then: {
       self[path].steps.removeAll { $0.id == step.id }
       self[path].announcement = nil
-      if let message = step.message { self.suggest(message, in: path) }
+      if case .commit(let message, _, _) = step.action { self.suggest(message, in: path) }
       self.changed()
+    } finally: {
+      self.registerLastStep(of: path)
     }
   }
 
@@ -170,7 +169,7 @@ import Observation
     self.undoManager = undoManager
     self.viewer = viewer
     shown = (path, workspaces)
-    for step in self[path].steps { register(step, in: path) }
+    registerLastStep(of: path)
   }
 
   /// The view is gone.
@@ -180,22 +179,25 @@ import Observation
     (shown, self.viewer) = (nil, nil)
   }
 
-  private func register(_ step: Step, in path: String) {
+  /// The Edit menu only ever has the last step, and gets the one before it once that is undone. It would take several that it gets at once for
+  /// a single one, and forget a step that couldn’t be undone.
+  private func registerLastStep(of path: String) {
     guard let undoManager, shown?.path == path else { return }
+    undoManager.removeAllActions(withTarget: self)
+    guard let step = self[path].steps.last else { return }
     undoManager.registerUndo(withTarget: self) { editor in
-      MainActor.assumeIsolated { if let shown = editor.shown { editor.undo(in: shown.path, of: shown.workspaces) } }
+      MainActor.assumeIsolated {
+        guard let shown = editor.shown else { return }
+        // It can’t register anything before this is over, except as something to redo.
+        Task { if editor.undo(in: shown.path, of: shown.workspaces) == nil { editor.registerLastStep(of: shown.path) } }
+      }
     }
-    undoManager.setActionName(step.name)
-  }
-
-  private func forgetSteps(in path: String) {
-    self[path].steps = []
-    if shown?.path == path { undoManager?.removeAllActions(withTarget: self) }
+    undoManager.setActionName(step.action.name)
   }
 
   private func work<Value: Sendable>(
     _ name: String, in path: String, _ body: @escaping @Sendable () throws -> Value,
-    then finish: @escaping @MainActor (_ value: Value) -> Void
+    then finish: @escaping @MainActor (_ value: Value) -> Void, finally: @escaping @MainActor () -> Void = {}
   ) -> Task<Void, Never>? {
     guard !self[path].isWorking else { return nil }
     self[path].work = name
@@ -206,6 +208,7 @@ import Observation
       }
       self[path].work = nil
       self[path].revision += 1
+      finally()
     }
   }
 }

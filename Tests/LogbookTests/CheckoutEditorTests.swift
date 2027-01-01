@@ -136,6 +136,25 @@ import XCTest
 
 
 
+  func testWhatDoesNotDependOnCommitsCanStillBeUndoneAfterThem() async throws {
+    let at = URL(fileURLWithPath: work)
+    let remote = root.appendingPathComponent("remote.git")
+    try runGit(["init", "-q", "--bare", remote.path], at: root)
+    try runGit(["remote", "add", "origin", remote.path], at: at)
+    editor.show(work, of: model.workspaces, in: viewer, undoManager: undoManager)
+    try write("changed\n", to: "README.md")
+    await perform(.discard([try file("README.md")]))
+    await perform(.stage([try file("notes.txt")]))
+    editor[work].message = "Mine"
+    await commit()
+    XCTAssertEqual(editor[work].steps.map(\.action.name), ["Discard", "Stage", "Commit"])
+    await perform(.push("work", to: nil))
+    XCTAssertNil(editor[work].failure)
+    XCTAssertEqual(editor[work].steps.map(\.action.name), ["Discard"])
+    XCTAssertEqual(undoManager.undoActionName, "Discard")
+    await undo()
+    XCTAssertEqual(text("README.md"), "changed\n")
+  }
 
   func testNothingBeforeTheEndOfAMergeCanBeUndone() async throws {
     let at = URL(fileURLWithPath: work)
@@ -188,6 +207,47 @@ import XCTest
     editor.show(app, of: model.workspaces, in: viewer, undoManager: undoManager)
     await perform(.unstage([try file("notes.txt", isStaged: true)]))
     XCTAssertFalse(undoManager.canUndo, "It was done where it can’t be seen")
+  }
+
+  /// Presses ⌘Z, and waits until it is there again or nothing is left.
+  private func pressUndo(leaving count: Int) async throws {
+    undoManager.undo()
+    try await waitUntil {
+      self.editor[self.work].steps.count == count && !self.editor[self.work].isWorking && self.undoManager.canUndo == (count > 0)
+    }
+  }
+
+  func testTheEditMenuGoesBackOneStepAtATime() async throws {
+    try write("changed\n", to: "README.md")
+    await perform(.stage([try file("notes.txt")]))
+    await perform(.discard([try file("README.md")]))
+    await perform(.unstage([try file("notes.txt", isStaged: true)]))
+    editor.show(work, of: model.workspaces, in: viewer, undoManager: undoManager)
+    try await waitUntil { self.undoManager.groupingLevel == 0 }
+    try await pressUndo(leaving: 2)
+    XCTAssertEqual(undoManager.undoActionName, "Discard")
+    // The bar takes the next one back.
+    await undo()
+    XCTAssertEqual(undoManager.undoActionName, "Stage")
+    XCTAssertEqual(try status(), [" M README.md", "A  notes.txt"])
+    try await pressUndo(leaving: 0)
+    XCTAssertEqual(try status(), [" M README.md", "?? notes.txt"])
+  }
+
+  func testTheEditMenuKeepsAStepThatItCouldNotUndo() async throws {
+    editor.show(work, of: model.workspaces, in: viewer, undoManager: undoManager)
+    await perform(.discard([try file("notes.txt")]))
+    try write("theirs\n", to: "notes.txt")
+    try await pressUndo(leaving: 1)
+    XCTAssertEqual(editor[work].failure, "notes.txt has changed since, so this can’t be undone.")
+    try FileManager.default.removeItem(atPath: work + "/notes.txt")
+    // While something else is done, it does nothing.
+    let other = editor.perform(.fetch, in: work, of: model.workspaces)
+    try await pressUndo(leaving: 1)
+    await other?.value
+    XCTAssertNil(text("notes.txt"))
+    try await pressUndo(leaving: 0)
+    XCTAssertEqual(text("notes.txt"), "one\ntwo\n")
   }
 
   func testAChangeDuringAScanIsFollowedByAnother() async throws {
