@@ -216,6 +216,12 @@ final class ConfigurationTests: XCTestCase {
     XCTAssertEqual(repositories.map { $0.checks.map { Array($0.utf8) } }, names.map { [Array($0.utf8)] })
     XCTAssertEqual(
       try LogbookConfiguration(text: try edit(text, .removeRepository(names[0], from: "a"))).workspaces[0].repositories.count, 7)
+    // Two spellings of the same letter have different lengths, so a change further along the line must keep the one that is there.
+    let line =
+      "version: 1\nworkspaces:\n  - name: a\n    root: ~/a\n    repositories:\n      - name: app\n        checks: [cafe\u{301}, old]\n"
+    XCTAssertEqual(
+      Array(try edit(line, .setRepository("app", in: "a", .checks(["cafe\u{301}", "new"]))).utf8),
+      Array(line.replacingOccurrences(of: "old", with: "new").utf8))
   }
 
   func testClearingASettingKeepsCommentsOnTheirOwnLines() throws {
