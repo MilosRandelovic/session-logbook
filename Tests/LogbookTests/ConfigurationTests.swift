@@ -174,6 +174,75 @@ final class ConfigurationTests: XCTestCase {
     XCTAssertEqual(withoutB, notes.replacingOccurrences(of: "  - name: b\n    root: ~/b\n", with: ""))
   }
 
+  func testACommentUnderAnItemStaysWithIt() throws {
+    let text = """
+      version: 1
+      workspaces:
+        - name: a
+          root: ~/a
+          repositories:
+            - name: app
+              remote: none
+
+              # checks: [make test]
+            # Later
+        - name: b
+          root: ~/b
+          repositories:
+            - docs
+          # Nothing else yet
+
+      """
+    let app = "      - name: app\n        remote: none\n\n        # checks: [make test]\n"
+    XCTAssertEqual(try edit(text, .addRepositories(["new"], to: "a")), text.replacingOccurrences(of: app, with: app + "      - new\n"))
+    XCTAssertEqual(try edit(text, .removeRepository("app", from: "a")), text.replacingOccurrences(of: app, with: ""))
+    let docs = "      - docs\n"
+    XCTAssertEqual(
+      try edit(text, .moveRepository("app", from: "a", to: "b")),
+      text.replacingOccurrences(of: app, with: "").replacingOccurrences(of: docs, with: docs + app))
+    let (a, b) = try (XCTUnwrap(text.range(of: "  - name: a")), XCTUnwrap(text.range(of: "  - name: b")))
+    let swapped = text[..<a.lowerBound] + text[b.lowerBound...] + text[a.lowerBound..<b.lowerBound]
+    XCTAssertEqual(try edit(text, .moveWorkspace("a", to: 1)), String(swapped))
+    XCTAssertEqual(try edit(text, .moveWorkspace("b", to: 0)), String(swapped))
+  }
+
+  func testClearingASettingKeepsCommentsOnTheirOwnLines() throws {
+    let text = """
+      version: 1
+      workspaces:
+        - name: a
+          root: ~/a
+          defaults:
+            # SSH, because HTTPS asks for a password
+            remote: git@host:me/{name}
+          repositories:
+            - remote: none
+              # Short for application
+              name: app
+              checks:
+                # The quick one
+                - make lint
+
+      """
+    let withoutRemote = try edit(text, .setWorkspace("a", .remote(nil)))
+    XCTAssertEqual(withoutRemote, text.replacingOccurrences(of: "      remote: git@host:me/{name}\n", with: ""))
+    XCTAssertEqual(
+      try edit(withoutRemote, .setWorkspace("a", .worktrees(".trees"))),
+      withoutRemote.replacingOccurrences(of: "    defaults:\n", with: "    defaults:\n      worktrees: .trees\n"))
+    XCTAssertEqual(
+      try edit(text, .setRepository("app", in: "a", .checks([]))),
+      text.replacingOccurrences(of: "        checks:\n", with: "").replacingOccurrences(of: "          - make lint\n", with: ""))
+    XCTAssertEqual(
+      try edit(text, .setRepository("app", in: "a", .remote(nil))),
+      text.replacingOccurrences(
+        of: "      - remote: none\n        # Short for application\n        name: app\n",
+        with: "      # Short for application\n      - name: app\n"))
+    let plain = text.replacingOccurrences(of: "      # SSH, because HTTPS asks for a password\n", with: "")
+    XCTAssertEqual(
+      try edit(plain, .setWorkspace("a", .remote(nil))),
+      plain.replacingOccurrences(of: "    defaults:\n      remote: git@host:me/{name}\n", with: ""))
+  }
+
   func testEveryEditSurvivesEveryLayout() throws {
     let layouts = [
       "version: 1\nworkspaces:\n- name: a\n  root: ~/a\n  repositories:\n  - x\n  - name: y\n    remote: none\n- root: ~/b\n  name: b\n",

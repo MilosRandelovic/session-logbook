@@ -142,9 +142,9 @@ private struct ConfigurationTextEditor {
       let moved = take(try workspaceNode(index(name)))
       let others = try document()["workspaces"]?.value.items ?? []
       if position < others.count {
-        lines.insert(contentsOf: moved, at: commentStart(of: others[max(position, 0)]))
+        lines.insert(contentsOf: moved, at: start(of: others[max(position, 0)]))
       } else {
-        lines.insert(contentsOf: moved, at: others.last?.endLine ?? lines.count)
+        lines.insert(contentsOf: moved, at: others.last.map(end) ?? lines.count)
       }
     case .setWorkspace(let name, let setting):
       let index = index(name)
@@ -212,14 +212,17 @@ private struct ConfigurationTextEditor {
 
   private mutating func setDefault(_ key: String, _ value: Value?, workspace: Int) throws {
     let node = try workspaceNode(workspace)
-    if let defaults = node["defaults"], !defaults.value.entries.isEmpty {
-      if value == nil, defaults.value.entries.allSatisfy({ $0.key == key }) {
-        lines.removeSubrange(defaults.line..<defaults.endLine)
-      } else {
-        try set(key, value) { editor in
-          guard let defaults = try editor.workspaceNode(workspace)["defaults"] else { return node }
-          return defaults.value
-        }
+    if node["defaults"]?.value.entries.isEmpty == false {
+      try set(key, value) { editor in
+        guard let defaults = try editor.workspaceNode(workspace)["defaults"] else { return node }
+        return defaults.value
+      }
+      // A block left without settings goes too, unless it still holds a comment.
+      let node = try workspaceNode(workspace)
+      if let defaults = node["defaults"], case .empty = defaults.value.content,
+        commentEnd(after: defaults.endLine, deeperThan: node.indent) == defaults.endLine
+      {
+        remove(defaults, from: node)
       }
       return
     }
@@ -241,12 +244,7 @@ private struct ConfigurationTextEditor {
       return
     }
     guard let value else {
-      // The first entry of a list item shares its line with the dash, which the next entry then has to carry.
-      let dash = lines[entry.line].prefix(node.indent)
-      if dash.contains("-"), let next = node.entries.first(where: { $0.line > entry.line }) {
-        lines[next.line] = String(dash) + lines[next.line].dropFirst(node.indent)
-      }
-      lines.removeSubrange(entry.line..<entry.endLine)
+      remove(entry, from: node)
       return
     }
     if let columns = entry.value.columns {
@@ -294,9 +292,9 @@ private struct ConfigurationTextEditor {
     try useBlockList(key, in: mapping)
     let node = try mapping(self)
     let indent = String(repeating: " ", count: try dashIndent(key, in: mapping))
-    let written = block.map { indent + $0 }
+    let written = block.map { $0.isEmpty ? $0 : indent + $0 }
     if let entry = node[key] {
-      lines.insert(contentsOf: written, at: entry.endLine)
+      lines.insert(contentsOf: written, at: entry.value.items.last.map(end) ?? entry.endLine)
     } else {
       lines.insert(contentsOf: [String(repeating: " ", count: node.indent) + key + ":"] + written, at: node.endLine)
     }
@@ -313,22 +311,47 @@ private struct ConfigurationTextEditor {
     lines.insert(contentsOf: items.map { indent + "- " + YAMLWriter.scalar($0) }, at: entry.endLine)
   }
 
-  /// Comment lines directly above an item describe it, so they move and leave with it. One indented deeper than the item’s dash is inside the item
-  /// before it.
-  private func commentStart(of node: YAMLNode) -> Int {
-    func indent(_ line: Int) -> Int { lines[line].prefix { $0 == " " }.count }
-    var start = node.line
-    while start > 0, lines[start - 1].trimmingCharacters(in: .whitespaces).hasPrefix("#"), indent(start - 1) <= indent(node.line) {
-      start -= 1
-    }
+  private func indent(_ line: Int) -> Int { lines[line].prefix { $0 == " " }.count }
+  private func isComment(_ line: Int) -> Bool { lines[line].drop { $0 == " " }.hasPrefix("#") }
+
+  /// Comment lines directly above an item describe it, so they move and leave with it. One indented deeper than the item’s dash belongs to the
+  /// item before it.
+  private func start(of item: YAMLNode) -> Int {
+    var start = item.line
+    while start > 0, isComment(start - 1), indent(start - 1) <= indent(item.line) { start -= 1 }
     return start
   }
 
-  private mutating func take(_ node: YAMLNode) -> [String] {
-    let range = commentStart(of: node)..<node.endLine
+  /// The line after an item and the comments below it that are indented deeper than its dash, such as a setting that was commented out.
+  private func end(of item: YAMLNode) -> Int { commentEnd(after: item.endLine, deeperThan: indent(item.line)) }
+
+  private func commentEnd(after end: Int, deeperThan indent: Int) -> Int {
+    var end = end
+    for line in end..<max(end, lines.count) {
+      if isComment(line), self.indent(line) > indent { end = line + 1 } else if lines[line].contains(where: { $0 != " " }) { break }
+    }
+    return end
+  }
+
+  private mutating func take(_ item: YAMLNode) -> [String] {
+    let range = start(of: item)..<end(of: item)
     let taken = Array(lines[range])
     lines.removeSubrange(range)
     return taken
+  }
+
+  /// Takes a setting away and leaves the comments that have a line of their own.
+  private mutating func remove(_ entry: YAMLNode.Entry, from mapping: YAMLNode) {
+    // The first entry of a list item shares its line with the dash, which the next entry then has to carry. Comments between the two are then
+    // above the item, so they line up with its dash.
+    let dash = lines[entry.line].prefix(mapping.indent)
+    if dash.contains("-"), let next = mapping.entries.first(where: { $0.line > entry.line }) {
+      lines[next.line] = String(dash) + lines[next.line].dropFirst(mapping.indent)
+      for line in entry.line + 1..<next.line where isComment(line) {
+        lines[line] = String(dash.prefix { $0 == " " }) + lines[line].drop { $0 == " " }
+      }
+    }
+    for line in (entry.line..<entry.endLine).reversed() where !isComment(line) { lines.remove(at: line) }
   }
 }
 
