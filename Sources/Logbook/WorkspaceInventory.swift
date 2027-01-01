@@ -127,7 +127,7 @@ struct WorkspaceInventory: Equatable, Sendable {
       })
     let claimsByRepository = Dictionary(grouping: claims) { claim -> String? in
       // A claim can outlive the folder it names, which then can’t be added, and it can name a worktree.
-      guard case .checkout(let checkout, let main) = locations[claim.repositoryPath], !known.contains(checkout) else { return nil }
+      guard case .checkout(let checkout, let main) = locations[claim.repositoryPath] else { return nil }
       return main ?? checkout
     }
     return claimsByRepository.compactMap { path, claims in
