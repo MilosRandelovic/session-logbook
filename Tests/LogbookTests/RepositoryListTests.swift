@@ -570,15 +570,26 @@ final class RepositoryInventoryTests: XCTestCase {
     defer { try? FileManager.default.removeItem(at: directory) }
     let root = directory.appendingPathComponent("workspace")
     for name in ["first", "second"] { try initializeRepository(at: root.appendingPathComponent(name)) }
+    let discovery = HeldDiscovery()
     _ = try store.addWorkspace(path: root.path)
     try store.writeFixtureConfiguration()
     let model = LogbookModel(
-      runtime: fixtureRuntime, store: store, discovery: GitDiscovery(runtime: fixtureRuntime),
-      harnessActivityDiscovery: FixtureEmptyHarnessDiscovery())
+      runtime: fixtureRuntime, store: store, discovery: discovery, harnessActivityDiscovery: FixtureEmptyHarnessDiscovery())
     await model.refresh()
     XCTAssertEqual(model.repositories.map(\.name), ["first", "second"])
     XCTAssertEqual(model.repositories.map(\.main?.status.branch), ["main", "main"])
     await model.refresh()
     XCTAssertEqual(model.repositories.compactMap(\.status).count, 2, "Reading the store again keeps what the scan found")
+
+    await discovery.hold()
+    let third = root.appendingPathComponent("third")
+    try initializeRepository(at: third)
+    model.addRepositories([third])
+    while await !discovery.isWaiting { try await Task.sleep(for: .milliseconds(5)) }
+    XCTAssertEqual(model.repositories.map(\.name), ["first", "second", "third"])
+    XCTAssertEqual(model.repositories.compactMap(\.status), [], "What was read for other workspaces isn’t shown")
+    await discovery.release()
+    try await waitUntil { model.repositories.compactMap(\.status).count == 3 }
+    await model.cancelActions()
   }
 }

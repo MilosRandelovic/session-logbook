@@ -253,3 +253,29 @@ import XCTest
     window = HostedView(ContentView(model: model, preferences: preferences, tabs: tabs))
   }
 }
+
+/// Finds what was there when a scan began, and can hold the scan at that point.
+actor HeldDiscovery: WorkDiscovering {
+  private var isHeld = false
+  private(set) var isWaiting = false
+  private var waiting: CheckedContinuation<Void, Never>?
+
+  func hold() { isHeld = true }
+
+  func release() {
+    isHeld = false
+    waiting?.resume()
+    waiting = nil
+  }
+
+  func scan(in workspaces: [WorkspaceRoot]) async -> DiscoveryScan<DiscoveredWork> {
+    let result = await GitDiscovery(runtime: fixtureRuntime).scan(in: workspaces)
+    if isHeld {
+      await withCheckedContinuation {
+        waiting = $0
+        isWaiting = true
+      }
+    }
+    return result
+  }
+}
