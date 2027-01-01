@@ -127,10 +127,10 @@ extension View {
 extension ReviewComment {
   /// How far it is, in a few words.
   func state(isChanged: Bool = true) -> String {
-    let place = isChanged ? "line \(position.line)" : "its file is no longer changed"
-    guard let answer else { return "\(sentAt == nil ? "Not sent" : "Sent"), \(place)" }
+    let whereabouts = isChanged ? "line \(position.line)" : "its file is no longer changed"
+    guard let answer else { return "\(sentAt == nil ? "Not sent" : "Sent"), \(whereabouts)" }
     let name = answer.harness.displayHarnessName
-    guard answer.isSolved else { return "Answered by \(name), \(place)" }
+    guard answer.isSolved else { return "Answered by \(name), \(whereabouts)" }
     return "Solved by \(name)" + (answer.commit.map { " in \($0.prefix(7))" } ?? "")
   }
 

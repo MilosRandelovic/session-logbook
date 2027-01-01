@@ -172,9 +172,9 @@ private struct HunkList: View {
           ForEach(rows(with: remarks)) { row in
             switch row {
             case .heading(let hunk): heading(hunk)
-            case .line(let place):
-              line(place.index, in: place.hunk).overlay(alignment: .leading) {
-                if isFocused, current == place { Rectangle().fill(Color.accentColor).frame(width: 3).accessibilityHidden(true) }
+            case .line(let position):
+              line(position.index, in: position.hunk).overlay(alignment: .leading) {
+                if isFocused, current == position { Rectangle().fill(Color.accentColor).frame(width: 3).accessibilityHidden(true) }
               }.modifier(HunkEdge())
             case .comment(let id, let isApart):
               if let review, let comment = remarks.comments[id] {
@@ -213,10 +213,10 @@ private struct HunkList: View {
   @ViewBuilder private func line(_ index: Int, in hunk: Int) -> some View {
     let (lines, picked) = (hunks[hunk].lines, selection.lines(in: hunk))
     let line = DifferenceLine(line: lines[index], language: language)
-    let place = CommentPlacement.Line(hunk: hunk, index: index)
+    let position = CommentPlacement.Line(hunk: hunk, index: index)
     if review != nil, lines[index].position(in: file.path) != nil {
       CommentableLine(identifier: "line-\(hunk)-\(index)") {
-        use(place, .only)
+        use(position, .only)
       } content: {
         line
       }
@@ -233,9 +233,9 @@ private struct HunkList: View {
         }
       }.contentShape(Rectangle()).onTapGesture {
         let modifiers = NSEvent.modifierFlags
-        use(place, modifiers.contains(.shift) ? .through : modifiers.contains(.command) ? .also : .only)
+        use(position, modifiers.contains(.shift) ? .through : modifiers.contains(.command) ? .also : .only)
       }.accessibilityAddTraits(lines[index].kind == .context ? [] : isPicked ? [.isButton, .isSelected] : .isButton).accessibilityAction {
-        use(place, .also)
+        use(position, .also)
       }.accessibilityIdentifier("line-\(hunk)-\(index)")
     }
   }

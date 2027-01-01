@@ -135,8 +135,8 @@ extension CheckoutAction {
     case .cancel(let unfinished):
       try writer.cancel(unfinished, at: path, in: workspaces)
       return Outcome(text: "Back to before the \(unfinished.kind.noun)", endsSteps: true)
-    case .solve(let place, let choice, let file):
-      return Outcome(change: try writer.solve(place, with: choice, in: file, at: path, in: workspaces))
+    case .solve(let part, let choice, let file):
+      return Outcome(change: try writer.solve(part, with: choice, in: file, at: path, in: workspaces))
     case .choose(let side, let file): return Outcome(change: try writer.choose(side, for: file, at: path, in: workspaces))
 
     case .stash(let message): return Outcome(change: try writer.stash(message, at: path, in: workspaces), text: "Put the changes aside")
@@ -170,7 +170,7 @@ extension CheckoutAction {
     var isDestructive = false
   }
 
-  /// Nil for something that doesn’t need to be asked about. What can be undone isn’t asked about.
+  /// Nil for something that doesn’t need to be asked about. What can be undone is only asked about when it concerns a protected branch.
   func question(about protection: BranchProtection?) -> Question? {
     switch self {
     case .commit:

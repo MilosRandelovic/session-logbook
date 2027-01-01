@@ -56,7 +56,7 @@ import Observation
     fileprivate(set) var amended: String?
     /// The message that Logbook put there, which goes again with its reason unless the user made it their own.
     fileprivate var suggestion: Suggestion?
-    /// What is being done, by its name.
+    /// Nil while nothing is being done.
     fileprivate(set) var work: Work?
     fileprivate(set) var steps: [Step] = []
     fileprivate(set) var failure: String?
@@ -190,13 +190,13 @@ import Observation
     }
   }
 
-  /// Does the same in several checkouts, a few at a time, because a server doesn’t take many connections at once. What can’t be done without a
-  /// question is left to the user.
+  /// Does the same in several checkouts, a few at a time, because a server only takes a few connections at once. What needs an answer is left to
+  /// the user.
   @discardableResult func perform(
     _ action: SharedAction, inAll repositories: [[String]], of workspace: WorkspaceRoot, workspaces: [WorkspaceRoot]
   ) -> Task<Void, Never>? {
     let id = workspace.id
-    guard !repositories.isEmpty, rounds[id]?.isOver != false else { return nil }
+    guard !repositories.isEmpty, rounds[id].map(\.isOver) ?? true else { return nil }
     rounds[id] = Round(action: action, count: repositories.joined().count, waiting: repositories.reversed())
     return Task {
       await withTaskGroup(of: Void.self) { group in for _ in 0..<4 { group.addTask { await self.continueRound(in: id, of: workspaces) } } }

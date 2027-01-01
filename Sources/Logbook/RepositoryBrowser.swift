@@ -287,8 +287,8 @@ extension RepositoryBrowser {
   /// The paths of the files in which something was found that is looked for.
   private(set) var found: Set<String> = []
 
-  /// The picked file, or what has changed in it on the other side while it is only there. While nothing is picked or the picked one is gone,
-  /// it is the first one in which something was found, or else the first.
+  /// The picked file, or the same file in the other list, staged or not, when it is only in that one. While nothing is picked or the picked one
+  /// is gone, it is the first one in which something was found, or else the first.
   var file: ChangedFile? {
     let files = files
     return files.first { $0.id == pickedFile } ?? files.first { $0.path == pickedFile?.path } ?? files.first { found.contains($0.path) }
