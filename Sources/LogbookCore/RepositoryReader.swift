@@ -11,6 +11,8 @@ public struct RepositoryReader: Sendable {
       var environment = GitDiscoveryEnvironment.restricted(inherited: runtime.environment)
       // In a folder whose own .git is broken, Git would otherwise answer for a repository further up.
       environment["GIT_CEILING_DIRECTORIES"] = query.directory.url.deletingLastPathComponent().path
+      // In a partial clone, Git would otherwise fetch what is missing and store it in the repository.
+      environment["GIT_NO_LAZY_FETCH"] = "1"
       return try SubprocessCapture(runtime: runtime).run(
         executable: URL(fileURLWithPath: "/usr/bin/git"), arguments: Self.fixedArguments + query.arguments, timeout: 20,
         maximumOutputBytes: 4 * 1_024 * 1_024, workingDirectoryDescriptor: query.directory.descriptor, environment: environment,
@@ -202,7 +204,9 @@ public struct RepositoryReader: Sendable {
   // The last of the fixed settings keeps `git diff` from writing the index, which an agent may be using.
   private static let fixedArguments =
     ["--literal-pathspecs", "-C", "."]
-    + ["core.fsmonitor=false", "diff.suppressBlankEmpty=false", "diff.autoRefreshIndex=false"].flatMap { ["-c", $0] }
+    + ["i18n.logOutputEncoding=UTF-8", "core.fsmonitor=false", "diff.suppressBlankEmpty=false", "diff.autoRefreshIndex=false"].flatMap {
+      ["-c", $0]
+    }
   private static let commitOptions = ["--no-show-signature", "--root", "--diff-merges=first-parent"]
   private static let comparisonOptions = ["--find-renames", "--no-ext-diff", "--no-textconv", "--no-color", "--submodule=short"]
   // Separate because asking for a number of lines also asks for the whole patch.

@@ -554,9 +554,10 @@ final class RepositoryReaderTests: XCTestCase {
       ("gpg.program", program.path), ("log.showSignature", "true"), ("color.ui", "always"), ("diff.noprefix", "true"),
       ("diff.context", "0"), ("diff.renames", "false"), ("core.quotePath", "true"), ("log.decorate", "short"), ("log.showRoot", "false"),
       ("diff.suppressBlankEmpty", "true"), ("diff.interHunkContext", "9"), ("diff.submodule", "log"),
+      ("i18n.logOutputEncoding", "ISO-8859-1"),
     ] { try runGit(["config", name, value], at: fixture.repository) }
     try runGit(["mv", "a.txt", "ü.txt"], at: fixture.repository)
-    let commit = try fixture.commit("Rename")
+    let commit = try fixture.commit("Rename the café")
     // Git would check this signature with the program set above.
     let lines = [
       "tree \(try fixture.hash("HEAD^{tree}"))", "parent \(commit)", "author A <a@example.com> 1000 +0000",
@@ -575,6 +576,8 @@ final class RepositoryReaderTests: XCTestCase {
     try runGit(["config", "core.fsmonitor", program.path], at: fixture.repository)
 
     XCTAssertEqual(try fixture.history().commits.first?.references, [.init(kind: .branch, name: "main")])
+    XCTAssertEqual(try fixture.history().commits.first?.subject, "Rename the café")
+    XCTAssertEqual(try fixture.details(commit).message, "Rename the café")
     XCTAssertEqual(try fixture.details(first).files.map(\.path), ["README.md"])
     XCTAssertEqual(
       try fixture.details(commit).files,
@@ -598,6 +601,26 @@ final class RepositoryReaderTests: XCTestCase {
     XCTAssertEqual(try fixture.history([signed]).commits.first?.subject, "Signed")
     XCTAssertEqual(try fixture.details(signed).message, "Signed")
     XCTAssertEqual(try fixture.difference("ü.txt", in: signed), .text([]))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: started.path))
+  }
+
+  func testAPartialCloneFetchesNothing() throws {
+    let fixture = try ReaderFixture()
+    defer { fixture.remove() }
+    let started = fixture.root.appendingPathComponent("started")
+    let program = fixture.root.appendingPathComponent("program")
+    try Data("#!/bin/sh\ntouch '\(started.path)'\nexit 1\n".utf8).write(to: program)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: program.path)
+    try fixture.write("one\n", to: "a.txt")
+    let commit = try fixture.commit("Add")
+    let blob = try fixture.hash("HEAD:a.txt")
+    for (name, value) in [
+      ("core.repositoryFormatVersion", "1"), ("extensions.partialClone", "origin"), ("remote.origin.promisor", "true"),
+      ("remote.origin.url", "ssh://host.invalid/app"), ("core.sshCommand", program.path),
+    ] { try runGit(["config", name, value], at: fixture.repository) }
+    try FileManager.default.removeItem(at: fixture.repository.appendingPathComponent(".git/objects/\(blob.prefix(2))/\(blob.dropFirst(2))"))
+    XCTAssertThrowsError(try fixture.difference("a.txt", in: commit))
+    XCTAssertEqual(try fixture.history().commits.first?.subject, "Add")
     XCTAssertFalse(FileManager.default.fileExists(atPath: started.path))
   }
 
