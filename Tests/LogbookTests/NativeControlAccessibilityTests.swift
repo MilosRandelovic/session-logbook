@@ -1120,6 +1120,20 @@ private struct HostedMenuUpdates: View {
     if let pendingError { throw pendingError }
   }
 
+  func testRefusedChangeIsShownUntilDismissed() async throws {
+    let fixture = try NativeOwnershipFixture(prefix: "RefusedChange")
+    defer { fixture.clean() }
+    let store = LogbookStore(runtime: fixtureRuntime, databaseURL: fixture.directory.appendingPathComponent("logbook.sqlite3"))
+    let model = LogbookModel(
+      runtime: fixtureRuntime, store: store, discovery: NativeControlDiscovery(), harnessActivityDiscovery: NativeControlHarnessDiscovery())
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: fixture.directory.appendingPathComponent("preferences").path))
+    let host = try NativeControlHost(model: model, defaults: defaults)
+    defer { host.close() }
+    model.refusedChange = "The file changed."
+    press(try await dialogButton("OK"))
+    try await waitUntil { model.refusedChange == nil }
+  }
+
   func testDetachedNativeRowCleanupRetainsRecordedCheckoutPath() async throws {
     let fixture = try MaintenanceFixture()
     defer { fixture.clean() }

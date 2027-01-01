@@ -846,6 +846,8 @@ final class MCPServerTests: XCTestCase {
     XCTAssertEqual(broken["scanComplete"] as? Bool, false)
     XCTAssertTrue((broken["scanDiagnostics"] as? [String])?.first?.contains("Line 3: “nome” isn’t a setting here") == true, "\(broken)")
     XCTAssertEqual(try store.listWorkspaces().map(\.name), ["renamed"])
+    let observed = try call("observe_activity", ["sessionId": "session-1", "harness": "codex", "workingDirectory": repository.path])
+    XCTAssertEqual(observed["count"] as? Int, 1, "A file that cannot be loaded must not stop activity from being credited: \(observed)")
     try Data("# emptied\n".utf8).write(to: configuration.fileURL)
     let emptied = try list()
     XCTAssertEqual(emptied["scanComplete"] as? Bool, false)

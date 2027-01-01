@@ -4,6 +4,7 @@ import Foundation
 import XCTest
 
 @testable import LogbookCore
+@testable import LogbookMCP
 
 // The lock protects all reads and writes of the stored values shared with worker callbacks.
 private final class LockedValues<Value: Sendable>: @unchecked Sendable {
@@ -275,6 +276,39 @@ final class WorkspaceTrustRegressionTests: XCTestCase {
       }
       XCTAssertEqual(waits.values.count, 1)
     }
+  }
+
+  func testObservingThroughTheServerLoadsTheConfigurationWithinTheDeadline() throws {
+    let (setup, directory) = try makeTemporaryStore(now: fixtureRuntime.now)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let repository = directory.appendingPathComponent("repo")
+    try initializeRepository(at: repository)
+    let workspace = try setup.addWorkspace(path: directory.path)
+    try setup.fixtureConfiguration.update(for: setup) { _ in [.setWorkspace(workspace.name, .name("renamed"))] }
+    let clock = LockedObservationInstant()
+    let ordinaryRetries = LockedValues<Int32>()
+    let lease = try CycleSQLiteLease(databaseURL: setup.databaseURL)
+    defer { lease.rollback() }
+    XCTAssertEqual(lease.begin(), SQLITE_OK)
+    let store = LogbookStore(
+      runtime: fixtureRuntime, databaseURL: setup.databaseURL,
+      observationOptions: ActivityObservationOptions(runtime: fixtureRuntime, timeSource: clock.now, busyWait: { _ in lease.rollback() }),
+      testHooks: LogbookStoreTestHooks(rawRetry: { _, milliseconds in
+        ordinaryRetries.append(milliseconds)
+        lease.rollback()
+      }))
+    var server = MCPServer(
+      store: store, environment: [:], now: fixtureRuntime.now, discovery: GitDiscovery(runtime: fixtureRuntime),
+      harnessActivityDiscovery: FixtureEmptyHarnessDiscovery(), writeResponse: { _ in }, serverVersion: "0.0.0")
+    let request: [String: Any] = [
+      "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+      "params": [
+        "name": "observe_activity", "arguments": ["sessionId": "owner", "harness": "codex", "workingDirectory": repository.path],
+      ],
+    ]
+    server.process(line: String(decoding: try JSONSerialization.data(withJSONObject: request), as: UTF8.self))
+    XCTAssertEqual(try setup.listWorkspaces().map(\.name), ["renamed"])
+    XCTAssertTrue(ordinaryRetries.values.isEmpty, "Only a wait outside the observation budget gets as far as a retry")
   }
 
   func testMigrationRollbackAfterClaimDeletionPreservesIdentityAndGrants() throws {

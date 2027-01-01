@@ -736,9 +736,14 @@ final class GrokIntegrationTests: XCTestCase {
       try GrokActivityHook.observe(
         input: input, environment: ["GROK_SESSION_ID": "other"], store: store, configuration: store.fixtureConfiguration
       ).isEmpty)
-    for bad in [Data("{}".utf8), Data("{\"sessionId\":1}".utf8)] {
+    let malformed: [(input: String, isExpected: (_ error: Error) -> Bool)] = [
+      ("{}", { $0.localizedDescription == "Grok hook requires a session ID and absolute working directory" }),
+      ("{\"sessionId\":1}", { $0 is DecodingError }),
+    ]
+    for (bad, isExpected) in malformed {
       XCTAssertThrowsError(
-        try GrokActivityHook.observe(input: bad, environment: [:], store: store, configuration: store.fixtureConfiguration))
+        try GrokActivityHook.observe(input: Data(bad.utf8), environment: [:], store: store, configuration: store.fixtureConfiguration)
+      ) { XCTAssertTrue(isExpected($0), "\(bad): \($0)") }
     }
     let empty = Data("{}".utf8)
     XCTAssertEqual(
