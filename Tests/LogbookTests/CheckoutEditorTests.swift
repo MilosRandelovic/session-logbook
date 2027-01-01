@@ -129,6 +129,16 @@ import XCTest
     let at = URL(fileURLWithPath: work)
     // The window only finds out about this one with the next scan.
     try runGit(["commit", "-q", "--allow-empty", "-m", "Since the scan"], at: at)
+    var changes = 0
+    editor.changed = { changes += 1 }
+    editor[work].message = "Mine"
+    try await amend()
+    XCTAssertEqual(editor[work].failure, LogbookError.isNotLastCommit.localizedDescription, "The user has not seen what it would change")
+    XCTAssertFalse(editor[work].isAmending)
+    XCTAssertEqual(editor[work].message, "Mine")
+    XCTAssertEqual(changes, 1, "The window shows it now")
+    editor[work].message = ""
+    await model.rescan()
     try await amend()
     XCTAssertEqual(editor[work].message, "Since the scan")
     try runGit(["commit", "-q", "--allow-empty", "-m", "Theirs"], at: at)
@@ -150,15 +160,25 @@ import XCTest
     XCTAssertEqual(try subjects(), ["This one", "Initial commit"])
   }
 
+  private func merge(_ message: String) -> UnfinishedMerge { UnfinishedMerge(kind: .merge, source: nil, message: message) }
+
   func testASuggestedMessageGoesWithItsReason() async throws {
-    editor.suggest("Merge branch 'a' into work", in: work)
-    editor.suggest("Merge branch 'b' into work", in: work)
+    editor.suggest(merge("Merge branch 'a' into work"), in: work)
+    editor.suggest(merge("Merge branch 'b' into work"), in: work)
     XCTAssertEqual(editor[work].message, "Merge branch 'b' into work", "The user didn’t write the first one")
-    editor.suggest("", in: work)
+    editor.suggest(merge(""), in: work)
     XCTAssertEqual(editor[work].message, "Merge branch 'b' into work", "Nothing is suggested")
     editor[work].message += ", finally"
     editor.suggest(nil, in: work)
     XCTAssertEqual(editor[work].message, "Merge branch 'b' into work, finally", "The user made it their own")
+
+    editor[work].message = ""
+    try await amend()
+    editor.suggest(nil, in: work)
+    XCTAssertEqual(editor[work].message, "Initial commit", "It has another reason")
+    editor.suggest(merge("Merge branch 'a' into work"), in: work)
+    editor.stopAmending(in: work)
+    XCTAssertEqual(editor[work].message, "Merge branch 'a' into work")
 
     editor[work].message = ""
     let at = URL(fileURLWithPath: work)
@@ -175,7 +195,7 @@ import XCTest
     editor[work].message = "Mine"
     await commit()
     await undo()
-    editor.suggest("Merge branch 'a' into work", in: work)
+    editor.suggest(merge("Merge branch 'a' into work"), in: work)
     XCTAssertEqual(editor[work].message, "Mine", "The user wrote it")
   }
 
@@ -252,6 +272,24 @@ import XCTest
     XCTAssertFalse(undoManager.canUndo, "It was done where it can’t be seen")
   }
 
+  func testTheEditMenuGoesBackInTheOrderOfWhatWasDone() async throws {
+    editor.show(work, of: model.workspaces, in: viewer, undoManager: undoManager)
+    await perform(.discard([try file("notes.txt")]))
+    try await waitUntil { self.undoManager.groupingLevel == 0 }
+    undoManager.registerUndo(withTarget: self) { _ in }
+    undoManager.setActionName("Typing")
+    await perform(.fetch)
+    editor.show(work, of: model.workspaces, in: viewer, undoManager: undoManager)
+    XCTAssertEqual(undoManager.undoActionName, "Typing", "It is newer than what was discarded")
+    try await waitUntil { self.undoManager.groupingLevel == 0 }
+    undoManager.undo()
+    XCTAssertEqual(undoManager.undoActionName, "Discard")
+    let other = UndoManager()
+    editor.show(work, of: model.workspaces, in: viewer, undoManager: other)
+    XCTAssertFalse(undoManager.canUndo)
+    XCTAssertEqual(other.undoActionName, "Discard")
+  }
+
   /// Presses ⌘Z, and waits until it is there again or nothing is left.
   private func pressUndo(leaving count: Int) async throws {
     undoManager.undo()
@@ -272,24 +310,6 @@ import XCTest
     // The bar takes the next one back.
     await undo()
     XCTAssertEqual(undoManager.undoActionName, "Stage")
-  func testTheEditMenuGoesBackInTheOrderOfWhatWasDone() async throws {
-    editor.show(work, of: model.workspaces, in: viewer, undoManager: undoManager)
-    await perform(.discard([try file("notes.txt")]))
-    try await waitUntil { self.undoManager.groupingLevel == 0 }
-    undoManager.registerUndo(withTarget: self) { _ in }
-    undoManager.setActionName("Typing")
-    await perform(.fetch)
-    editor.show(work, of: model.workspaces, in: viewer, undoManager: undoManager)
-    XCTAssertEqual(undoManager.undoActionName, "Typing", "It is newer than what was discarded")
-    try await waitUntil { self.undoManager.groupingLevel == 0 }
-    undoManager.undo()
-    XCTAssertEqual(undoManager.undoActionName, "Discard")
-    let other = UndoManager()
-    editor.show(work, of: model.workspaces, in: viewer, undoManager: other)
-    XCTAssertFalse(undoManager.canUndo)
-    XCTAssertEqual(other.undoActionName, "Discard")
-  }
-
     XCTAssertEqual(try status(), [" M README.md", "A  notes.txt"])
     try await pressUndo(leaving: 0)
     XCTAssertEqual(try status(), [" M README.md", "?? notes.txt"])

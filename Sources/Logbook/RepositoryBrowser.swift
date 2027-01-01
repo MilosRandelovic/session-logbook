@@ -239,6 +239,8 @@ extension RepositoryBrowser {
     var unfinished: UnfinishedMerge?
     /// The files in which conflicts were solved.
     var solved: Set<String> = []
+    /// How many changes Logbook had made in the folder when this was read.
+    var edits = 0
 
     /// Those that couldn’t be merged, the ones that are still to be solved first.
     var conflicts: [ChangedFile] {
@@ -293,7 +295,7 @@ extension RepositoryBrowser {
       ?? files.first
   }
 
-  func load(_ source: Source?, finding found: Set<String> = [], in workspaces: [WorkspaceRoot]) async {
+  func load(_ source: Source?, finding found: Set<String> = [], after edits: Int = 0, in workspaces: [WorkspaceRoot]) async {
     self.found = found
     guard let source else {
       contents.clear()
@@ -311,7 +313,7 @@ extension RepositoryBrowser {
         // Git remembers what was solved for longer than it matters.
         let isSolving = unfinished != nil || files.contains { $0.kind == .conflicted }
         let solved = isSolving ? try reader.solvedConflicts(at: path, in: workspaces) : []
-        return Contents(files: files, unfinished: unfinished, solved: solved)
+        return Contents(files: files, unfinished: unfinished, solved: solved, edits: edits)
       case .comparison(let head, let defaultBranch, let path):
         let comparison = try reader.comparison(
           of: head, with: defaultBranch, at: path, in: workspaces, limit: RepositoryBrowser.historyPage)

@@ -34,6 +34,17 @@ import Observation
     case undo
   }
 
+  struct Suggestion: Equatable {
+    enum Reason {
+      case amending
+      /// A merge, or something like it, waits to be committed.
+      case unfinished
+    }
+
+    let text: String
+    let reason: Reason
+  }
+
   /// What is going on in one checkout.
   struct Checkout: Equatable {
     var message = ""
@@ -44,7 +55,7 @@ import Observation
     /// The last commit, when the next one is to replace it.
     fileprivate(set) var amended: String?
     /// The message that Logbook put there, which goes again with its reason unless the user made it their own.
-    fileprivate var suggestion: String?
+    fileprivate var suggestion: Suggestion?
     /// What is being done, by its name.
     fileprivate(set) var work: Work?
     fileprivate(set) var steps: [Step] = []
@@ -57,12 +68,12 @@ import Observation
     var isWorking: Bool { work != nil }
     var isAmending: Bool { amended != nil }
     var hasMessage: Bool { !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    private var isMessageOpen: Bool { !hasMessage || message == suggestion }
+    private var isMessageOpen: Bool { !hasMessage || message == suggestion?.text }
 
     /// A message to start from. One that was begun stays.
-    fileprivate mutating func suggest(_ text: String) {
+    fileprivate mutating func suggest(_ text: String, for reason: Suggestion.Reason) {
       guard isMessageOpen, !text.isEmpty else { return }
-      (message, suggestion) = (text, text)
+      (message, suggestion) = (text, Suggestion(text: text, reason: reason))
     }
 
     /// It is committed. The user can have begun the next one meanwhile, because a hook can take long.
@@ -71,9 +82,10 @@ import Observation
       suggestion = nil
     }
 
-    fileprivate mutating func withdrawSuggestion() {
-      if message == suggestion { message = "" }
-      suggestion = nil
+    fileprivate mutating func withdrawSuggestion(for reason: Suggestion.Reason) {
+      guard let suggestion, suggestion.reason == reason else { return }
+      if message == suggestion.text { message = "" }
+      self.suggestion = nil
     }
 
     /// The user wrote this one, for a commit that is undone now.
@@ -85,7 +97,7 @@ import Observation
     fileprivate mutating func stopAmending() {
       guard isAmending else { return }
       amended = nil
-      withdrawSuggestion()
+      withdrawSuggestion(for: .amending)
     }
   }
 
@@ -155,8 +167,8 @@ import Observation
       self.registerLastStep()
       if case .commit(let message, _, _) = action { self[path].clear(message) }
       if action.movesBranch { self[path].stopAmending() }
-      if case .cancel = action { self[path].withdrawSuggestion() }
-      if let message = outcome.message { self[path].suggest(message) }
+      if case .cancel = action { self[path].withdrawSuggestion(for: .unfinished) }
+      if let message = outcome.message { self[path].suggest(message, for: .unfinished) }
       self[path].announcement = outcome.text.map { .init(text: $0, step: step?.id) }
       if let merge = outcome.merge { self[path].merge = merge }
       if action.changesCounts { self.changed() }
@@ -216,7 +228,7 @@ import Observation
       if step.action.movesBranch { self[path].stopAmending() }
       switch step.action {
       case .commit(let message, _, _): self[path].bringBack(message)
-      case .merge: self[path].withdrawSuggestion()
+      case .merge: self[path].withdrawSuggestion(for: .unfinished)
       default: break
       }
       self.changed()
@@ -225,23 +237,27 @@ import Observation
     }
   }
 
-  /// Has the next commit take the place of the last one, whose message is then there to edit. `commit` is the one that the user sees, which
-  /// somebody can have added another to since.
+  /// Has the next commit take the place of the last one, whose message is then there to edit. `commit` is the one that the user sees. Somebody
+  /// can have added another since, which the user has to see first.
   @discardableResult func amend(_ commit: String, in path: String, of workspaces: [WorkspaceRoot]) -> Task<Void, Never>? {
     self[path].amended = commit
     return Task { [reader] in
       let last = try? await ownedBackgroundTask(priority: .userInitiated) { try reader.lastCommit(at: path, in: workspaces) }
       guard let last, self[path].amended == commit else { return }
-      self[path].amended = last.id
-      self[path].suggest(last.message)
+      guard last.id == commit else {
+        self[path].stopAmending()
+        self[path].failure = LogbookError.isNotLastCommit.localizedDescription
+        return changed()
+      }
+      self[path].suggest(last.message, for: .amending)
     }
   }
 
   func stopAmending(in path: String) { self[path].stopAmending() }
 
   /// Has the message of what waits to be finished there, or takes it away once nothing waits any more.
-  func suggest(_ message: String?, in path: String) {
-    if let message { self[path].suggest(message) } else { self[path].withdrawSuggestion() }
+  func suggest(_ unfinished: UnfinishedMerge?, in path: String) {
+    if let unfinished { self[path].suggest(unfinished.message, for: .unfinished) } else { self[path].withdrawSuggestion(for: .unfinished) }
   }
 
   func dismissFailure(in path: String) { self[path].failure = nil }

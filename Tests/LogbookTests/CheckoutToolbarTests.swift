@@ -551,6 +551,37 @@ final class CheckoutToolsTests: XCTestCase {
     XCTAssertEqual(editor.rounds, [:])
   }
 
+  func testTheMessageOfAMergeGoesWithIt() async throws {
+    try makeConflict()
+    XCTAssertThrowsError(try git("merge", "-q", "main", at: work))
+    for path in [app, work] { try Data("later\n".utf8).write(to: URL(fileURLWithPath: path + "/later.txt")) }
+    try await show(work, .changes)
+    let repository = try XCTUnwrap(model.repositories.first { $0.path == app })
+    try await waitUntil { self.editor[self.work].message == "Merge branch 'main' into work" }
+    try tab.show(.checkout(app), in: repository)
+    try await waitUntil { self.window.element("unfinished") == nil && self.window.element("commit-message") != nil }
+    try git("merge", "--abort", at: work)
+    await model.rescan()
+    try tab.show(.checkout(work), in: repository)
+    try await waitUntil { self.editor[self.work].message.isEmpty }
+  }
+
+  func testTheMessageOfASquashIsThereWhenFileStatusAppears() async throws {
+    try git("branch", "side")
+    try git("checkout", "-q", "side", at: app)
+    try commit("more\n", to: "more.txt", "More", at: app)
+    try Data("new\n".utf8).write(to: URL(fileURLWithPath: work + "/new.txt"))
+    try await show(work, .changes)
+    try await window.waitFor("file-new.txt")
+    try tab.browser.section = .history
+    try await waitUntil { self.window.element("commit-message") == nil }
+    await editor.perform(.merge(.init(name: "side"), by: .squash), in: work, of: model.workspaces)?.value
+    try tab.browser.section = .changes
+    try await window.waitFor("staged-more.txt")
+    await window.settle()
+    XCTAssertEqual(editor[work].message, "More")
+  }
+
   func testABranchFromTheListIsCheckedOutAndMerged() async throws {
     try git("branch", "ready", "main")
     try commit("more\n", to: "more.txt", "More", at: work)

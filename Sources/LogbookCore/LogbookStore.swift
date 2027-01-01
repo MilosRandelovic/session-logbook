@@ -60,6 +60,10 @@ public enum LogbookError: LocalizedError, Sendable {
   case database(String)
   case notFound(String)
 
+  /// Somebody has committed since the user saw the commit that is to be amended.
+  public static let isNotLastCommit = LogbookError.invalid(
+    "There is another commit by now, so the last one isn’t the one you chose to amend.")
+
   public var errorDescription: String? {
     switch self {
     case .invalid(let message), .database(let message), .notFound(let message): message

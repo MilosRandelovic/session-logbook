@@ -42,8 +42,9 @@ struct CommitArea: View {
           !state.hasMessage || state.isWorking || contents.conflictCount > 0 || !hasSomething
         ).accessibilityIdentifier("commit")
       }
-    }.padding(.horizontal, 14).padding(.vertical, 12).onChange(of: contents.unfinished?.message, initial: true) { last, message in
-      if last != nil || message != nil { editor.suggest(message, in: checkout.id) }
+    }.padding(.horizontal, 14).padding(.vertical, 12).onChange(of: contents, initial: true) {
+      // From before the last change they can’t know of what it began.
+      if contents.edits == state.revision { editor.suggest(contents.unfinished, in: checkout.id) }
     }.onChange(of: isMerging, initial: true) { if isMerging { editor.stopAmending(in: checkout.id) } }
   }
 

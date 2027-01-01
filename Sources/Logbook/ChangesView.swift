@@ -47,7 +47,7 @@ struct ChangesView: View {
   var body: some View {
     panes.background(Color.detailBackground).task(
       id: ContentsKey(source: source, found: found, revision: source?.canChange == true ? revision : 0, edits: edits)
-    ) { await browser.load(source, finding: found, in: workspaces) }.task(
+    ) { await browser.load(source, finding: found, after: edits, in: workspaces) }.task(
       id: DifferenceKey(
         source: browser.contents.subject, file: browser.file, base: browser.base,
         revision: browser.contents.subject?.canChange == true ? revision : 0, edits: edits)
