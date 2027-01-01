@@ -2,17 +2,20 @@ import Foundation
 
 /// What Git has staged for each path: one entry, or up to three while it is in a conflict.
 struct IndexEntries: Equatable {
-  struct Change: Equatable, Sendable {
-    let path: Data
-    /// Each with its mode, its contents and its stage, the way Git prints and reads them.
-    let before: [Data]
-    let after: [Data]
+  struct Entry: Equatable, Sendable {
+    /// Its mode, its contents and its stage, the way Git prints and reads them.
+    let text: Data
+    /// Git lists a file that it was only told about, with `git add --intent-to-add`, as an empty one.
+    let isOnlyNamed: Bool
   }
 
-  /// Git lists a file that it was only told about, with `git add --intent-to-add`, as an empty one. This tells the two apart.
-  private static let onlyNamed = Data(" only named".utf8)
+  struct Change: Equatable, Sendable {
+    let path: Data
+    let before: [Entry]
+    let after: [Entry]
+  }
 
-  private var entries: [Data: [Data]] = [:]
+  private var entries: [Data: [Entry]] = [:]
 
   /// The output of `git ls-files --stage -z`, and the files in it that Git was only told about.
   init(_ output: Data, onlyNamed: Set<Data> = []) throws {
@@ -20,11 +23,11 @@ struct IndexEntries: Equatable {
       let parts = record.split(separator: UInt8(ascii: "\t"), maxSplits: 1, omittingEmptySubsequences: false)
       guard parts.count == 2 else { throw RepositoryContentsParser.unreadable("list of files") }
       let path = Data(parts[1])
-      entries[path, default: []].append(Data(parts[0]) + (onlyNamed.contains(path) ? Self.onlyNamed : Data()))
+      entries[path, default: []].append(Entry(text: Data(parts[0]), isOnlyNamed: onlyNamed.contains(path)))
     }
   }
 
-  subscript(_ path: String) -> [Data] { entries[Data(path.utf8)] ?? [] }
+  subscript(_ path: String) -> [Entry] { entries[Data(path.utf8)] ?? [] }
 
   func changes(to later: IndexEntries) -> [Change] {
     Set(entries.keys).union(later.entries.keys).sorted { $0.lexicographicallyPrecedes($1) }.compactMap { path in
@@ -44,12 +47,12 @@ struct IndexEntries: Equatable {
     let removed = changes.flatMap { change in
       change.after.prefix(1).map { entry in
         // No contents are as many zeros as Git’s names for contents have digits.
-        let digits = entry.split(separator: UInt8(ascii: " ")).dropFirst().first?.count ?? 40
+        let digits = entry.text.split(separator: UInt8(ascii: " ")).dropFirst().first?.count ?? 40
         return Data("0 \(String(repeating: "0", count: digits))\t".utf8) + change.path
       }
     }
-    let isOnlyNamed = { (change: Change) in change.before.contains { $0.suffix(onlyNamed.count) == onlyNamed } }
-    let added = changes.filter { !isOnlyNamed($0) }.flatMap { change in change.before.map { $0 + Data("\t".utf8) + change.path } }
+    let isOnlyNamed = { (change: Change) in change.before.contains(where: \.isOnlyNamed) }
+    let added = changes.filter { !isOnlyNamed($0) }.flatMap { change in change.before.map { $0.text + Data("\t".utf8) + change.path } }
     return (Data((removed + added).map { $0 + Data([0]) }.joined()), Set(changes.filter(isOnlyNamed).map(\.path)))
   }
 }

@@ -528,7 +528,7 @@ final class RepositoryWriterTests: XCTestCase {
     XCTAssertEqual(try fixture.status(), [])
     XCTAssertEqual(fixture.text("old"), lines(1...9))
     try fixture.undo(change)
-    XCTAssertEqual(try fixture.status(), [" D old", "?? moved", "?? new"])
+    XCTAssertEqual(try fixture.status(), [" A moved", " A new", " D old"])
     XCTAssertEqual(fixture.text("moved"), lines(1...9))
   }
 

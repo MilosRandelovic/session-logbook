@@ -6,7 +6,9 @@ struct HeldFile: Equatable, Sendable {
   /// False for one that was deleted, and that discarding brought back.
   let wasThere: Bool
   /// What Git has staged for the file that discarding left in its place. It tells whether that is still the same one.
-  let staged: [Data]
+  let staged: [IndexEntries.Entry]
+  /// Nothing of it was staged, but Git was told about it with `git add --intent-to-add`.
+  var wasNamed = false
 
   /// Otherwise nothing took its place.
   var isReplaced: Bool { !staged.isEmpty }

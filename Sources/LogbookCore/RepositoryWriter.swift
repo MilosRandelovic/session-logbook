@@ -137,7 +137,8 @@ public struct RepositoryWriter: Sendable {
       let index = try index(at: directory)
       let held = try files.map { file in
         let isNew = file.kind == .untracked || file.kind == .added
-        return HeldFile(path: file.path, wasThere: try isThere(file, in: directory), staged: isNew ? [] : index[file.path])
+        return HeldFile(
+          path: file.path, wasThere: try isThere(file, in: directory), staged: isNew ? [] : index[file.path], wasNamed: file.kind == .added)
       }
       let store = DiscardedFiles(checkout: directory, gitDirectory: try reader.gitDirectory(of: directory), startingAt: now())
       var taken: [HeldFile] = []
@@ -336,7 +337,11 @@ public struct RepositoryWriter: Sendable {
     guard !changes.isEmpty else { return }
     let (entries, onlyNamed) = IndexEntries.reverting(changes)
     try git(["update-index", "-z", "--index-info"], input: entries, at: directory)
-    let paths = onlyNamed.filter { !isNothing(at: $0, in: directory) }
+    try name(onlyNamed.filter { !isNothing(at: $0, in: directory) }, in: directory)
+  }
+
+  /// Tells Git about files without staging anything of them.
+  private func name(_ paths: Set<Data>, in directory: OwnedDirectory) throws {
     guard !paths.isEmpty else { return }
     try git(["add", "--intent-to-add", "--force"] + Self.pathsFromInput, input: Data(paths.map { $0 + Data([0]) }.joined()), at: directory)
   }
@@ -358,6 +363,7 @@ public struct RepositoryWriter: Sendable {
       }
     }
     store.remove()
+    try name(Set(files.filter(\.wasNamed).map { Data($0.path.utf8) }), in: directory)
   }
 
   func isNothing(at path: Data, in directory: OwnedDirectory) -> Bool {
