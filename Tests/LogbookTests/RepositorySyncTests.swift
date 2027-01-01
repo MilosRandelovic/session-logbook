@@ -272,12 +272,16 @@ final class RepositorySyncTests: XCTestCase {
     assertRefuses("has changed since", try undo(committed))
   }
 
+  private func addHook(_ name: String, _ script: String) throws {
+    let hook = fixture.repository.appendingPathComponent(".git/hooks/" + name)
+    try FileManager.default.createDirectory(at: hook.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("#!/bin/sh\n\(script)\n".utf8).write(to: hook)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook.path)
+  }
+
   func testAMergeThatAHookRefusesIsNotTakenForAConflict() throws {
     try makeBranches()
-    let hook = fixture.repository.appendingPathComponent(".git/hooks/pre-merge-commit")
-    try FileManager.default.createDirectory(at: hook.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try Data("#!/bin/sh\necho 'No merges' >&2\nexit 1\n".utf8).write(to: hook)
-    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook.path)
+    try addHook("pre-merge-commit", "echo 'No merges' >&2\nexit 1")
     assertRefuses("No merges", try merge("side"))
   }
 
@@ -762,6 +766,20 @@ final class RepositorySyncTests: XCTestCase {
     try checkOut("quiet", .worktree(folder: ".trees", name: "quiet"))
     XCTAssertEqual(try git("branch", "--show-current", at: fixture.repository.appendingPathComponent(".trees/quiet")), "quiet")
     assertRefuses("already used by worktree", try checkOut("quiet", .here))
+  }
+
+  func testAHookThatFailsAfterwardsDoesNotHideWhatIsCheckedOut() throws {
+    try git("branch", "other")
+    try addHook("post-checkout", "echo 'Not installed' >&2\nexit 3")
+    try createBranch("new", .here)
+    XCTAssertEqual(try git("branch", "--show-current"), "new")
+    try checkOut("other", .here)
+    XCTAssertEqual(try git("branch", "--show-current"), "other")
+    try checkOut("new", .worktree(folder: ".trees", name: "new"))
+    try createBranch("newer", .worktree(folder: ".trees", name: "newer"))
+    XCTAssertEqual(try git("branch", "--show-current", at: fixture.repository.appendingPathComponent(".trees/newer")), "newer")
+    assertRefuses("already exists", try createBranch("newest", .worktree(folder: ".trees", name: "newer")))
+    assertRefuses("already exists", try createBranch("other", .here))
   }
 
   func testAWorktreeInsideTheRepositoryIsNoChangeOfIt() throws {

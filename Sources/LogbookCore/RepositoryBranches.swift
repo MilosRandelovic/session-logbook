@@ -52,11 +52,11 @@ extension RepositoryWriter {
       switch destination {
       case .here:
         try refuseFilesInTheWay(ofMovingTo: start.fullName, at: directory)
-        try git(["switch", "--quiet", tracking, "--create", name, start.fullName], at: directory)
+        try checkOut(name, by: ["switch", "--quiet", tracking, "--create", name, start.fullName], at: directory)
       case .nowhere: try git(["branch", "--quiet", tracking, name, start.fullName], at: directory)
       case .worktree(let folder, let worktree):
         let location = try location(of: worktree, in: folder, of: directory, workspaces)
-        try git(["worktree", "add", "--quiet", tracking, "-b", name, location, start.fullName], at: directory)
+        try addWorktree(at: location, by: ["worktree", "add", "--quiet", tracking, "-b", name, location, start.fullName], from: directory)
         return canonicalWorkspacePath(location)
       }
       return nil
@@ -73,15 +73,32 @@ extension RepositoryWriter {
       switch destination {
       case .here:
         try refuseFilesInTheWay(ofMovingTo: "refs/heads/" + name, at: directory)
-        try git(["switch", "--quiet", "--no-guess", name], at: directory)
+        try checkOut(name, by: ["switch", "--quiet", "--no-guess", name], at: directory)
       case .nowhere: break
       case .worktree(let folder, let worktree):
         let location = try location(of: worktree, in: folder, of: directory, workspaces)
-        try git(["worktree", "add", "--quiet", location, name], at: directory)
+        try addWorktree(at: location, by: ["worktree", "add", "--quiet", location, name], from: directory)
         return canonicalWorkspacePath(location)
       }
       return nil
     }
+  }
+
+  // Git runs a hook when everything is done, such as one that installs what the branch needs, and ends as that does. So these look for
+  // themselves whether it was the checkout that failed.
+  private func checkOut(_ name: String, by arguments: [String], at directory: OwnedDirectory) throws {
+    let wasCheckedOut = try branch(of: directory) == "refs/heads/" + name
+    let result = try run(arguments, at: directory)
+    guard try result.status == 0 || (!wasCheckedOut && branch(of: directory) == "refs/heads/" + name) else {
+      throw failure(result, at: directory)
+    }
+  }
+
+  private func addWorktree(at location: String, by arguments: [String], from directory: OwnedDirectory) throws {
+    let isThere = { FileManager.default.fileExists(atPath: location + "/.git") }
+    let wasThere = isThere()
+    let result = try run(arguments, at: directory)
+    guard result.status == 0 || (!wasThere && isThere()) else { throw failure(result, at: directory) }
   }
 
   private func location(of worktree: String, in folder: String, of directory: OwnedDirectory, _ workspaces: [WorkspaceRoot]) throws
