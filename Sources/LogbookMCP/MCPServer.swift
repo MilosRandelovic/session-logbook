@@ -775,7 +775,7 @@ package struct MCPServer {
     var diagnostics: [String] = []
   }
 
-  /// Every tool that says something about claims or repositories takes it from here, so that no two disagree.
+  /// What the tools that list claims and repositories say, so that they agree.
   func localScan(evaluatedAt: Date, repositoryPath: String?, configurationProblem: String?) throws -> LocalScan {
     let snapshot = try store.snapshot(repositoryPath: repositoryPath)
     let workspaces = snapshot.workspaces

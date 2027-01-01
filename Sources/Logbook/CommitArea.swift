@@ -33,7 +33,8 @@ struct CommitArea: View {
               })
           ).toggleStyle(.checkbox).disabled(state.isWorking || !checkout.status.canAmend && !state.isAmending).help(
             checkout.status.canAmend
-              ? "Put what is staged into the last commit" : "The last commit isn’t only on this branch, so others can have it"
+              ? "Put what is staged into the last commit"
+              : "A remote or the default branch has the last commit already, so others can have it"
           ).accessibilityIdentifier("amend")
         }
         Button(contents.unfinished?.commitTitle ?? "Commit") {
@@ -71,7 +72,7 @@ struct CommitArea: View {
 }
 
 extension CheckoutStatus {
-  /// A commit that is on a remote or another branch as well stays as it is, because others can have it.
+  /// A commit that is on a remote or on the default branch as well stays as it is, because others can have it.
   var canAmend: Bool { hasCommits && (upstream.map { $0.isGone || $0.ahead > 0 } ?? true) && aheadOfDefault != 0 }
 }
 
