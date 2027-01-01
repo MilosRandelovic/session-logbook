@@ -93,13 +93,21 @@ public final class CheckOutput: @unchecked Sendable {
 public struct CheckRunner: Sendable {
   var run: @Sendable (_ command: String, _ directory: OwnedDirectory, _ output: CheckOutput) throws -> Int32
 
-  /// `shell` is the user’s own, which knows where their programs are. The time is longer than any check should take, so that one that hangs
-  /// comes to an end.
-  public init(runtime: LogbookRuntime, shell: URL, timeout: TimeInterval = 60 * 60) {
+  /// Longer than any check should take, so that one that hangs comes to an end.
+  public static let timeLimit: Duration = .seconds(60 * 60)
+
+  /// `shell` is the user’s own, which knows where their programs are.
+  public init(runtime: LogbookRuntime, shell: URL, timeLimit: Duration = Self.timeLimit) {
     run = { command, directory, output in
-      try SubprocessCapture(runtime: runtime).follow(
-        executable: shell, arguments: ["-l", "-c", command], timeout: timeout, workingDirectoryDescriptor: directory.descriptor
-      ) { output.append($0) }
+      do {
+        return try SubprocessCapture(runtime: runtime).follow(
+          executable: shell, arguments: ["-l", "-c", command], timeout: timeLimit / .seconds(1),
+          workingDirectoryDescriptor: directory.descriptor
+        ) { output.append($0) }
+      } catch SubprocessError.timedOut {
+        let limit = timeLimit.formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide).locale(Locale(identifier: "en_US")))
+        throw LogbookError.invalid("It took longer than \(limit), so Logbook ended it")
+      }
     }
   }
 

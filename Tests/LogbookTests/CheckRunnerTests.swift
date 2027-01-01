@@ -10,8 +10,8 @@ final class CheckRunnerTests: XCTestCase {
   override func setUpWithError() throws { fixture = try ReaderFixture() }
   override func tearDown() { fixture.remove() }
 
-  private func run(_ command: String, timeout: TimeInterval = 60) throws -> Int32 {
-    try CheckRunner(runtime: fixtureRuntime, shell: fixtureShell(besides: fixture.repository), timeout: timeout).run(
+  private func run(_ command: String, timeLimit: Duration = .seconds(60)) throws -> Int32 {
+    try CheckRunner(runtime: fixtureRuntime, shell: fixtureShell(besides: fixture.repository), timeLimit: timeLimit).run(
       command, at: fixture.repository.path, in: [fixture.workspace], output: output)
   }
 
@@ -83,9 +83,13 @@ final class CheckRunnerTests: XCTestCase {
   }
 
   func testWhatTakesTooLongCanClearUpBeforeItEnds() throws {
-    let command = "trap 'echo cleared up; exit' TERM; while :; do sleep 0.1; done"
-    XCTAssertThrowsError(try run(command, timeout: 0.5)) { guard case SubprocessError.timedOut = $0 else { return XCTFail("\($0)") } }
-    XCTAssertTrue(output.contents.text.hasSuffix("cleared up\n"), output.contents.text)
+    let command = "echo $$; trap 'echo cleared up; exit' TERM; while :; do sleep 0.1; done"
+    XCTAssertThrowsError(try run(command, timeLimit: .seconds(1))) {
+      XCTAssertEqual($0.localizedDescription, "It took longer than 1 second, so Logbook ended it")
+    }
+    let lines = output.contents.text.split(separator: "\n")
+    XCTAssertEqual(lines.last, "cleared up")
+    XCTAssertEqual(kill(try XCTUnwrap(lines.first.flatMap { pid_t($0) }), 0), -1, "It is gone")
   }
 
   func testKeepsTheEndOfALongOutput() {
