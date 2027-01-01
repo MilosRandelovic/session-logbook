@@ -37,18 +37,17 @@ struct HistoryView: View {
         }
       }.frame(maxWidth: .infinity, maxHeight: .infinity)
     } second: {
-      Group { if let table, !table.rows.isEmpty, row == nil { nothingPicked } else { changes(of: row) } }.frame(
-        maxWidth: .infinity, maxHeight: .infinity)
+      Group {
+        if let table, !table.rows.isEmpty, row == nil, let reason = table.missingCommit(of: place) {
+          ContentUnavailableView(
+            "No Commit Selected", systemImage: "point.topleft.down.to.point.bottomright.curvepath", description: Text(reason))
+        } else {
+          changes(of: row)
+        }
+      }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }.task(
       id: HistoryKey(repository: repository.id, tips: repository.historyTips(of: place), limit: browser.historyLimit, revision: revision)
     ) { await browser.loadHistory(of: place, in: repository, workspaces: workspaces) }
-  }
-
-  private var nothingPicked: some View {
-    ContentUnavailableView(
-      "No Commit Selected", systemImage: "point.topleft.down.to.point.bottomright.curvepath",
-      description: Text(
-        place.head == nil ? "\(place.title) has no commits yet." : "The last commit of \(place.title) is further down in the history."))
   }
 
   private func picked(in table: HistoryTable) -> HistoryTable.Row? {

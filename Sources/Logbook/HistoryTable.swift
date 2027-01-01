@@ -19,6 +19,8 @@ struct HistoryTable: Equatable {
   let rows: [Row]
   let graph: CommitGraph
   let hasMore: Bool
+  /// It was read from the commits its checkouts and branches are on now.
+  private let isCurrent: Bool
 
   init(history: History, of place: RepositoryPlace, in repository: RepositoryEntry) {
     // A checkout whose commit isn’t loaded yet has nowhere for its line to go, and shows its changes under File Status.
@@ -43,11 +45,18 @@ struct HistoryTable: Equatable {
         }
       }, mainline: defaultBranch == nil ? nil : mainline)
     hasMore = history.hasMore
+    isCurrent = history.tips == repository.historyTips(of: place)
   }
 
   /// What to show before anything was picked: the newest state of `place`. Nil when its last commit isn’t among those loaded so far.
   func initialRow(for place: RepositoryPlace) -> Row? {
     rows.first { $0.id == Row.uncommittedID(place.id) } ?? rows.first { $0.id == place.head }
+  }
+
+  /// Why there is no initial row. Nil while the history was read before the latest commit, which then only isn’t there yet.
+  func missingCommit(of place: RepositoryPlace) -> String? {
+    guard place.head != nil else { return "\(place.title) has no commits yet." }
+    return isCurrent ? "The last commit of \(place.title) is further down in the history." : nil
   }
 }
 

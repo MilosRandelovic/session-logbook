@@ -34,10 +34,13 @@ public struct History: Equatable, Sendable {
   public let commits: [Commit]
   /// There are older commits than the last one here.
   public let hasMore: Bool
+  /// What it was read from, which can have moved on since.
+  public let tips: [String]
 
-  public init(commits: [Commit], hasMore: Bool = false) {
+  public init(commits: [Commit], hasMore: Bool = false, tips: [String] = []) {
     self.commits = commits
     self.hasMore = hasMore
+    self.tips = tips
   }
 }
 

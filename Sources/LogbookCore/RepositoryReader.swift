@@ -25,7 +25,7 @@ public struct RepositoryReader: Sendable {
     guard !tips.isEmpty else { return History(commits: []) }
     return try read(path, in: workspaces) { directory in
       let commits = try self.commits(tips, limit: limit + 1, at: directory)
-      return History(commits: Array(commits.prefix(limit)), hasMore: commits.count > limit)
+      return History(commits: Array(commits.prefix(limit)), hasMore: commits.count > limit, tips: tips)
     }
   }
 

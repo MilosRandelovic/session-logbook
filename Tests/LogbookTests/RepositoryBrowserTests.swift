@@ -116,6 +116,19 @@ final class HistoryTableTests: XCTestCase {
     XCTAssertNil(table.initialRow(for: .checkout(app.checkouts[4])), "Never the state of another checkout")
   }
 
+  func testSaysThatACommitIsFurtherDownOnlyInAHistoryThatCouldHaveIt() {
+    let app = repository([
+      checkout("/work/app", branch: "main", head: "m"), checkout("/work/new", branch: "new", head: String(repeating: "0", count: 40)),
+    ])
+    let place = RepositoryPlace.checkout(app.checkouts[0])
+    let missing = { (tips: [String], place: RepositoryPlace) in
+      HistoryTable(history: History(commits: [commit("before")], tips: tips), of: place, in: app).missingCommit(of: place)
+    }
+    XCTAssertEqual(missing(app.historyTips, place), "The last commit of main is further down in the history.")
+    XCTAssertNil(missing(["before", "refs/heads/main", "refs/remotes/origin/main"], place), "It was read before the commit was made")
+    XCTAssertEqual(missing([], .checkout(app.checkouts[1])), "new has no commits yet.")
+  }
+
   func testTheHistoryOfABranchHasNoUncommittedChanges() {
     let app = repository([checkout("/work/app", branch: "main", head: "m", changes: 2)])
     let side = RepositoryPlace.branch(branch("side", head: "s"))
@@ -263,6 +276,7 @@ final class HistoryTableTests: XCTestCase {
     await browser.loadBranches(of: app, in: model.workspaces)
     let history = try XCTUnwrap(browser.history.value)
     XCTAssertEqual(history.commits.map(\.id), [work.status.head])
+    XCTAssertEqual(history.tips, app.historyTips)
     XCTAssertEqual(browser.branches.value?.map(\.name).sorted(), ["main", "side", "work"])
 
     let source = ChangesBrowser.Source.commit(work.status.head, at: work.id)
