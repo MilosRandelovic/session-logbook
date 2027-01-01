@@ -12,6 +12,7 @@ A **workspace** is a folder and the repositories listed under it. A **theme** is
 - Linked worktrees under their repository, each with who works there or what is left of it
 - A tab for any repository you open, with its sessions, checkouts, branches, stashes and tags beside their files and history
 - A search with ⌘K for any repository, worktree, branch or session, which opens it in a tab
+- A `logbook` command that opens the repository or worktree you are in
 - One history graph for all checkouts of a repository, with their uncommitted changes at the top, and the files and differences of each commit
 - First-class **Themes**, **Repositories**, and **Sessions** views of the work in them
 - Cross-repository pull-request and check-status summaries for each theme
@@ -43,7 +44,7 @@ brew trust MilosRandelovic/session-logbook
 brew install --cask session-logbook
 ```
 
-Homebrew installs `Logbook.app` and places the bundled `logbook-mcp` executable on your `PATH`.
+Homebrew installs `Logbook.app` and places the bundled `logbook-mcp` executable and `logbook` command on your `PATH`.
 
 ## Set up agent access
 
@@ -140,6 +141,16 @@ The **+** button adds a repository to the workspace whose folder it is in, or ad
 ### Search
 
 Press ⌘K, or **Search** at the top right, to find anything a scan knows: worktrees, branches with work that isn't on the default branch, repositories, and the sessions in them. The words can come from a name and from the repository or workspace it is in, in any order. Return opens the picked result in its repository's tab. The search also runs commands, such as **Rescan Workspaces**.
+
+### From the terminal
+
+`logbook` opens the repository or worktree you are in as a tab, and `logbook <folder>` does so for another folder. It also works from a folder deep inside a checkout, and in a folder of a workspace that isn't in a repository it shows the **Repositories** tab. When the repository isn't listed yet, Logbook offers to add it to its workspace. Logbook is also in Finder's **Open With** menu for folders, without becoming their default.
+
+Without Homebrew, link the command from the app to a folder on your `PATH`:
+
+```sh
+ln -s /Applications/Logbook.app/Contents/Resources/bin/logbook /usr/local/bin/logbook
+```
 
 ### Opened repositories
 

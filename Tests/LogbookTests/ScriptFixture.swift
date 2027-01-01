@@ -48,7 +48,9 @@ enum BundleFixture {
     let common = try String(contentsOf: ScriptFixture.script("common.sh"), encoding: .utf8) + "\nSHORT_VERSION=\"9.8.7\"\n"
     try Data(common.utf8).write(to: scripts.appendingPathComponent("common.sh"))
     try files.copyItem(at: ScriptFixture.script("build-app.sh"), to: scripts.appendingPathComponent("build-app.sh"))
-    try files.copyItem(at: ScriptFixture.repository.appendingPathComponent("Integrations"), to: root.appendingPathComponent("Integrations"))
+    for folder in ["CommandLine", "Integrations"] {
+      try files.copyItem(at: ScriptFixture.repository.appendingPathComponent(folder), to: root.appendingPathComponent(folder))
+    }
     let icon = root.appendingPathComponent("Assets/AppIcon.icon")
     try ScriptFixture.makeDirectory(icon)
     try Data("fixture".utf8).write(to: icon.appendingPathComponent("icon.json"))

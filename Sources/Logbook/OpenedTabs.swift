@@ -12,6 +12,8 @@ package enum WindowTab: Hashable {
 @MainActor @Observable final class OpenedTabs {
   var selection: WindowTab
   let browser: RepositoryBrowser
+  /// One that was opened from outside the window, until it is found.
+  var folder: URL?
   private(set) var repositories: [RepositoryTab]
   private let reader: RepositoryReader
   private let preferences: UserDefaults

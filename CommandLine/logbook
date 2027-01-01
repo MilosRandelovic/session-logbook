@@ -1,0 +1,25 @@
+#!/bin/sh
+
+usage='Usage: logbook [folder]
+
+Opens the repository or worktree that a folder is in. Without a folder, opens that of the current one.'
+
+fail() {
+  printf '%s\n' "$1" >&2
+  exit "$2"
+}
+
+case "${1-}" in
+  -h | --help)
+    printf '%s\n' "$usage"
+    exit
+    ;;
+  --) shift ;;
+  -*) fail "$usage" 64 ;;
+esac
+[ "$#" -le 1 ] || fail "$usage" 64
+
+# With it, `cd` can go to a folder of the same name somewhere else.
+unset CDPATH
+folder=$(cd -- "${1-.}" 2>/dev/null && pwd) || fail "logbook: $1 isn’t a folder that can be opened" 1
+exec open -b com.milosrandelovic.logbook "$folder"

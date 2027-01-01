@@ -9,6 +9,7 @@ Notable changes to Logbook are recorded here. It was called Session Logbook up t
 - The window has two tabs. The new **Repositories** tab lists every repository of the configuration file with its branch, uncommitted changes, commits to pull and push and the agent working in it, with its worktrees beneath it, and shows the files, history and branches of the one you select. **Activity** is the window as it was before.
 - A repository opens in a tab of its own with a double-click. It has the checkouts, sessions, branches, stashes and tags of the repository in its sidebar, and shows everything a branch changes compared with the default branch.
 - ⌘K searches repositories, worktrees, branches, sessions and commands, and opens what it finds in a tab.
+- The `logbook` command opens the repository or worktree of the current folder, or of another one, as a tab, and offers to add a repository that isn't listed.
 - **Rescan Workspaces** (⌘R) takes the place of **Refresh Logbook** and always scans again, however recent the last scan is.
 - A scan reads several repositories at the same time, so a long list appears sooner.
 

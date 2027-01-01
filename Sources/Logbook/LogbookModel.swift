@@ -752,9 +752,9 @@ struct CleanupPresentation: Identifiable {
   }
 
   /// Lists each repository in the workspace closest around it.
-  func addRepositories(_ folders: [URL]) {
+  @discardableResult func addRepositories(_ folders: [URL]) -> Task<Void, Never> {
     let workspaces = workspaces
-    changeConfiguration { configuration, _ in
+    return changeConfiguration { configuration, _ in
       var added: [(workspace: String, names: [String])] = []
       for folder in folders {
         let path = canonicalWorkspacePath(folder.path)
@@ -796,7 +796,9 @@ struct CleanupPresentation: Identifiable {
   private typealias ConfigurationChange =
     @Sendable (_ configuration: LogbookConfiguration, _ found: [(folder: URL, repositories: [String])]) throws -> [ConfigurationEdit]
 
-  private func changeConfiguration(finding folders: [URL] = [], _ edits: @escaping ConfigurationChange) {
+  @discardableResult private func changeConfiguration(finding folders: [URL] = [], _ edits: @escaping ConfigurationChange) -> Task<
+    Void, Never
+  > {
     startAction { [self] in
       do {
         try await writeConfiguration(finding: folders, edits)

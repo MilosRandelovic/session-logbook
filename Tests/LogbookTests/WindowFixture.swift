@@ -213,10 +213,13 @@ import XCTest
     try store.fixtureConfiguration.synchronize(store)
     _ = try registerWork(in: store, repositoryPath: root.appendingPathComponent("app").path, branch: "work", worktreePath: work.path)
     preferences = try XCTUnwrap(UserDefaults(suiteName: directory.appendingPathComponent("preferences").path))
-    model = LogbookModel(
-      runtime: fixtureRuntime, store: store, discovery: GitDiscovery(runtime: fixtureRuntime),
-      harnessActivityDiscovery: FixtureEmptyHarnessDiscovery())
+    model = makeModel()
     await model.refresh()
+  }
+
+  /// One that hasn’t read anything yet.
+  func makeModel(discovery: any WorkDiscovering = GitDiscovery(runtime: fixtureRuntime)) -> LogbookModel {
+    LogbookModel(runtime: fixtureRuntime, store: store, discovery: discovery, harnessActivityDiscovery: FixtureEmptyHarnessDiscovery())
   }
 
   override func tearDown() async throws {

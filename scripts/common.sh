@@ -32,6 +32,9 @@ assemble_bundle() {
   mkdir -p "$contents/MacOS" "$contents/Resources"
   cp "$bin_dir/$APP_NAME" "$contents/MacOS/$APP_NAME"
   cp "$bin_dir/$MCP_NAME" "$contents/MacOS/$MCP_NAME"
+  # Beside the binaries its name would be that of the app's executable, as most Macs don't tell case apart.
+  mkdir -p "$contents/Resources/bin"
+  cp "$root/CommandLine/logbook" "$contents/Resources/bin/logbook"
   cp -R "$root/Integrations" "$contents/Resources/Integrations"
   plutil -replace version -string "$SHORT_VERSION" \
     "$contents/Resources/Integrations/Codex/plugins/logbook/.codex-plugin/plugin.json"
@@ -61,6 +64,15 @@ assemble_bundle() {
 	<key>NSHumanReadableCopyright</key><string>$COPYRIGHT</string>
 	<key>LSMinimumSystemVersion</key><string>$MIN_MACOS</string>
 	<key>NSHighResolutionCapable</key><true/>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key><string>Folder</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSHandlerRank</key><string>Alternate</string>
+			<key>LSItemContentTypes</key><array><string>public.folder</string></array>
+		</dict>
+	</array>
 </dict>
 </plist>
 PLIST

@@ -50,7 +50,7 @@ package struct ContentView: View {
           do { try await model.waitForRefresh() } catch { break }
         }
         await model.cancelActions()
-      }
+      }.onChange(of: tabs.folder) { isSearching = false }.modifier(FolderOpening(model: model, tabs: tabs))
   }
 
   private func choose(_ target: SearchResults.Item.Target) {
