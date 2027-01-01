@@ -150,7 +150,7 @@ struct CleanupPresentation: Identifiable {
   private var lastClaimReview: Date?
   private(set) var claimCompletionRefreshError: String?
   private(set) var skippedClaimReasons: [String: String] = [:]
-  private var reviewedRoots: [String: [String]] = [:]
+  private var reviewedBasis: [String: [String]] = [:]
   private let reviewService: ClaimReviewService?
   private let store: LogbookStore
   private let discovery: any WorkDiscovering
@@ -189,7 +189,7 @@ struct CleanupPresentation: Identifiable {
   var discoveryDiagnostics: [String] { discoveryIssues.map(\.message) }
   private(set) var lastDiscoveryAt: Date?
   private var scanPersistenceError: String?
-  private var lastDiscoveryRoots: [String: [String]]?
+  private var lastScanBasis: [String: [String]]?
   enum InventorySource { case store, scan }
   @ObservationIgnored var inventoryPrepared: (@Sendable (InventorySource) -> Void)?
   @ObservationIgnored var beforeScanPublication: (() -> Void)?
@@ -219,7 +219,7 @@ struct CleanupPresentation: Identifiable {
   func waitForRefresh() async throws { try await runtime.sleep(.seconds(2)) }
 
   package var selectedWorkspace: WorkspaceRoot? { workspaces.first { $0.id == selectedWorkspaceID } }
-  private var hasCurrentScan: Bool { lastDiscoveryAt != nil && lastDiscoveryRoots == discoveryRootIdentity(workspaces) }
+  private var hasCurrentScan: Bool { lastDiscoveryAt != nil && lastScanBasis == scanBasis(workspaces) }
   var sidebarScanStatus: SidebarScanStatus {
     if let errorMessage = errorMessage ?? scanPersistenceError { return .storageError(errorMessage) }
     if let configurationError { return .configurationError(configurationError) }
@@ -346,7 +346,7 @@ struct CleanupPresentation: Identifiable {
       let revision = scanRevision
       let snapshot = try await ownedBackgroundTask { [store] in try store.snapshot() }
       guard request == storeRequest else { return }
-      let applicable = discoveryRootIdentity(snapshot.workspaces) == lastDiscoveryRoots
+      let applicable = scanBasis(snapshot.workspaces) == lastScanBasis
       let discoveries = applicable ? discoveredWork : []
       let activity = applicable ? detectedHarnessActivity : []
       let prepared = try await ownedBackgroundTask { [now, inventoryPrepared] in
@@ -385,8 +385,8 @@ struct CleanupPresentation: Identifiable {
       if let selectedWorkspaceID, !workspaces.contains(where: { $0.id == selectedWorkspaceID }) { self.selectedWorkspaceID = nil }
       errorMessage = scanPersistenceError
 
-      if workspaces.isEmpty || scanPersistenceError != nil || lastDiscoveryRoots != discoveryRootIdentity(workspaces)
-        || lastDiscoveryAt == nil || now().timeIntervalSince(lastDiscoveryAt!) >= 60
+      if workspaces.isEmpty || scanPersistenceError != nil || lastScanBasis != scanBasis(workspaces) || lastDiscoveryAt == nil
+        || now().timeIntervalSince(lastDiscoveryAt!) >= 60
       {
         await rescan()
       }
@@ -407,7 +407,7 @@ struct CleanupPresentation: Identifiable {
         detectedHarnessActivity = []
         discoveryIssues = []
         lastDiscoveryAt = nil
-        lastDiscoveryRoots = nil
+        lastScanBasis = nil
         scanRevision += 1
         if errorMessage == scanPersistenceError { errorMessage = nil }
         scanPersistenceError = nil
@@ -432,8 +432,8 @@ struct CleanupPresentation: Identifiable {
       beforeScanPublication?()
       guard !Task.isCancelled else { return }
       let scannedIDs = Set(roots.map(\.id))
-      let scannedRoots = discoveryRootIdentity(roots)
-      guard scannedRoots == discoveryRootIdentity(workspaces) else { continue }
+      let scannedBasis = scanBasis(roots)
+      guard scannedBasis == scanBasis(workspaces) else { continue }
       let diagnostics = scan.0.diagnostics + scan.1.diagnostics
       var timestampError: String?
       if diagnostics.isEmpty {
@@ -441,15 +441,15 @@ struct CleanupPresentation: Identifiable {
           try await ownedBackgroundTask { [store] in try store.markWorkspacesScanned(ids: roots.map(\.id), at: scannedAt) }
           scanTimestampsPersisted?()
           guard !Task.isCancelled else { return }
-          guard scannedRoots == discoveryRootIdentity(workspaces) else { continue }
+          guard scannedBasis == scanBasis(workspaces) else { continue }
         } catch is CancellationError { return } catch {
           guard !Task.isCancelled else { return }
-          guard scannedRoots == discoveryRootIdentity(workspaces) else { continue }
+          guard scannedBasis == scanBasis(workspaces) else { continue }
           timestampError = error.localizedDescription
         }
       }
       guard !Task.isCancelled else { return }
-      guard scannedRoots == discoveryRootIdentity(workspaces) else { continue }
+      guard scannedBasis == scanBasis(workspaces) else { continue }
       let prepared: WorkspaceInventory
       while true {
         let revision = storeRevision
@@ -461,7 +461,7 @@ struct CleanupPresentation: Identifiable {
           }
         } catch { return }
         guard !Task.isCancelled else { return }
-        guard scannedRoots == discoveryRootIdentity(workspaces) else { continue scanLoop }
+        guard scannedBasis == scanBasis(workspaces) else { continue scanLoop }
         guard revision == storeRevision else { continue }
         prepared = candidate
         break
@@ -490,7 +490,7 @@ struct CleanupPresentation: Identifiable {
       associationItems = Dictionary(uniqueKeysWithValues: scannedItems.map { ($0.id, $0) })
       discoveryIssues = scan.0.issues + scan.1.issues
       lastDiscoveryAt = now()
-      lastDiscoveryRoots = scannedRoots
+      lastScanBasis = scannedBasis
       return
     }
   }
@@ -502,7 +502,7 @@ struct CleanupPresentation: Identifiable {
 
   func readyClaim(_ item: WorkItem) -> ReviewedClaim? {
     guard item.status.isOpen, !archivedThemes.contains(item.theme), let row = claimReview.rows[item.id],
-      row.item.matchesReviewedClaim(item), reviewedRoots == discoveryRootIdentity(workspaces)
+      row.item.matchesReviewedClaim(item), reviewedBasis == scanBasis(workspaces)
     else { return nil }
     return row
   }
@@ -514,7 +514,7 @@ struct CleanupPresentation: Identifiable {
     reviewGeneration = generation
     // Keep still-matching results actionable while refreshing. Both actions inspect current state before writing.
     claimReview.issues.removeAll()
-    if reviewedRoots != discoveryRootIdentity(workspaces) { claimReview.rows.removeAll() }
+    if reviewedBasis != scanBasis(workspaces) { claimReview.rows.removeAll() }
     guard let reviewService else { return }
     checkingClaims = true
     defer { if reviewGeneration == generation { checkingClaims = false } }
@@ -523,10 +523,10 @@ struct CleanupPresentation: Identifiable {
     do {
       let report = try await reviewService.check(items: candidates, workspaces: roots, maintenance: maintenance)
       try Task.checkCancellation()
-      guard reviewGeneration == generation, discoveryRootIdentity(roots) == discoveryRootIdentity(workspaces) else { return }
+      guard reviewGeneration == generation, scanBasis(roots) == scanBasis(workspaces) else { return }
       lastClaimReview = now()
       claimReview = report
-      reviewedRoots = discoveryRootIdentity(roots)
+      reviewedBasis = scanBasis(roots)
     } catch {}
   }
 

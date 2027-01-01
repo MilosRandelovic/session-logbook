@@ -767,7 +767,7 @@ package struct MCPServer {
     let harnessScan = harnessActivityDiscovery.scan(in: workspaces, since: evaluatedAt.addingTimeInterval(-WorkItem.staleInterval))
     var diagnostics = [configurationProblem].compactMap { $0 } + gitScan.diagnostics + harnessScan.diagnostics
     let current = try store.snapshot(repositoryPath: repositoryPath)
-    guard discoveryRootIdentity(workspaces) == discoveryRootIdentity(current.workspaces) else {
+    guard scanBasis(workspaces) == scanBasis(current.workspaces) else {
       diagnostics.append("Workspaces changed during local discovery; retry list_work.")
       FileHandle.standardError.write(Data((diagnostics.joined(separator: "\n") + "\n").utf8))
       return DiscoveryScan(items: matchingRepository(current.items, path: current.repositoryPath), diagnostics: diagnostics)

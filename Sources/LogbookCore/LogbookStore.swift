@@ -555,7 +555,7 @@ public final class LogbookStore: Sendable {
   package func completeReviewedClaims(_ reviewed: [ReviewedClaim], workspaces: [WorkspaceRoot]) throws -> Set<String> {
     try withDatabase { database in
       try withImmediateTransaction(database) {
-        guard discoveryRootIdentity(try fetchWorkspaces(database)) == discoveryRootIdentity(workspaces) else {
+        guard scanBasis(try fetchWorkspaces(database)) == scanBasis(workspaces) else {
           throw LogbookError.invalid("Workspaces changed. Check the claims again.")
         }
         let archived = try fetchArchivedThemes(database)
