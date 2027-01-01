@@ -573,6 +573,20 @@ final class RepositoryWriterTests: XCTestCase {
     XCTAssertEqual(try fixture.status(), ["M  README.md"])
   }
 
+  func testACommitThatSomebodyElseMakesMeanwhileIsNotTakenForOurs() throws {
+    try fixture.write("changed\n", to: "README.md")
+    _ = try fixture.stage("README.md")
+    let theirs = "git update-ref HEAD $(git -c user.name=Other -c user.email=other@example.com commit-tree -p HEAD -m Theirs HEAD^{tree})"
+    try fixture.addHook("pre-commit", theirs)
+    assertRefuses("HEAD", try fixture.write(commit: "Ours"))
+    XCTAssertEqual(try fixture.history().commits.first?.subject, "Theirs")
+    XCTAssertEqual(try fixture.status(), ["M  README.md"])
+    try fixture.addHook("pre-commit", "true")
+    try fixture.addHook("post-commit", theirs)
+    XCTAssertNil(try fixture.write(commit: "Ours"), "Undoing would take theirs off the branch")
+    XCTAssertEqual(try fixture.history().commits.prefix(3).map(\.subject), ["Theirs", "Ours", "Theirs"])
+  }
+
   func testTheUsersOwnConfigurationCounts() throws {
     let home = fixture.root.appendingPathComponent("home")
     try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)

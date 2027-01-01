@@ -191,8 +191,10 @@ public struct RepositoryWriter: Sendable {
 
   // MARK: Commits
 
-  /// Commits what is staged, or puts it into the last commit. Nil in place of a way back means that the commit ended something else, such as a
-  /// merge, which undoing it would not bring back.
+  /// Commits what is staged, or puts it into the last commit.
+  ///
+  /// There is no way back when the commit ended something else, such as a merge, which undoing it would not bring back, or when somebody else
+  /// made a commit in the same moment.
   public func commit(_ message: String, amending: Bool = false, at path: String, in workspaces: [WorkspaceRoot]) throws -> UndoableChange? {
     try write(path, in: workspaces) { directory in
       let previous = try head(of: directory)
@@ -201,14 +203,11 @@ public struct RepositoryWriter: Sendable {
       }
       let branch = try branch(of: directory)
       let endsSomethingElse = try ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"].contains { try resolve($0, at: directory) != nil }
-      do {
-        // Hooks can take long, such as one that runs the tests.
-        try git(["commit", "--quiet", "--file=-"] + (amending ? ["--amend"] : []), input: Data(message.utf8), at: directory)
-      } catch {
-        // A program that a hook left running can make it look like a failure after the commit is there.
-        guard let current = try? head(of: directory), current != previous else { throw error }
+      let parents = try amending ? parents(of: previous, at: directory) : [previous].compactMap { $0 }
+      try git(["commit", "--quiet", "--file=-"] + (amending ? ["--amend"] : []), input: Data(message.utf8), at: directory)
+      guard !endsSomethingElse, let created = try head(of: directory), try self.parents(of: created, at: directory) == parents else {
+        return nil
       }
-      guard !endsSomethingElse, let created = try head(of: directory) else { return nil }
       return UndoableChange(.commit(created, previous: previous, branch: branch))
     }
   }
@@ -219,6 +218,11 @@ public struct RepositoryWriter: Sendable {
     GitOutput.line(from: try git(["rev-parse", "--verify", "--quiet", name], at: directory, acceptedStatus: 1)).flatMap {
       $0.isEmpty ? nil : $0
     }
+  }
+
+  private func parents(of commit: String?, at directory: OwnedDirectory) throws -> [String] {
+    guard let commit else { return [] }
+    return String(decoding: try git(["rev-parse", commit + "^@"], at: directory), as: UTF8.self).split(separator: "\n").map(String.init)
   }
 
   /// Nil while no branch is checked out.
