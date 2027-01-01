@@ -38,8 +38,12 @@ private extension ReaderFixture {
     try writer.discard(paths.map { try change($0) }, at: place.path, in: place.workspaces)
   }
   func undo(_ change: UndoableChange) throws { try writer.undo(change, at: place.path, in: place.workspaces) }
-  func write(commit message: String, amending: Bool = false) throws -> UndoableChange? {
-    try writer.commit(message, amending: amending, at: place.path, in: place.workspaces)
+  /// The branch that is checked out, by its short name.
+  func branch() throws -> String? {
+    GitOutput.line(from: try fixtureGit(["branch", "--show-current"], at: repository)).flatMap { $0.isEmpty ? nil : $0 }
+  }
+  func write(commit message: String, amending last: String? = nil) throws -> UndoableChange? {
+    try writer.commit(message, amending: last, on: branch(), at: place.path, in: place.workspaces)
   }
 
   /// Moves or discards the lines with one of these texts.
@@ -570,7 +574,7 @@ final class RepositoryWriterTests: XCTestCase {
     let last = try fixture.commit("Last")
     try fixture.write("two\n", to: "two")
     _ = try fixture.stage("two")
-    let change = try XCTUnwrap(fixture.write(commit: "Better", amending: true))
+    let change = try XCTUnwrap(fixture.write(commit: "Better", amending: last))
     XCTAssertEqual(try fixture.history().commits.map(\.subject), ["Better", "Initial commit"])
     XCTAssertEqual(try fixture.details(fixture.hash("HEAD")).files.map(\.path), ["one", "two"])
     try fixture.undo(change)
@@ -578,11 +582,27 @@ final class RepositoryWriterTests: XCTestCase {
     XCTAssertEqual(try fixture.status(), ["A  two"])
 
     try runGit(["update-ref", "refs/remotes/origin/main", last], at: fixture.repository)
-    assertRefuses("on a remote already", try fixture.write(commit: "Better", amending: true))
+    assertRefuses("on a remote already", try fixture.write(commit: "Better", amending: last))
     let pushed = try XCTUnwrap(fixture.write(commit: "Next"))
     try runGit(["update-ref", "refs/remotes/origin/main", "HEAD"], at: fixture.repository)
     assertRefuses("on a remote already", try fixture.undo(pushed))
     XCTAssertEqual(try fixture.history().commits.first?.subject, "Next")
+  }
+
+  func testOnlyCommitsWhereTheUserSawIt() throws {
+    let last = try fixture.hash("HEAD")
+    try fixture.write("new\n", to: "README.md")
+    _ = try fixture.stage("README.md")
+    let commit = { (last: String?, branch: String?) in
+      try self.fixture.writer.commit("Mine", amending: last, on: branch, at: self.fixture.place.path, in: self.fixture.place.workspaces)
+    }
+    assertRefuses("main is checked out here by now, and not side", try commit(nil, "side"))
+    assertRefuses("main is checked out here by now, and not a commit", try commit(nil, nil))
+    try runGit(["switch", "-q", "--detach"], at: fixture.repository)
+    assertRefuses("No branch is checked out here by now, and not main", try commit(nil, "main"))
+    XCTAssertNotNil(try commit(nil, nil))
+    assertRefuses("There is another commit by now", try commit(last, nil))
+    XCTAssertEqual(try fixture.history().commits.map(\.subject), ["Mine", "Initial commit"])
   }
 
   func testTheFirstCommitCanBeUndone() throws {
@@ -665,7 +685,7 @@ final class RepositoryWriterTests: XCTestCase {
     for key in ["user.name", "user.email"] { try runGit(["config", "--unset", key], at: fixture.repository) }
     try fixture.write("changed\n", to: "README.md")
     _ = try fixture.stage("README.md")
-    _ = try writer.commit("By me", at: fixture.place.path, in: fixture.place.workspaces)
+    _ = try writer.commit("By me", on: "main", at: fixture.place.path, in: fixture.place.workspaces)
     XCTAssertEqual(try fixture.details(fixture.hash("HEAD")).author, "From Home")
   }
 

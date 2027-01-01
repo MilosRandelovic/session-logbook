@@ -58,6 +58,14 @@ public struct RepositoryReader: Sendable {
     }
   }
 
+  /// The commit that is checked out now. Nil before the first one.
+  public func lastCommit(at path: String, in workspaces: [WorkspaceRoot]) throws -> CommitDetails? {
+    let arguments = ["rev-parse", "--verify", "--quiet", "HEAD"]
+    guard let head = try read(path, in: workspaces, { try GitOutput.line(from: git(arguments, at: $0, acceptedStatus: 1)) }), !head.isEmpty
+    else { return nil }
+    return try details(of: head, at: path, in: workspaces)
+  }
+
   public func difference(of file: ChangedFile, fromCommit commit: String, at path: String, in workspaces: [WorkspaceRoot]) throws
     -> FileDifference
   {
@@ -180,7 +188,7 @@ public struct RepositoryReader: Sendable {
       guard !branch.isRemote, !ActivityReconciler.sameIdentity(branch.name, as: defaultBranch), let counts = ahead[Data(branch.name.utf8)],
         let commits = counts.first
       else { return branch }
-      let hasOwnUpstream = RepositoryStatus.hasOwnUpstream(branch.name, following: branch.upstream?.name, defaultBranch: defaultBranch)
+      let hasOwnUpstream = RepositoryStatus.hasOwnUpstream(branch.name, following: branch.upstream?.name)
       let isMerged = CheckoutStatusReader.isMerged(branch.name, isOnDefault: counts.contains(0), hasOwnUpstream: hasOwnUpstream) {
         (try? git($0, at: directory)).map { String(decoding: $0, as: UTF8.self) }
       }

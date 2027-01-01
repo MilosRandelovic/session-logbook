@@ -12,8 +12,6 @@ struct CommitArea: View {
 
   private var state: CheckoutEditor.Checkout { editor[checkout.id] }
   private var stagedCount: Int { contents.files.count(where: \.isStaged) }
-  /// Git only amends when nothing else is going on. A commit that is on a remote stays as it is, because others can have it.
-  private var canAmend: Bool { !isMerging && checkout.status.hasCommits && checkout.status.upstream?.ahead != 0 }
   private var isMerging: Bool { contents.isMergedByGit }
   /// A merge has something to commit even when no file is different.
   private var hasSomething: Bool { stagedCount > 0 || state.isAmending || isMerging }
@@ -25,16 +23,22 @@ struct CommitArea: View {
         Text(progress).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).accessibilityIdentifier("staged-count")
         Spacer()
         if state.isWorking { ProgressView().controlSize(.small) }
+        // Git only amends when nothing else is going on.
         if !isMerging {
           Toggle(
             "Amend Last Commit",
-            isOn: Binding(get: { state.isAmending }, set: { editor.amend($0, last: checkout.status.head, in: checkout.id, of: workspaces) })
-          ).toggleStyle(.checkbox).disabled(!canAmend && !state.isAmending).help(
-            canAmend ? "Put what is staged into the last commit" : "The last commit is on the remote already, so others can have it"
+            isOn: Binding(
+              get: { state.isAmending },
+              set: {
+                if $0 { editor.amend(checkout.status.head, in: checkout.id, of: workspaces) } else { editor.stopAmending(in: checkout.id) }
+              })
+          ).toggleStyle(.checkbox).disabled(state.isWorking || !checkout.status.canAmend && !state.isAmending).help(
+            checkout.status.canAmend
+              ? "Put what is staged into the last commit" : "The last commit isn’t only on this branch, so others can have it"
           ).accessibilityIdentifier("amend")
         }
         Button(contents.unfinished?.commitTitle ?? "Commit") {
-          editor.commit(onProtected: protectedBranch, in: checkout.id, of: workspaces)
+          editor.commit(on: checkout.status.branch, onProtected: protectedBranch, in: checkout.id, of: workspaces)
         }.buttonStyle(.borderedProminent).keyboardShortcut(.return, modifiers: .command).disabled(
           !state.hasMessage || state.isWorking || contents.conflictCount > 0 || !hasSomething
         ).accessibilityIdentifier("commit")
@@ -64,6 +68,11 @@ struct CommitArea: View {
       RoundedRectangle(cornerRadius: 7).stroke(Color(nsColor: .separatorColor))
     }.accessibilityLabel("Commit message").accessibilityIdentifier("commit-message")
   }
+}
+
+extension CheckoutStatus {
+  /// A commit that is on a remote or another branch as well stays as it is, because others can have it.
+  var canAmend: Bool { hasCommits && upstream?.ahead != 0 && aheadOfDefault != 0 }
 }
 
 private extension UnfinishedMerge {

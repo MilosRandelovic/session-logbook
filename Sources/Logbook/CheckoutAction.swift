@@ -9,11 +9,13 @@ enum CheckoutAction: Equatable, Sendable {
   /// Stages some lines of a hunk, or unstages them when the file is a staged one.
   case moveLines(Set<Int>, of: FileDifference.Hunk, in: ChangedFile)
   case discardLines(Set<Int>, of: FileDifference.Hunk, in: ChangedFile)
-  case commit(String, amending: Bool)
+  /// With the commit that it replaces, when it amends one, and the branch that the user saw.
+  case commit(String, amending: String?, on: String?)
 
   case fetch
   case pull
-  case push(to: String, publishing: Bool)
+  /// A branch to the one that it follows, or to a new one of the same name when there is none.
+  case push(String, to: String?)
   /// Finds out what is new on the remotes before the default branch is merged.
   case update
   case merge(Branch.Reference, by: MergeMethod)
@@ -38,7 +40,7 @@ extension CheckoutAction {
     var change: UndoableChange?
     /// Said when the lists don’t show it.
     var text: String?
-    /// Nothing that was done before can be undone any more.
+    /// What was done to commits before can’t be undone any more.
     var endsSteps = false
     /// For the next commit, unless one is begun.
     var message: String?
@@ -58,7 +60,7 @@ extension CheckoutAction {
     case .commit: "Commit"
     case .fetch: "Fetch"
     case .pull: "Pull"
-    case .push(_, let publishing): publishing ? "Publish" : "Push"
+    case .push(_, let upstream): upstream == nil ? "Publish" : "Push"
     case .update: "Update"
     case .merge: "Merge"
     case .cancel: "Cancel Merge"
@@ -94,11 +96,11 @@ extension CheckoutAction {
       let count = lines.filter { hunk.lines.indices.contains($0) && hunk.lines[$0].kind != .context }.count
       let change = try writer.discardLines(lines, of: hunk, in: file, at: path, in: workspaces)
       return Outcome(change: change, text: "Discarded \(count.counted("line")) in \(file.name)")
-    case .commit(let message, let amending):
-      let change = try writer.commit(message, amending: amending, at: path, in: workspaces)
+    case .commit(let message, let last, let branch):
+      let change = try writer.commit(message, amending: last, on: branch, at: path, in: workspaces)
       let subject = message.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
       // Nothing before a merge can be undone after it.
-      return Outcome(change: change, text: amending ? "Changed the last commit" : "Committed “\(subject)”", endsSteps: change == nil)
+      return Outcome(change: change, text: last != nil ? "Changed the last commit" : "Committed “\(subject)”", endsSteps: change == nil)
 
     case .fetch:
       try writer.fetch(at: path, in: workspaces)
@@ -109,9 +111,9 @@ extension CheckoutAction {
       case .moved(let change): return Outcome(change: change, text: "Pulled the newest commits", endsSteps: change == nil)
       case .diverged(let upstream): return Outcome(merge: .branch(upstream))
       }
-    case .push(let destination, let publishing):
-      try writer.push(publishing: publishing, at: path, in: workspaces)
-      return Outcome(text: publishing ? "Published \(destination)" : "Pushed to \(destination)", endsSteps: true)
+    case .push(let branch, let upstream):
+      try writer.push(branch, publishing: upstream == nil, at: path, in: workspaces)
+      return Outcome(text: upstream.map { "Pushed to \($0)" } ?? "Published \(branch)", endsSteps: true)
     case .update:
       try writer.fetch(at: path, in: workspaces)
       return Outcome(merge: .defaultBranch)
@@ -166,9 +168,9 @@ extension CheckoutAction {
     switch self {
     case .commit:
       return protected.map { Question(title: $0, explanation: "Commit to it all the same?", confirm: "Commit Anyway", cancel: "Cancel") }
-    case .push(let destination, _):
+    case .push(let branch, let upstream):
       return protected.map {
-        Question(title: $0, explanation: "Push to \(destination) all the same?", confirm: "Push Anyway", cancel: "Cancel")
+        Question(title: $0, explanation: "Push to \(upstream ?? branch) all the same?", confirm: "Push Anyway", cancel: "Cancel")
       }
     case .cancel(let unfinished):
       let noun = unfinished.kind.noun

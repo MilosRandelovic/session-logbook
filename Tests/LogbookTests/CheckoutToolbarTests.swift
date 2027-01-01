@@ -147,10 +147,10 @@ final class CheckoutToolsTests: XCTestCase {
   }
 
   func testAsksBeforeWhatCannotBeUndoneOrIsProtected() {
-    let commit = CheckoutAction.commit("m", amending: false)
+    let commit = CheckoutAction.commit("m", amending: nil, on: "main")
     XCTAssertNil(commit.question(onProtected: nil))
     XCTAssertEqual(commit.question(onProtected: "main")?.title, "main is protected in config.yml.")
-    XCTAssertEqual(CheckoutAction.push(to: "origin/main", publishing: false).question(onProtected: "main")?.confirm, "Push Anyway")
+    XCTAssertEqual(CheckoutAction.push("main", to: "origin/main").question(onProtected: "main")?.confirm, "Push Anyway")
     XCTAssertNil(CheckoutAction.pull.question(onProtected: "main"))
     let cancel = CheckoutAction.cancel(.init(kind: .cherryPick, source: nil, message: "")).question(onProtected: nil)
     XCTAssertEqual(cancel?.confirm, "Cancel Cherry-Pick")

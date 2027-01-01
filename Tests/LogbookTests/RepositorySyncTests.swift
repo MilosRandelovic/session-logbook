@@ -43,7 +43,9 @@ final class RepositorySyncTests: XCTestCase {
   }
 
   private func pull() throws -> PullOutcome { try writer.pull(at: place.path, in: place.workspaces) }
-  private func push(publishing: Bool = false) throws { try writer.push(publishing: publishing, at: place.path, in: place.workspaces) }
+  private func push(publishing: Bool = false) throws {
+    try writer.push(git("branch", "--show-current"), publishing: publishing, at: place.path, in: place.workspaces)
+  }
   private func undo(_ change: UndoableChange?) throws { try writer.undo(try XCTUnwrap(change), at: place.path, in: place.workspaces) }
   private func merge(_ name: String, by method: MergeMethod = .merge, isRemote: Bool = false) throws -> MergeOutcome {
     try writer.merge(.init(name: name, isRemote: isRemote), by: method, at: place.path, in: place.workspaces)
@@ -110,15 +112,32 @@ final class RepositorySyncTests: XCTestCase {
     try git("switch", "--quiet", "--detach")
     assertRefuses("No branch is checked out", try pull())
     assertRefuses("No branch is checked out", try push(publishing: true))
+    assertRefuses("No branch is checked out", try writer.push("new", at: place.path, in: place.workspaces))
   }
 
-  func testPushingGoesToTheBranchThatIsFollowed() throws {
-    try git("switch", "--quiet", "--create", "local", "--track", "origin/main")
+  func testPushingGoesOnlyToABranchOfTheSameName() throws {
     try fixture.write("mine\n", to: "mine")
     try fixture.commit("Mine")
     try push()
     XCTAssertEqual(try git("log", "-1", "--format=%s", "main", at: server), "Mine")
-    XCTAssertEqual(try git("for-each-ref", "--format=%(refname:short)", at: server), "main", "No other branch was made")
+    try git("switch", "--quiet", "--create", "local", "--track", "origin/main")
+    try fixture.commit("Not for main")
+    assertRefuses("This branch follows origin/main, which has another name.", try push())
+    try git("switch", "--quiet", "--create", "main2")
+    try git("branch", "--quiet", "--set-upstream-to=local")
+    assertRefuses("This branch follows local", try push())
+    XCTAssertEqual(try git("log", "-1", "--format=%s", "main", at: server), "Mine")
+    XCTAssertEqual(try git("for-each-ref", "--format=%(refname:short)", at: server), "main")
+  }
+
+  func testPushesOnlyTheBranchThatTheUserSaw() throws {
+    try git("switch", "--quiet", "--create", "side")
+    for publishing in [false, true] {
+      assertRefuses(
+        "side is checked out here by now, and not main",
+        try writer.push("main", publishing: publishing, at: place.path, in: place.workspaces))
+    }
+    XCTAssertEqual(try git("for-each-ref", "--format=%(refname:short)", at: server), "main")
   }
 
   func testPublishingMakesABranchThatIsThenFollowed() throws {

@@ -28,7 +28,10 @@ import XCTest
       String.init)
   }
   private func perform(_ action: CheckoutAction) async { await editor.perform(action, in: work, of: model.workspaces)?.value }
-  private func commit() async { await editor.commit(in: work, of: model.workspaces)?.value }
+  private func commit() async { await editor.commit(on: "work", in: work, of: model.workspaces)?.value }
+  private func amend() async throws {
+    await editor.amend(try XCTUnwrap(model.repositories.first?.worktrees.first?.status.head), in: work, of: model.workspaces)?.value
+  }
   private func undo() async { await editor.undo(in: work, of: model.workspaces)?.value }
   private func file(_ name: String, isStaged: Bool = false) throws -> ChangedFile {
     try XCTUnwrap(reader.changes(at: work, in: model.workspaces).first { $0.id == .init(path: name, isStaged: isStaged) }, name)
@@ -107,18 +110,32 @@ import XCTest
   }
 
   func testAmendingBringsTheLastMessageBack() async throws {
-    let head = try XCTUnwrap(model.repositories.first?.worktrees.first?.status.head)
-    await editor.amend(true, last: head, in: work, of: model.workspaces)?.value
+    try await amend()
     XCTAssertEqual(editor[work].message, "Initial commit")
     editor[work].message = "Mine"
-    _ = editor.amend(false, last: head, in: work, of: model.workspaces)
-    await editor.amend(true, last: head, in: work, of: model.workspaces)?.value
+    editor.stopAmending(in: work)
+    try await amend()
     XCTAssertEqual(editor[work].message, "Mine", "A message that was begun stays")
     await commit()
     XCTAssertEqual(try subjects(), ["Mine"])
     XCTAssertEqual(editor[work].announcement?.text, "Changed the last commit")
     XCTAssertFalse(editor[work].isAmending)
   }
+
+  func testOnlyTheCommitThatWasSeenIsAmended() async throws {
+    let at = URL(fileURLWithPath: work)
+    // The window only finds out about this one with the next scan.
+    try runGit(["commit", "-q", "--allow-empty", "-m", "Since the scan"], at: at)
+    try await amend()
+    XCTAssertEqual(editor[work].message, "Since the scan")
+    try runGit(["commit", "-q", "--allow-empty", "-m", "Theirs"], at: at)
+    await commit()
+    XCTAssertTrue(editor[work].failure?.hasPrefix("There is another commit by now") == true, editor[work].failure ?? "")
+    XCTAssertEqual(try subjects(), ["Theirs", "Since the scan", "Initial commit"])
+  }
+
+
+
 
   func testNothingBeforeTheEndOfAMergeCanBeUndone() async throws {
     let at = URL(fileURLWithPath: work)
@@ -133,7 +150,7 @@ import XCTest
     await perform(.stage([ChangedFile(path: "README.md", kind: .modified)]))
     XCTAssertTrue(undoManager.canUndo)
     editor[work].message = "Merge"
-    await commit()
+    await editor.commit(on: "side", in: work, of: model.workspaces)?.value
     XCTAssertEqual(editor[work].announcement, .init(text: "Committed “Merge”", step: nil))
     XCTAssertEqual(editor[work].steps, [])
     XCTAssertFalse(undoManager.canUndo)
@@ -142,7 +159,7 @@ import XCTest
   func testOneThingIsDoneAtATime() async throws {
     let first = editor.perform(.stage([try file("notes.txt")]), in: work, of: model.workspaces)
     XCTAssertTrue(editor[work].isWorking)
-    XCTAssertNil(editor.commit(in: work, of: model.workspaces))
+    XCTAssertNil(editor.commit(on: "work", in: work, of: model.workspaces))
     await first?.value
     XCTAssertFalse(editor[work].isWorking)
   }
@@ -332,6 +349,11 @@ import XCTest
 
   func testAFailureIsShownUntilItIsDismissedAndTheLastCommitCanBeAmended() async throws {
     try await openFileStatus()
+    XCTAssertFalse(window.isEnabled("amend"), "It is on main as well")
+    try write("own\n", to: "README.md")
+    try runGit(["commit", "-q", "-am", "Own commit"], at: URL(fileURLWithPath: work))
+    await model.rescan()
+    try await waitUntil { self.window.isEnabled("amend") }
     editor[work].message = "Empty"
     await commit()
     try await window.waitFor("edit-failure")
@@ -339,12 +361,12 @@ import XCTest
     try await waitUntil { self.window.element("edit-failure") == nil }
     editor[work].message = ""
     try await window.press("amend")
-    try await waitUntil { self.editor[self.work].message == "Initial commit" }
+    try await waitUntil { self.editor[self.work].message == "Own commit" }
     editor[work].message = "First"
     try await waitUntil { self.window.isEnabled("commit") }
     try await window.press("commit")
     try await window.waitFor("Changed the last commit")
-    XCTAssertEqual(try subjects(), ["First"])
+    XCTAssertEqual(try subjects(), ["First", "Initial commit"])
   }
 
   func testSaysWhyACommitCannotBeUndoneWhenNothingIsLeftToCommit() async throws {

@@ -45,16 +45,21 @@ extension RepositoryWriter {
     }
   }
 
-  /// Sends the commits of the checked out branch to the one it follows, or to one of its own name that it then follows.
-  public func push(publishing: Bool = false, at path: String, in workspaces: [WorkspaceRoot]) throws {
+  /// Sends the commits of a branch to the one of the same name that it follows, or to a new one that it then follows. It can’t be undone, so
+  /// it only does so while that branch is the one that is checked out.
+  public func push(_ name: String, publishing: Bool = false, at path: String, in workspaces: [WorkspaceRoot]) throws {
     try write(path, in: workspaces) { directory in
+      try refuseBranch(otherThan: name, at: directory)
       let (destination, arguments): (String, [String])
       if publishing {
-        guard let branch = try branch(of: directory) else { throw Self.noBranch }
         let remote = try publishingRemote(at: directory)
-        (destination, arguments) = (remote, ["--set-upstream", remote, "\(branch):\(branch)"])
+        (destination, arguments) = (remote, ["--set-upstream", remote, "refs/heads/\(name):refs/heads/\(name)"])
       } else {
         let (branch, upstream) = try followed(at: directory)
+        // It often is the one that this branch was made from, which its commits don’t belong on yet.
+        guard upstream.reference.utf8.elementsEqual(branch.utf8) else {
+          throw LogbookError.invalid("This branch follows \(upstream.name), which has another name. Publish it instead.")
+        }
         (destination, arguments) = (upstream.name, [upstream.remote, "\(branch):\(upstream.reference)"])
       }
       let result = try run(["push", "--porcelain"] + arguments, at: directory)

@@ -95,7 +95,7 @@ public struct CheckoutStatus: Identifiable, Equatable, Sendable {
   /// Nil when no branch is checked out.
   public let branch: String?
   public let head: String
-  /// Only the branch’s own, as `RepositoryStatus.hasOwnUpstream` tells it from the default branch.
+  /// Only the branch’s own, as `RepositoryStatus.hasOwnUpstream` tells it from one it was made from.
   public let upstream: Upstream?
   /// Commits that are not on the default branch, for a branch without an upstream of its own. Nil when it has one, is the default, or Git
   /// couldn’t say.
@@ -139,11 +139,10 @@ public struct CheckoutStatus: Identifiable, Equatable, Sendable {
 }
 
 extension RepositoryStatus {
-  /// Whether a branch is on a remote itself. A new one often follows the default branch it was made from, which says where its work will go and
-  /// not that it was published.
-  public static func hasOwnUpstream(_ branch: String, following upstream: String?, defaultBranch: String?) -> Bool {
-    guard let upstream else { return false }
-    guard let defaultBranch, !ActivityReconciler.sameIdentity(branch, as: defaultBranch) else { return true }
-    return ![defaultBranch, "origin/" + defaultBranch].contains(upstream)
+  /// Whether a branch is on a remote itself. A new one often follows the branch it was made from, which says where its work will go and not
+  /// that it was published.
+  public static func hasOwnUpstream(_ branch: String, following upstream: String?) -> Bool {
+    guard let upstream, let slash = upstream.utf8.firstIndex(of: UInt8(ascii: "/")) else { return false }
+    return upstream.utf8[slash...].dropFirst().elementsEqual(branch.utf8)
   }
 }

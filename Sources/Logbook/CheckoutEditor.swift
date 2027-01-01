@@ -39,7 +39,8 @@ import Observation
     var merge: MergeRequest?
     /// What the user has to confirm first.
     var confirmation: Confirmation?
-    fileprivate(set) var isAmending = false
+    /// The last commit, when the next one is to replace it.
+    fileprivate(set) var amended: String?
     /// What is being done, by its name.
     fileprivate(set) var work: String?
     fileprivate(set) var steps: [Step] = []
@@ -50,6 +51,7 @@ import Observation
     fileprivate(set) var revision = 0
 
     var isWorking: Bool { work != nil }
+    var isAmending: Bool { amended != nil }
     var hasMessage: Bool { !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
   }
 
@@ -75,9 +77,11 @@ import Observation
     set { checkouts[path] = newValue }
   }
 
-  /// Commits what is staged with the message that was written.
-  @discardableResult func commit(onProtected branch: String? = nil, in path: String, of workspaces: [WorkspaceRoot]) -> Task<Void, Never>? {
-    request(.commit(self[path].message, amending: self[path].isAmending), onProtected: branch, in: path, of: workspaces)
+  /// Commits what is staged with the message that was written. `branch` is the one that the user sees.
+  @discardableResult func commit(
+    on branch: String?, onProtected protectedBranch: String? = nil, in path: String, of workspaces: [WorkspaceRoot]
+  ) -> Task<Void, Never>? {
+    request(.commit(self[path].message, amending: self[path].amended, on: branch), onProtected: protectedBranch, in: path, of: workspaces)
   }
 
   /// Does it, unless it is something to ask about first. `branch` is the one that is checked out, when the configuration protects it.
@@ -98,7 +102,7 @@ import Observation
     work(action.name, in: path) { [writer] in
       try action.carryOut(with: writer, at: path, in: workspaces)
     } then: { outcome in
-      let message: String? = if case .commit(let message, _) = action { message } else { nil }
+      let message: String? = if case .commit(let message, _, _) = action { message } else { nil }
       if outcome.endsSteps { self.forgetSteps(in: path) }
       let step = outcome.change.map { Step(id: self.nextStep, name: action.name, change: $0, message: message) }
       if let step {
@@ -106,7 +110,7 @@ import Observation
         self[path].steps.append(step)
         self.register(step, in: path)
       }
-      if message != nil { (self[path].message, self[path].isAmending) = ("", false) }
+      if message != nil { (self[path].message, self[path].amended) = ("", nil) }
       if let message = outcome.message { self.suggest(message, in: path) }
       self[path].announcement = outcome.text.map { .init(text: $0, step: step?.id) }
       if let merge = outcome.merge { self[path].merge = merge }
@@ -137,17 +141,19 @@ import Observation
     }
   }
 
-  /// Has the next commit take the place of the last one, whose message is then there to edit.
-  @discardableResult func amend(_ isAmending: Bool, last commit: String, in path: String, of workspaces: [WorkspaceRoot]) -> Task<
-    Void, Never
-  >? {
-    self[path].isAmending = isAmending
-    guard isAmending else { return nil }
+  /// Has the next commit take the place of the last one, whose message is then there to edit. `commit` is the one that the user sees, which
+  /// somebody can have added another to since.
+  @discardableResult func amend(_ commit: String, in path: String, of workspaces: [WorkspaceRoot]) -> Task<Void, Never>? {
+    self[path].amended = commit
     return Task { [reader] in
-      let details = try? await ownedBackgroundTask(priority: .userInitiated) { try reader.details(of: commit, at: path, in: workspaces) }
-      if let details, self[path].isAmending { suggest(details.message, in: path) }
+      let last = try? await ownedBackgroundTask(priority: .userInitiated) { try reader.lastCommit(at: path, in: workspaces) }
+      guard let last, self[path].amended == commit else { return }
+      self[path].amended = last.id
+      suggest(last.message, in: path)
     }
   }
+
+  func stopAmending(in path: String) { self[path].amended = nil }
 
   /// A message to start from. One that was begun stays.
   func suggest(_ message: String, in path: String) { if !self[path].hasMessage { self[path].message = message } }

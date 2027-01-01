@@ -308,17 +308,15 @@ final class RepositoryDescriptionTests: XCTestCase {
     XCTAssertEqual(status(.read).summary, "No checkout")
   }
 
-  func testABranchThatOnlyFollowsTheDefaultBranchHasNoUpstreamOfItsOwn() {
+  func testABranchThatFollowsAnotherOneHasNoUpstreamOfItsOwn() {
     let branch: (_ name: String, _ upstream: String?) -> Branch = { name, upstream in
       Branch(name: name, head: commitHash, upstream: upstream.map { .init(name: $0, behind: 5) }, lastCommitSubject: "")
     }
     let entry = repository()
-    for upstream in [nil, "main", "origin/main"] { XCTAssertNil(entry.ownUpstream(of: branch("work", upstream))) }
+    let others = [nil, "main", "work", "origin/main", "origin/fix/work"]
+    for upstream in others { XCTAssertNil(entry.ownUpstream(of: branch("work", upstream))) }
     XCTAssertEqual(entry.ownUpstream(of: branch("work", "origin/work"))?.name, "origin/work")
     XCTAssertEqual(entry.ownUpstream(of: branch("main", "origin/main"))?.behind, 5)
-    let unread = RepositoryEntry(workspaceID: "personal", path: "/work/app")
-    XCTAssertEqual(
-      unread.ownUpstream(of: branch("work", "origin/main"))?.name, "origin/main", "Without a default branch there is nothing to compare")
   }
 
   func testAHunkIsNamedByItsPlaceAndCopiedAsAPatch() {

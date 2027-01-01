@@ -81,11 +81,11 @@ struct CheckoutToolbar: View {
     case .pull: self.button("Pull", "arrow.down", "Get the newer commits of \(upstreamName)", showsTitle) { perform(.pull) }
     case .push(let count):
       self.button("Push", "arrow.up", "Send the commits to \(upstreamName)", count: count, showsTitle) {
-        request(.push(to: upstreamName, publishing: false))
+        request(.push(checkout.status.branch ?? "", to: upstreamName))
       }
     case .publish(let count):
       self.button("Publish", "arrow.up", "Put this branch on the remote", count: count, showsTitle) {
-        request(.push(to: checkout.branchName, publishing: true))
+        request(.push(checkout.status.branch ?? "", to: nil))
       }
     case .fetch: self.button("Fetch", "arrow.triangle.2.circlepath", "Find out what is new on the remotes", showsTitle) { perform(.fetch) }
     case .update:

@@ -44,9 +44,7 @@ struct CheckoutStatusReader {
     defaultBranch.map { ActivityReconciler.sameIdentity(branch.name, as: $0.name) } == true
   }
 
-  private func hasOwnUpstream(_ branch: BranchRecord) -> Bool {
-    RepositoryStatus.hasOwnUpstream(branch.name, following: branch.upstream, defaultBranch: defaultBranch?.name)
-  }
+  private func hasOwnUpstream(_ branch: BranchRecord) -> Bool { RepositoryStatus.hasOwnUpstream(branch.name, following: branch.upstream) }
 
   private func aheadOfDefault(_ branch: BranchRecord) -> Int? {
     guard let defaultBranch, !hasOwnUpstream(branch), !isDefault(branch) else { return nil }

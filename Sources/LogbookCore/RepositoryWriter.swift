@@ -207,24 +207,33 @@ public struct RepositoryWriter: Sendable {
 
   // MARK: Commits
 
-  /// Commits what is staged, or puts it into the last commit.
+  /// Commits what is staged, or has it and the message replace the last commit. `branch` and `last` are what the user saw, so that nothing
+  /// ends up on another branch, or in a commit that somebody made since.
   ///
   /// There is no way back when the commit ended something else, such as a merge, which undoing it would not bring back, or when somebody else
   /// made a commit in the same moment.
-  public func commit(_ message: String, amending: Bool = false, at path: String, in workspaces: [WorkspaceRoot]) throws -> UndoableChange? {
+  public func commit(_ message: String, amending last: String? = nil, on branch: String?, at path: String, in workspaces: [WorkspaceRoot])
+    throws -> UndoableChange?
+  {
     try write(path, in: workspaces) { directory in
+      try refuseBranch(otherThan: branch, at: directory)
+      let amending = last != nil
       let previous = try head(of: directory)
-      if amending, let previous, try isOnRemote(previous, at: directory) {
-        throw LogbookError.invalid("The last commit is on a remote already, so others can have it. Make a new one instead.")
+      if let last {
+        guard last == previous else {
+          throw LogbookError.invalid("There is another commit by now, so the last one isn’t the one you chose to amend.")
+        }
+        guard try !isOnRemote(last, at: directory) else {
+          throw LogbookError.invalid("The last commit is on a remote already, so others can have it. Make a new one instead.")
+        }
       }
-      let branch = try branch(of: directory)
       let endsSomethingElse = try isEndedByCommit(at: directory)
       let parents = try amending ? parents(of: previous, at: directory) : [previous].compactMap { $0 }
       try git(["commit", "--quiet", "--file=-"] + (amending ? ["--amend"] : []), input: Data(message.utf8), at: directory)
       guard !endsSomethingElse, let created = try head(of: directory), try self.parents(of: created, at: directory) == parents else {
         return nil
       }
-      return UndoableChange(.commit(created, previous: previous, branch: branch))
+      return UndoableChange(.commit(created, previous: previous, branch: branch.map { "refs/heads/" + $0 }))
     }
   }
 
@@ -249,6 +258,14 @@ public struct RepositoryWriter: Sendable {
   /// Nil while no branch is checked out.
   func branch(of directory: OwnedDirectory) throws -> String? {
     GitOutput.line(from: try git(["symbolic-ref", "--quiet", "HEAD"], at: directory, acceptedStatus: 1)).flatMap { $0.isEmpty ? nil : $0 }
+  }
+
+  /// The window only finds out about another branch with the next scan. Nil stands for no branch.
+  func refuseBranch(otherThan expected: String?, at directory: OwnedDirectory) throws {
+    let current = try branch(of: directory)
+    guard current.map({ Data($0.utf8) }) != expected.map({ Data(("refs/heads/" + $0).utf8) }) else { return }
+    let name = current.map { String($0.dropFirst("refs/heads/".count)) }
+    throw LogbookError.invalid("\(name ?? "No branch") is checked out here by now, and not \(expected ?? "a commit without a branch").")
   }
 
   func isOnRemote(_ commit: String, at directory: OwnedDirectory) throws -> Bool {
