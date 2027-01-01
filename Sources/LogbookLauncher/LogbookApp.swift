@@ -4,13 +4,17 @@ import LogbookLive
 import SwiftUI
 
 @main struct LogbookApp: App {
-  @State private var model = LiveDependencies.makeModel()
+  @State private var model: LogbookModel
+  @State private var workspaceSettings: WorkspaceSettingsModel
   @State private var messages = LiveDependencies.makeMessages()
   @State private var integrations = LiveDependencies.makeIntegrations()
   @AppStorage("didOfferHarnessIntegrations") private var didOfferHarnessIntegrations = false
   @State private var showIntegrationOnboarding = false
 
   init() {
+    let model = LiveDependencies.makeModel()
+    _model = State(initialValue: model)
+    _workspaceSettings = State(initialValue: LiveDependencies.makeWorkspaceSettings { await model.refresh() })
     #if DEBUG
     let environment = ProcessInfo.processInfo.environment
     guard environment["LOGBOOK_SNAPSHOT_PATH"] != nil else { return }
@@ -37,6 +41,7 @@ import SwiftUI
 
     Settings {
       TabView {
+        WorkspaceSettingsView(model: workspaceSettings).tabItem { Label("Workspaces", systemImage: "square.stack.3d.up") }
         IntegrationsSettingsView(model: integrations).tabItem { Label("Integrations", systemImage: "puzzlepiece.extension") }
         GitHubSettings(preferences: LiveDependencies.preferences, saveToken: LiveDependencies.setGitHubToken).tabItem {
           Label("GitHub", systemImage: "arrow.triangle.pull")

@@ -48,6 +48,13 @@ package enum LiveDependencies {
       findRepositories: { try GitDiscovery(runtime: runtime).repositories(below: $0) }, reviewService: claimReviewService)
   }
 
+  @MainActor package static func makeWorkspaceSettings(changed: @escaping @MainActor () async -> Void) -> WorkspaceSettingsModel {
+    let runtime = runtime
+    return WorkspaceSettingsModel(
+      configuration: configuration(runtime: runtime), findRepositories: { try GitDiscovery(runtime: runtime).repositories(below: $0) },
+      changed: changed)
+  }
+
   @MainActor package static func makeMessages() -> MessagesModel {
     let runtime = runtime
     return MessagesModel(

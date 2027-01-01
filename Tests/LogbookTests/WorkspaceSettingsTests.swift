@@ -1,0 +1,191 @@
+import SwiftUI
+import XCTest
+
+@testable import Logbook
+@testable import LogbookCore
+
+@MainActor final class WorkspaceSettingsTests: XCTestCase {
+  private var directory = URL(fileURLWithPath: "/")
+  private var configuration: ConfigurationStore { ConfigurationStore(fileURL: directory.appendingPathComponent("config.yml")) }
+
+  override func setUp() async throws {
+    directory = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory.appendingPathComponent("code/listed"), withIntermediateDirectories: true)
+  }
+
+  override func tearDown() async throws { try FileManager.default.removeItem(at: directory) }
+
+  private func makeModel(found: [String] = ["listed", "new"], changed: @escaping @MainActor () async -> Void = {}) -> WorkspaceSettingsModel
+  { WorkspaceSettingsModel(configuration: configuration, findRepositories: { _ in found }, changed: changed) }
+
+  private func write(_ text: String) throws { try Data(text.utf8).write(to: configuration.fileURL, options: .atomic) }
+
+  func testAddingAFolderWritesAWorkspaceWithTheRepositoriesFoundInIt() async throws {
+    let isNotified = expectation(description: "The app reloads after a change")
+    let model = makeModel { isNotified.fulfill() }
+    model.load()
+    XCTAssertNil(model.selected)
+    await model.addWorkspace(directory.appendingPathComponent("code"))
+    await fulfillment(of: [isNotified], timeout: 5)
+    XCTAssertEqual(model.selected?.repositories.map(\.name), ["listed", "new"])
+    XCTAssertEqual(try configuration.read(), model.document)
+    let workspace = try XCTUnwrap(model.selected)
+    XCTAssertEqual(workspace.repositories.map { model.isMissing($0, in: workspace) }, [false, true])
+    await model.addWorkspace(directory.appendingPathComponent("code"))
+    XCTAssertEqual(model.workspaces.count, 1, "A folder that is already a workspace is selected, not added again")
+    let unlisted = await makeModel(found: ["listed", "other"]).unlistedRepositories(in: workspace)
+    XCTAssertEqual(unlisted, ["other"])
+  }
+
+  func testRenamingKeepsTheSelectionAndARefusedChangeSaysWhyAndKeepsTheFile() throws {
+    try write("version: 1\nworkspaces:\n  - name: a\n    root: ~/a\n  - name: b\n    root: ~/b\n")
+    let model = makeModel()
+    model.load()
+    model.selectedName = "b"
+    XCTAssertTrue(model.perform(.setWorkspace("b", .name("c"))))
+    XCTAssertEqual(model.selected?.name, "c")
+    let saved = try configuration.readText()
+    XCTAssertFalse(model.perform(.setWorkspace("c", .name("a"))))
+    XCTAssertEqual(model.errorMessage, "Two workspaces are named “a”.")
+    XCTAssertEqual(try configuration.readText(), saved)
+    XCTAssertTrue(model.perform(.setWorkspace("c", .root("~/c"))))
+    XCTAssertNil(model.errorMessage)
+  }
+
+  func testAChangeMadeElsewhereIsLoadedInsteadOfOverwritten() throws {
+    try write("version: 1\nworkspaces:\n  - name: a\n    root: ~/a\n")
+    let model = makeModel()
+    model.load()
+    try write("version: 1\nworkspaces:\n  - name: elsewhere\n    root: ~/a\n")
+    XCTAssertFalse(model.perform(.setWorkspace("a", .root("~/b"))))
+    XCTAssertTrue(model.errorMessage?.contains("changed elsewhere") == true)
+    XCTAssertEqual(model.workspaces.map(\.name), ["elsewhere"])
+  }
+
+  func testAFileThatCannotBeReadOpensAsCodeUntilItIsCorrected() throws {
+    try write("version: 1\nworkspaces: a\n")
+    let model = makeModel()
+    model.load()
+    XCTAssertTrue(model.isEditingCode)
+    XCTAssertEqual(model.code, "version: 1\nworkspaces: a\n")
+    XCTAssertEqual(model.errorMessage, "Line 2: “workspaces” must be a list.")
+    model.showForm()
+    XCTAssertTrue(model.isEditingCode)
+    model.code = "version: 1\nworkspaces:\n  - name: a\n"
+    model.saveCode()
+    XCTAssertEqual(model.errorMessage, "Line 3: “root” is missing.")
+    model.load()
+    XCTAssertEqual(model.code, "version: 1\nworkspaces:\n  - name: a\n", "Returning to the window keeps unsaved text")
+    model.code += "    root: ~/a\n"
+    model.saveCode()
+    XCTAssertNil(model.errorMessage)
+    model.showForm()
+    XCTAssertFalse(model.isEditingCode)
+    XCTAssertEqual(model.selected?.root, "~/a")
+  }
+
+  func testCodeViewRevertsToTheFileAndKeepsTheFormClosedWhileUnsaved() throws {
+    try write("version: 1\nworkspaces:\n  - name: a\n    root: ~/a\n")
+    let model = makeModel()
+    model.load()
+    model.showCode()
+    let saved = model.code
+    XCTAssertEqual(saved, try configuration.readText())
+    model.code += "x"
+    model.showForm()
+    XCTAssertTrue(model.isEditingCode, "Unsaved text must not disappear behind the form")
+    model.revertCode()
+    XCTAssertEqual(model.code, saved)
+    model.showForm()
+    XCTAssertFalse(model.isEditingCode)
+  }
+
+  func testAFolderThatCannotBeSearchedIsReportedAndNotAdded() async {
+    let model = WorkspaceSettingsModel(
+      configuration: configuration, findRepositories: { _ in throw LogbookError.invalid("Not readable") }, changed: {})
+    model.load()
+    await model.addWorkspace(directory.appendingPathComponent("code"))
+    XCTAssertEqual(model.errorMessage, LogbookError.invalid("Not readable").localizedDescription)
+    XCTAssertEqual(model.workspaces, [])
+    XCTAssertFalse(FileManager.default.fileExists(atPath: configuration.fileURL.path))
+  }
+
+  func testFormControlsWriteTheFile() async throws {
+    try write(
+      """
+      version: 1
+      workspaces:
+        - name: a
+          root: \(directory.path)/code
+          defaults:
+            remote: git@example.invalid:me/{name}.git
+            protected: [main, old]
+          repositories:
+            - listed
+            - name: own
+              remote: git@example.invalid:other/own.git
+              checks: [make test]
+
+      """)
+    let model = makeModel()
+    model.load()
+    NSApplication.shared.finishLaunching()
+    let host = NSHostingView(rootView: WorkspaceSettingsView(model: model).environment(\.accessibilityEnabled, true))
+    let panel = OffscreenPanel(
+      contentRect: NSRect(x: 0, y: 0, width: 860, height: 600), styleMask: [.borderless], backing: .buffered, defer: false)
+    panel.isReleasedWhenClosed = false
+    panel.contentView = host
+    panel.orderFrontRegardless()
+    defer { panel.close() }
+    func element(_ label: String, in window: NSWindow? = nil) -> NSObject? {
+      accessibilityElements(window ?? panel).first {
+        stringValue($0, selector: #selector(NSAccessibilityProtocol.accessibilityLabel)) == label
+          || stringValue($0, selector: #selector(NSAccessibilityProtocol.accessibilityTitle)) == label
+      }
+    }
+    func press(_ label: String, in window: NSWindow? = nil) async throws {
+      try await waitUntil { element(label, in: window) != nil }
+      _ = element(label, in: window)?.perform(#selector(NSAccessibilityProtocol.accessibilityPerformPress))
+    }
+    func workspace() throws -> LogbookConfiguration.Workspace { try XCTUnwrap(configuration.read()?.configuration.workspaces.first) }
+
+    try await waitUntil { element("own") != nil }
+    XCTAssertNil(element("Repository remote"))
+    let row = try XCTUnwrap(element("own"))
+    XCTAssertEqual(
+      stringValue(row, selector: #selector(NSAccessibilityProtocol.accessibilityValue)), "Collapsed, Not on this Mac · Own remote · Checks")
+    try await press("own")
+    try await waitUntil { element("Repository remote") != nil && element("Check") != nil }
+    try await press("Remove check make test")
+    XCTAssertEqual(try workspace().repositories.last?.checks, [])
+    try await press("Stop protecting old")
+    XCTAssertEqual(try workspace().protectedBranches, ["main"])
+
+    try await press("Add Repositories")
+    try await waitUntil { panel.attachedSheet != nil }
+    let sheet = try XCTUnwrap(panel.attachedSheet)
+    try await press("Select All", in: sheet)
+    try await waitUntil { element("Select None", in: sheet) != nil }
+    try await press("Add", in: sheet)
+    try await waitUntil { panel.attachedSheet == nil }
+    XCTAssertEqual(try workspace().repositories.map(\.name), ["listed", "own", "new"])
+
+    try await press("Edit as Code")
+    try await waitUntil { element("Back to Form") != nil }
+    XCTAssertEqual(model.code, try configuration.readText())
+  }
+
+  private func accessibilityElements(_ object: Any) -> [NSObject] {
+    guard let element = object as? NSObject else { return [] }
+    // SwiftUI's virtual AX nodes implement getters without advertising the full AppKit protocol.
+    let selector = #selector(NSAccessibilityProtocol.accessibilityChildren)
+    guard element.responds(to: selector) else { return [element] }
+    let children = element.perform(selector)?.takeUnretainedValue() as? [Any] ?? []
+    return [element] + children.flatMap(accessibilityElements)
+  }
+
+  private func stringValue(_ object: NSObject, selector: Selector) -> String? {
+    guard object.responds(to: selector) else { return nil }
+    return object.perform(selector)?.takeUnretainedValue() as? String
+  }
+}

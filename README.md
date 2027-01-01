@@ -2,7 +2,7 @@
 
 A native macOS app for keeping in-progress work organized across themes, repositories, branches, pull requests, and coding sessions.
 
-Logbook combines bounded local Git discovery with explicit claims from coding agents. It shows what work exists, which session is responsible for it, and which discoveries still need to be claimed.
+Logbook combines local Git discovery with explicit claims from coding agents. It shows what work exists, which session is responsible for it, and which discoveries still need to be claimed.
 
 A **theme** is a workstream spanning repositories. A **claim** is a durable work item owned by a coding session; a **discovery** is a branch or worktree found locally, whether or not it has been claimed. **Unclaimed** means no open claim matches a discovery. **Drifted** flags work that continued after its owner's last deliberate heartbeat; **Stale** flags work with no recent matching activity. The timing rules are described under Workspaces and discovery below.
 
@@ -13,8 +13,8 @@ A **theme** is a workstream spanning repositories. A **claim** is a durable work
 - Collapsible Themes, Repositories, and Sessions with persistent, view-specific sorting
 - Choose **Pin Theme** from a theme’s menu to keep it above other matching themes. Use the pin button in the Themes toolbar to show only pinned themes. Pins persist across launches and follow your workspace, scope, search, and attention filters.
 - Separate pull-request, local-branch, and worktree information per repository
-- Explicit workspace folders that filter every view
-- Bounded discovery of local Git repositories, branches, linked worktrees, dirty state, upstreams, and detached worktrees
+- Workspaces and repositories defined in one configuration file, edited as a form or as text
+- Discovery of each listed repository's branches, linked worktrees, dirty state, upstreams, and detached worktrees
 - Reconciliation between discovered Git work and active MCP session claims
 - Current, archived, and all-work scopes
 - Reversible theme archives independent of session completion
@@ -72,13 +72,38 @@ Codex supplies titles through its local title index. During workspace discovery,
 
 ## Workspaces and discovery
 
-Use the add button beside **Workspaces** to select one or more folders, such as `~/dev/personal`. Git repository discovery searches only those roots, stops after four directory levels, and skips common generated dependency and build folders. A selected symlink is resolved before it is accepted as a workspace.
+Workspaces and their repositories are defined in one file, `~/.config/logbook/config.yml`, which the app and the MCP server both read:
+
+```yaml
+version: 1
+
+workspaces:
+  - name: personal
+    root: ~/dev/personal
+    defaults:
+      remote: git@github.com:me/{name}.git
+      worktrees: .worktrees
+      protected: [main]
+    repositories:
+      - website
+      - name: notes
+        remote: none
+      - name: app
+        remote: git@example.com:me/app.git
+        checks: [make test]
+```
+
+A repository is named by its folder below `root`, and its own `remote`, `protected` and `checks` replace the workspace's defaults. In the workspace's `remote`, `{name}` stands for the repository's name. Logbook looks at the listed repositories and their worktrees only; it does not search folders for others. It does not act on `remote`, `worktrees`, `protected` or `checks` yet.
+
+**Logbook → Settings → Workspaces** edits the same file as a form, and **Edit as Code** shows its text. A change in the form touches only the lines it is about, so your comments and order stay. Adding a workspace, there or with the button beside **Workspaces**, lists the repositories found up to four levels below the folder you choose. Edits made in another editor are picked up while Logbook runs. If the file has a mistake, Logbook names the line and keeps using what it loaded before; deleting the file has the same effect, and an empty `workspaces` list removes them all. The file uses a small part of YAML: mappings and lists on their own lines, one-line lists such as `[main]`, quoted text and comments. Set `LOGBOOK_CONFIG_PATH` to use another file.
+
+A `root` that is a symlink is resolved when Logbook first loads it. If the link later points elsewhere, remove the workspace and add it again to accept the new target. A root that isn't on this Mac is shown as such and used as soon as it appears.
 
 Select a workspace to filter Themes, Repositories, Sessions, search results, counts, and attention filters to that root. Select **All Workspaces** to clear the filter.
 
-Drag workspace rows to reorder them. To remove a workspace, right-click its row and choose **Remove Workspace**, or select it and use **Remove Selected Workspace** from the File menu. Ordering and removal persist across launches.
+Drag workspace rows to reorder them. To remove a workspace, right-click its row and choose **Remove Workspace**, or select it and use **Remove Selected Workspace** from the File menu. Both change the configuration file. Removing a workspace leaves its folder alone.
 
-Discovery queries Git for branch, worktree, commit, and status information and reads dirty-file modification times. Git may read repository contents while answering those queries. Discovery refreshes periodically and when **Rescan Workspaces** is used. A repository can report a linked worktree outside the selected roots; Logbook may display that metadata, but it never recursively scans the external location.
+Discovery queries Git for branch, worktree, commit, and status information and reads dirty-file modification times. Git may read repository contents while answering those queries. Discovery refreshes periodically and when **Rescan Workspaces** is used. A repository can report a linked worktree outside the workspace roots; Logbook may display that metadata, but it never inspects the external location.
 
 Discovered branches remain marked **Unclaimed** until an open MCP entry matches their effective repository or worktree identity and branch. An explicit worktree claim requires an actual discovered checkout path; a repository-level claim does not. For claimed work, the app and MCP readers combine persisted activity reported by the Codex, Claude Code and Grok hooks with read-only inferred activity from a bounded Git scan and recent task metadata from the harnesses' local session stores. This lets tasks that were already open when an integration was installed contribute activity without being restarted. Historical transcript activity is credited only when a current stable selected workspace authorizes the checkout and checkout evidence shows it occurred on the current branch. The precise attribution and chronology rules are in [AGENTS.md](AGENTS.md).
 
