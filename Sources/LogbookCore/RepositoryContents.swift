@@ -1,0 +1,152 @@
+import Foundation
+
+public struct Commit: Identifiable, Equatable, Sendable {
+  public struct Reference: Hashable, Sendable {
+    public enum Kind: Sendable { case branch, remoteBranch, tag }
+    public let kind: Kind
+    public let name: String
+
+    public init(kind: Kind, name: String) {
+      self.kind = kind
+      self.name = name
+    }
+  }
+
+  public let id: String
+  public let parents: [String]
+  public let subject: String
+  public let author: String
+  public let authoredAt: Date
+  /// The branches and tags that point at this commit.
+  public let references: [Reference]
+
+  public init(id: String, parents: [String], subject: String, author: String, authoredAt: Date, references: [Reference] = []) {
+    self.id = id
+    self.parents = parents
+    self.subject = subject
+    self.author = author
+    self.authoredAt = authoredAt
+    self.references = references
+  }
+}
+
+public struct History: Equatable, Sendable {
+  public let commits: [Commit]
+  /// There are older commits than the last one here.
+  public let hasMore: Bool
+
+  public init(commits: [Commit], hasMore: Bool = false) {
+    self.commits = commits
+    self.hasMore = hasMore
+  }
+}
+
+public struct CommitDetails: Equatable, Sendable {
+  public let id: String
+  /// The whole message, with its subject.
+  public let message: String
+  public let author: String
+  public let authorEmail: String
+  public let authoredAt: Date
+  /// What the commit changed, compared with its first parent when it has several.
+  public let files: [ChangedFile]
+
+  public init(id: String, message: String, author: String, authorEmail: String, authoredAt: Date, files: [ChangedFile]) {
+    self.id = id
+    self.message = message
+    self.author = author
+    self.authorEmail = authorEmail
+    self.authoredAt = authoredAt
+    self.files = files
+  }
+}
+
+public struct ChangedFile: Identifiable, Hashable, Sendable {
+  public enum Kind: Sendable { case added, modified, deleted, renamed, copied, typeChanged, untracked, conflicted }
+
+  public struct LineCounts: Hashable, Sendable {
+    public let added: Int
+    public let removed: Int
+
+    public init(added: Int, removed: Int) {
+      self.added = added
+      self.removed = removed
+    }
+  }
+
+  /// Ends in a slash for an untracked folder, which Git lists once rather than file by file.
+  public let path: String
+  /// Where a renamed or copied file came from.
+  public let previousPath: String?
+  public let kind: Kind
+  /// Nil for a file that isn’t text, and for a change that isn’t committed.
+  public let lines: LineCounts?
+
+  public var id: String { path }
+  public var isFolder: Bool { path.utf8.last == UInt8(ascii: "/") }
+
+  public init(path: String, previousPath: String? = nil, kind: Kind, lines: LineCounts? = nil) {
+    self.path = path
+    self.previousPath = previousPath
+    self.kind = kind
+    self.lines = lines
+  }
+}
+
+public enum FileDifference: Equatable, Sendable {
+  case text([Hunk])
+  case binary
+  /// More than the window can show usefully.
+  case tooLarge
+  /// The files in an untracked folder.
+  case folder([String])
+
+  public struct Hunk: Equatable, Sendable {
+    /// What Git names after the line numbers: usually the function the lines are in.
+    public let heading: String
+    public let lines: [Line]
+
+    public init(heading: String, lines: [Line]) {
+      self.heading = heading
+      self.lines = lines
+    }
+  }
+
+  public struct Line: Equatable, Sendable {
+    public enum Kind: Sendable { case context, added, removed }
+    public let kind: Kind
+    public let text: String
+    public let oldNumber: Int?
+    public let newNumber: Int?
+
+    public init(kind: Kind, text: String, oldNumber: Int? = nil, newNumber: Int? = nil) {
+      self.kind = kind
+      self.text = text
+      self.oldNumber = oldNumber
+      self.newNumber = newNumber
+    }
+  }
+}
+
+public struct Branch: Identifiable, Equatable, Sendable {
+  public let name: String
+  public let isRemote: Bool
+  public let head: String
+  public let upstream: CheckoutStatus.Upstream?
+  public let lastCommitSubject: String
+  public let lastCommitAt: Date?
+
+  public var id: String { (isRemote ? "remote:" : "local:") + name }
+
+  public init(
+    name: String, isRemote: Bool = false, head: String, upstream: CheckoutStatus.Upstream? = nil, lastCommitSubject: String,
+    lastCommitAt: Date? = nil
+  ) {
+    self.name = name
+    self.isRemote = isRemote
+    self.head = head
+    self.upstream = upstream
+    self.lastCommitSubject = lastCommitSubject
+    self.lastCommitAt = lastCommitAt
+  }
+}
