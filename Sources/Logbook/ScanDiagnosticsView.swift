@@ -24,11 +24,11 @@ struct ScanDiagnosticGroup: Identifiable {
         title = "Scan"
         path = nil
       case .workspace(let value):
-        title = "Workspace · \(workspaceName(containing: value, workspaces: workspaces) ?? URL(fileURLWithPath: value).lastPathComponent)"
+        title = "Workspace · \(workspaceNames(of: scope, workspaces: workspaces) ?? URL(fileURLWithPath: value).lastPathComponent)"
         path = value
       case .repository(let value):
         let repository = URL(fileURLWithPath: value).lastPathComponent
-        title = workspaceName(containing: value, workspaces: workspaces).map { "\($0) · \(repository)" } ?? "Repository · \(repository)"
+        title = workspaceNames(of: scope, workspaces: workspaces).map { "\($0) · \(repository)" } ?? "Repository · \(repository)"
         path = value
       case .harnessStore(let value):
         title = "Harness activity"
@@ -38,14 +38,27 @@ struct ScanDiagnosticGroup: Identifiable {
     }
   }
 
-  // Display association is lexical only and never authorizes inspection of a diagnostic path.
-  private static func workspaceName(containing path: String, workspaces: [WorkspaceRoot]) -> String? {
-    workspaces.closest { $0.contains(diagnosticPath: path) }?.name
+  private static func workspaceNames(of scope: ScanDiagnostic.Scope, workspaces: [WorkspaceRoot]) -> String? {
+    let names = workspaces.concerned(by: scope).map(\.name)
+    return names.isEmpty ? nil : names.joined(separator: ", ")
   }
 }
 
-extension WorkspaceRoot {
-  /// Whether a path in a diagnostic is this workspace or something in it, going by the text alone.
+extension [WorkspaceRoot] {
+  /// Those a diagnostic is about: all that list its repository, or else the innermost one around its path. This goes by the text alone and
+  /// never authorizes looking at the path.
+  func concerned(by scope: ScanDiagnostic.Scope) -> [WorkspaceRoot] {
+    switch scope {
+    case .general, .harnessStore: return []
+    case .workspace(let path): return closest { $0.contains(diagnosticPath: path) }.map { [$0] } ?? []
+    case .repository(let path):
+      let listing = filter { $0.repositories.contains { macOSRootAlias($0) == path } }
+      return listing.isEmpty ? concerned(by: .workspace(path)) : listing
+    }
+  }
+}
+
+private extension WorkspaceRoot {
   func contains(diagnosticPath: String) -> Bool {
     ([path] + aliases).map(macOSRootAlias).contains { diagnosticPath == $0 || diagnosticPath.path(below: $0) != nil }
   }

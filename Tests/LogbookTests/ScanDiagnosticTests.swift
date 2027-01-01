@@ -198,7 +198,22 @@ final class GitScanDiagnosticTests: XCTestCase {
     await model.refresh()
     XCTAssertEqual(model.unreadParts(of: workspace), inside)
     XCTAssertEqual(model.unreadParts(of: inner), insideInner)
-    XCTAssertEqual(ScanDiagnosticGroup.groups(issues: insideInner, workspaces: [workspace, inner]).map(\.title), ["\(inner.name) · app"])
+  }
+
+  func testAProblemConcernsTheWorkspacesThatListTheRepositoryOrElseTheInnermostOne() {
+    let outer = WorkspaceRoot(
+      id: "outer", path: "/tmp/work", name: "Outer", addedAt: .distantPast,
+      repositories: ["/tmp/work/inner", "/tmp/work/inner/listed", "/tmp/work/inner/both"])
+    let inner = WorkspaceRoot(
+      id: "inner", path: "/tmp/work/inner", name: "Inner", addedAt: .distantPast, repositories: ["/tmp/work/inner/both"])
+    for (scope, title) in [
+      (.repository("/tmp/work/inner/listed"), "Outer · listed"), (.repository("/tmp/work/inner/both"), "Outer, Inner · both"),
+      (.repository("/tmp/work/inner/worktree"), "Inner · worktree"), (.repository("/tmp/work/app"), "Outer · app"),
+      (.repository("/tmp/app"), "Repository · app"), (.workspace("/tmp/work/inner"), "Workspace · Inner"),
+    ] as [(ScanDiagnostic.Scope, String)] {
+      let issue = ScanDiagnostic(message: "Broken", scope: scope)
+      XCTAssertEqual(ScanDiagnosticGroup.groups(issues: [issue], workspaces: [outer, inner]).map(\.title), [title])
+    }
   }
 
   func testDetailsGroupByTypedLocationAndDeduplicateWithoutReadingPaths() {
