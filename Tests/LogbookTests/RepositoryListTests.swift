@@ -545,12 +545,12 @@ final class RepositoryInventoryTests: XCTestCase {
     XCTAssertEqual(sessions.map { $0.claims.map(\.id) }, [["c"], ["a", "b"], ["d"], ["g"]])
     XCTAssertEqual(
       sessions.map { $0.claims.map(\.checkout) }, [[app], [work, nil], [nil], [app]], "A claim on another branch has no checkout")
-    let places = items.map { item in inventory.repositories.place(of: item)?.item }
+    let places = items.map { item in inventory.repositories.location(of: item)?.item }
     XCTAssertEqual(
       Dictionary(uniqueKeysWithValues: zip(items.map(\.id), places)),
       [
         "a": .checkout(work), "b": .session(sessions[1].id), "c": .checkout(app), "d": .session(sessions[2].id), "e": nil, "f": nil,
-        "i": nil, "g": .checkout(app), "h": nil, "j": .session(sessions[1].id),
+        "i": nil, "g": .checkout(app), "h": nil, "j": .checkout(app),
       ])
     XCTAssertEqual(inventory.unlisted.map(\.path), [root + "/other"])
     XCTAssertEqual(inventory.unlisted.first?.claims.map(\.id), ["e"])
