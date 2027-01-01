@@ -239,6 +239,7 @@ final class CommandTests: XCTestCase {
     open("app-moved")
     try await waitUntil { self.window.isSelected("tab-\(self.entry("app").id)") && self.tabs.folder == nil }
     try await window.waitFor("Couldn’t be read")
+    await window.settle()
     XCTAssertNil(window.panel.attachedSheet)
   }
 

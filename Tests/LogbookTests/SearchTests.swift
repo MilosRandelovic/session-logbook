@@ -147,6 +147,18 @@ final class SearchResultsTests: XCTestCase {
     try await waitUntil { self.window.isSelected("found-checkout-\(self.entry("app").id)-\(self.work)") }
   }
 
+  func testAnArrowKeyMovesInWhatTheTextFindsByThen() async throws {
+    open()
+    try await window.waitFor(row("app"))
+    try await search("a", until: "found-repository-\(entry("app").id)")
+    // The text before has another second result.
+    let found = SearchResults("a work", repositories: model.repositories, workspaces: model.workspaces, at: model.activityEvaluationDate)
+      .items
+    window.type(" work")
+    window.press(.downArrow)
+    try await waitUntil { self.window.isSelected("found-\(found[1].id)") }
+  }
+
   func testReturnOpensWhatTheTextFindsByThen() async throws {
     open()
     try await window.waitFor(row("app"))
