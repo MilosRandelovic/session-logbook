@@ -148,6 +148,8 @@ struct SearchSubject: Equatable, Sendable {
 struct FileInspection: Hashable, Sendable {
   let file: FileVersion
   let checkout: String
+  /// What the last commit calls it, when it was renamed since.
+  var committedPath: String?
 }
 
 /// What one commit changed in one file.
@@ -168,8 +170,8 @@ extension RepositoryBrowser {
     let reader = reader
     await fileHistory.load(inspection) {
       try reader.history(
-        ofFile: inspection.file.path, from: inspection.file.commit ?? head, at: inspection.checkout, in: workspaces, limit: Self.historyPage
-      )
+        ofFile: inspection.committedPath ?? inspection.file.path, from: inspection.file.commit ?? head, at: inspection.checkout,
+        in: workspaces, limit: Self.historyPage)
     }
   }
 
@@ -283,7 +285,8 @@ extension RepositoryBrowser {
   /// The paths of the files in which something was found that is looked for.
   private(set) var found: Set<String> = []
 
-  /// The picked file. While nothing is picked or the picked one is gone, it is the first one in which something was found, or else the first.
+  /// The picked file, or what has changed in it on the other side while it is only there. While nothing is picked or the picked one is gone,
+  /// it is the first one in which something was found, or else the first.
   var file: ChangedFile? {
     let files = files
     return files.first { $0.id == pickedFile } ?? files.first { $0.path == pickedFile?.path } ?? files.first { found.contains($0.path) }

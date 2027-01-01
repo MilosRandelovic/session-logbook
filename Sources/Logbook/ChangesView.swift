@@ -463,7 +463,7 @@ extension ChangesBrowser.Source {
       file.kind == .deleted ? nil : FileInspection(file: .init(path: file.path, commit: commit), checkout: path)
     case .workingTree(let path):
       switch file.kind {
-      case .modified, .renamed: FileInspection(file: .init(path: file.path), checkout: path)
+      case .modified, .renamed: FileInspection(file: .init(path: file.path), checkout: path, committedPath: file.previousPath)
       case .added, .copied, .deleted, .typeChanged, .untracked, .conflicted: nil
       }
     case .stash: nil

@@ -196,6 +196,18 @@ final class CodeColoringTests: XCTestCase {
     try await waitUntil { self.window.isSelected("history-\(self.commits[0])") }
   }
 
+  func testARenamedFileHasItsHistoryBeforeTheRenameIsCommitted() async throws {
+    try runGit(["mv", "guide.txt", "manual.txt"], at: URL(fileURLWithPath: app))
+    try await show(.changes)
+    try await window.press("blame")
+    try await window.press("History of This File")
+    try await window.moveKeyboard(to: "file-commit-\(commits[2])")
+    window.press(.downArrow)
+    try await waitUntil { self.window.isSelected("file-commit-\(self.commits[1])") }
+    window.press(.returnKey)
+    try await waitUntil { self.window.isSelected("history-\(self.commits[1])") }
+  }
+
   func testACommitFurtherBackIsShownByItself() async throws {
     try await show(.history)
     try await window.waitFor("history-\(commits[2])")
