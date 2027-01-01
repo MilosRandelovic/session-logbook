@@ -144,7 +144,7 @@ Press ⌘K, or **Search** at the top right, to find what the last scan saw: work
 
 ### From the terminal
 
-`logbook` opens the repository or worktree you are in as a tab, and `logbook <folder>` does so for another folder. It also works from a folder deep inside a checkout, and in a folder of a workspace that isn't in a repository it shows the **Repositories** tab. When the repository isn't listed yet, Logbook offers to add it to its workspace, and for a worktree the repository it belongs to. Logbook is also in Finder's **Open With** menu for folders, without becoming their default.
+`logbook` opens the repository or worktree you are in as a tab, and `logbook <folder>` does so for another folder. It also works from a folder deep inside a checkout, and in a folder of a workspace that isn't in a repository it shows the **Repositories** tab. When the repository isn't listed yet, Logbook offers to add it to its workspace. For a worktree it offers the repository the worktree belongs to, when that is in a workspace too. Logbook is also in Finder's **Open With** menu for folders, without becoming their default.
 
 Without Homebrew, link the command from the app to a folder of yours that is on your `PATH`, such as `~/.local/bin`:
 

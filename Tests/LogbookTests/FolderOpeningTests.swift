@@ -217,6 +217,26 @@ final class CommandTests: XCTestCase {
       try store.fixtureConfiguration.read()?.configuration.workspaces.first?.repositories.map(\.name), ["app", "library", "new"])
   }
 
+  func testShowsTheRepositoryOfAWorktreeThatGitHasLost() async throws {
+    let moved = root.appendingPathComponent("app-moved")
+    try FileManager.default.moveItem(at: URL(fileURLWithPath: work), to: moved)
+    open()
+    open("app-moved")
+    try await answer("“app-moved” Isn’t Among the Worktrees of “app”", with: "OK")
+    XCTAssertTrue(window.isSelected("tab-\(entry("app").id)"))
+    XCTAssertNil(tabs.folder)
+  }
+
+  func testLeavesItToTheTabToSayThatTheRepositoryOfAWorktreeCannotBeRead() async throws {
+    try FileManager.default.moveItem(at: URL(fileURLWithPath: work), to: root.appendingPathComponent("app-moved"))
+    try Data("broken\n".utf8).write(to: root.appendingPathComponent("app/.git/HEAD"))
+    open()
+    open("app-moved")
+    try await waitUntil { self.window.isSelected("tab-\(self.entry("app").id)") && self.tabs.folder == nil }
+    try await window.waitFor("Couldn’t be read")
+    XCTAssertNil(window.panel.attachedSheet)
+  }
+
   func testOffersToAddARepositoryThatIsNotListed() async throws {
     try initializeRepository(at: root.appendingPathComponent("new"))
     open()
