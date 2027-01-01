@@ -291,82 +291,95 @@ extension LogbookStore {
       requestID: UUID().uuidString, replyTo: nil)
   }
 
+  /// Writes to the inbox of the session that has this claim, as the user. Returns nil when it has no inbox.
+  func postFromUser(_ text: String, toWork workID: String, in database: OpaquePointer) throws -> SessionMessage? {
+    try pruneMailbox(database)
+    guard let contact = try readContacts(database).first(where: { $0.workID == workID }) else { return nil }
+    return try insertMessage(
+      sender: .user(intendedRecipient: contact.address), toWorkID: workID, text: text, requestID: UUID().uuidString, replyTo: nil,
+      in: database)
+  }
+
   private func insertMessage(sender source: MessageSender, toWorkID: String, text: String, requestID: String, replyTo: String?) throws
     -> SessionMessage
   {
+    try withMailboxDatabase { database in
+      try withImmediateTransaction(database) {
+        try insertMessage(sender: source, toWorkID: toWorkID, text: text, requestID: requestID, replyTo: replyTo, in: database)
+      }
+    }
+  }
 
+  private func insertMessage(
+    sender source: MessageSender, toWorkID: String, text: String, requestID: String, replyTo: String?, in database: OpaquePointer
+  ) throws -> SessionMessage {
     guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf8.count <= Self.maximumMessageBytes, !text.utf8.contains(0)
     else { throw LogbookError.invalid("Message must contain text, have no NUL, and fit within 16 KiB") }
     guard !requestID.isEmpty, requestID.utf8.count <= 128, !requestID.utf8.contains(0) else {
       throw LogbookError.invalid("requestId must be 1–128 UTF-8 bytes without NUL")
     }
-    return try withMailboxDatabase { database in
-      try withImmediateTransaction(database) {
-        try requireMessaging(database)
-        try pruneMailbox(database)
-        let contacts = try readContacts(database)
-        let messages = try readMessages(database)
-        let original = replyTo.flatMap { id in messages.first { $0.id == id } }
-        let contact = contacts.first { $0.workID == toWorkID }
-        let sender: SessionAddress
-        let recipient: SessionAddress
-        switch source {
-        case .peer(let address):
-          guard contacts.contains(where: { $0.address.key == address.key }) else {
-            throw LogbookError.invalid("Open your inbox before sending")
-          }
-          sender = address
-          if let original, original.sender.key == SessionAddress.desktopUser.key, original.workID == toWorkID {
-            recipient = .desktopUser
-          } else {
-            guard let contact else { throw LogbookError.invalid("Recipient has not opened an inbox for this work") }
-            recipient = contact.address
-          }
-        case .user(let intended):
-          guard let contact, contact.address.key == intended.key else {
-            throw LogbookError.invalid("This session’s inbox is no longer connected to this work.")
-          }
-          sender = .desktopUser
-          recipient = contact.address
-        case .wakeTest:
-          guard let contact else { throw LogbookError.invalid("Recipient has not opened an inbox for this work") }
-          guard contact.delivery != .pull else { throw LogbookError.invalid("This session is using manual delivery") }
-          sender = .wakeTest
-          recipient = contact.address
-        }
-        guard sender.key != recipient.key else { throw LogbookError.invalid("Cannot message yourself") }
-        if let existing = messages.first(where: {
-          $0.sender.key == sender.key && ActivityReconciler.sameIdentity($0.requestID, as: requestID)
-        }) {
-          guard existing.recipient.key == recipient.key, existing.workID == toWorkID, existing.text.utf8.elementsEqual(text.utf8),
-            existing.replyTo == replyTo
-          else { throw LogbookError.invalid("requestId already belongs to a different message") }
-          return existing
-        }
-        let date = now()
-        var conversationID = UUID().uuidString.lowercased()
-        var expiresAt = date.addingTimeInterval(Self.mailboxRetention)
-        if replyTo != nil {
-          guard let original, original.recipient.key == sender.key, original.sender.key == recipient.key, original.resolvedAt == nil else {
-            throw LogbookError.invalid("Reply must reference an unresolved message from this recipient to you")
-          }
-          conversationID = original.conversationID
-          expiresAt = original.expiresAt
-        }
-        guard messages.count < Self.maximumMailboxMessages,
-          messages.filter({ $0.recipient.key == recipient.key }).count < Self.maximumRecipientMessages
-        else { throw LogbookError.invalid("Inbox capacity reached; resolve or clear conversations before sending more") }
-        guard messages.filter({ $0.conversationID == conversationID }).count < 32 else {
-          throw LogbookError.invalid("Conversation limit reached; resolve this exchange")
-        }
-        let message = SessionMessage(
-          id: UUID().uuidString.lowercased(), conversationID: conversationID, requestID: requestID, sender: sender, recipient: recipient,
-          workID: toWorkID, text: text, replyTo: replyTo, createdAt: date, expiresAt: expiresAt, acknowledgedAt: nil, resolvedAt: nil,
-          deliveryState: .queued)
-        try persistMessage(database, message: message)
-        return message
+    try requireMessaging(database)
+    try pruneMailbox(database)
+    let contacts = try readContacts(database)
+    let messages = try readMessages(database)
+    let original = replyTo.flatMap { id in messages.first { $0.id == id } }
+    let contact = contacts.first { $0.workID == toWorkID }
+    let sender: SessionAddress
+    let recipient: SessionAddress
+    switch source {
+    case .peer(let address):
+      guard contacts.contains(where: { $0.address.key == address.key }) else {
+        throw LogbookError.invalid("Open your inbox before sending")
       }
+      sender = address
+      if let original, original.sender.key == SessionAddress.desktopUser.key, original.workID == toWorkID {
+        recipient = .desktopUser
+      } else {
+        guard let contact else { throw LogbookError.invalid("Recipient has not opened an inbox for this work") }
+        recipient = contact.address
+      }
+    case .user(let intended):
+      guard let contact, contact.address.key == intended.key else {
+        throw LogbookError.invalid("This session’s inbox is no longer connected to this work.")
+      }
+      sender = .desktopUser
+      recipient = contact.address
+    case .wakeTest:
+      guard let contact else { throw LogbookError.invalid("Recipient has not opened an inbox for this work") }
+      guard contact.delivery != .pull else { throw LogbookError.invalid("This session is using manual delivery") }
+      sender = .wakeTest
+      recipient = contact.address
     }
+    guard sender.key != recipient.key else { throw LogbookError.invalid("Cannot message yourself") }
+    if let existing = messages.first(where: { $0.sender.key == sender.key && ActivityReconciler.sameIdentity($0.requestID, as: requestID) })
+    {
+      guard existing.recipient.key == recipient.key, existing.workID == toWorkID, existing.text.utf8.elementsEqual(text.utf8),
+        existing.replyTo == replyTo
+      else { throw LogbookError.invalid("requestId already belongs to a different message") }
+      return existing
+    }
+    let date = now()
+    var conversationID = UUID().uuidString.lowercased()
+    var expiresAt = date.addingTimeInterval(Self.mailboxRetention)
+    if replyTo != nil {
+      guard let original, original.recipient.key == sender.key, original.sender.key == recipient.key, original.resolvedAt == nil else {
+        throw LogbookError.invalid("Reply must reference an unresolved message from this recipient to you")
+      }
+      conversationID = original.conversationID
+      expiresAt = original.expiresAt
+    }
+    guard messages.count < Self.maximumMailboxMessages,
+      messages.filter({ $0.recipient.key == recipient.key }).count < Self.maximumRecipientMessages
+    else { throw LogbookError.invalid("Inbox capacity reached; resolve or clear conversations before sending more") }
+    guard messages.filter({ $0.conversationID == conversationID }).count < 32 else {
+      throw LogbookError.invalid("Conversation limit reached; resolve this exchange")
+    }
+    let message = SessionMessage(
+      id: UUID().uuidString.lowercased(), conversationID: conversationID, requestID: requestID, sender: sender, recipient: recipient,
+      workID: toWorkID, text: text, replyTo: replyTo, createdAt: date, expiresAt: expiresAt, acknowledgedAt: nil, resolvedAt: nil,
+      deliveryState: .queued)
+    try persistMessage(database, message: message)
+    return message
   }
 
   public func readInbox(address: SessionAddress) throws -> [SessionMessage] {

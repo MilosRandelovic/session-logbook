@@ -114,7 +114,8 @@ public struct RepositoryReader: Sendable {
       guard let base = GitOutput.line(from: common), RepositoryContentsParser.isHash(base) else {
         throw LogbookError.invalid("It has no commit in common with \(defaultBranch).")
       }
-      let files = try git(["diff", "-z", "--raw", "--numstat"] + Self.comparisonOptions + [base, head, "--"], at: directory)
+      let files = try git(
+        ["diff", "-z", "--raw", "--no-abbrev", "--numstat"] + Self.comparisonOptions + [base, head, "--"], at: directory)
       let onlyHere = [head] + defaults.map { "^" + $0 }
       // The local one is listed first. The other is merged when it has something more. That Git can’t try it is no reason to show nothing.
       let newest = try defaults.count == 1 || count([defaults[1], "^" + defaults[0]], at: directory) == 0 ? defaults[0] : defaults[1]
@@ -122,7 +123,7 @@ public struct RepositoryReader: Sendable {
       return Comparison(
         base: base, files: try RepositoryContentsParser.files(files), commits: try commits(onlyHere, limit: limit, at: directory),
         ahead: try count(onlyHere, at: directory), behind: try count(defaults + ["^" + head], at: directory),
-        conflicts: Set(merge?.conflicts.map(\.path) ?? []))
+        conflicts: Set(merge?.conflicts.map(\.path) ?? []), contents: try RepositoryContentsParser.contents(files))
     }
   }
 

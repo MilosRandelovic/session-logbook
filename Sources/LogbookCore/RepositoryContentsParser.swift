@@ -51,11 +51,11 @@ enum RepositoryContentsParser {
       authoredAt: Date(timeIntervalSince1970: authoredAt), files: try files(records))
   }
 
-  private static func rawFiles(_ records: inout ArraySlice<String>) throws -> [(
+  private static func rawFiles(_ records: inout ArraySlice<String>, limit: Int = .max) throws -> [(
     path: String, previousPath: String?, kind: ChangedFile.Kind
   )] {
     var files: [(path: String, previousPath: String?, kind: ChangedFile.Kind)] = []
-    while let record = records.first, record.utf8.first == UInt8(ascii: ":") {
+    while files.count < limit, let record = records.first, record.utf8.first == UInt8(ascii: ":") {
       records.removeFirst()
       guard let letter = record.split(separator: " ").last?.first, let kind = kind(letter), let first = records.popFirst() else {
         throw unreadable("commit")
@@ -68,6 +68,18 @@ enum RepositoryContentsParser {
       }
     }
     return files
+  }
+
+  /// What is in each file before and after, from the output of `git diff -z --raw` with whole hashes.
+  static func contents(_ output: Data) throws -> [String: String] {
+    var records = records(output)[...]
+    var contents: [String: String] = [:]
+    while let record = records.first, record.utf8.first == UInt8(ascii: ":") {
+      let fields = record.split(separator: " ")
+      guard fields.count == 5, let file = try rawFiles(&records, limit: 1).first else { throw unreadable("commit") }
+      contents[file.path] = fields[2] + ".." + fields[3]
+    }
+    return contents
   }
 
   /// The output of `git diff -z --raw --numstat`.

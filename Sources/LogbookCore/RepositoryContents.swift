@@ -226,13 +226,19 @@ public struct Comparison: Equatable, Sendable {
   public let behind: Int
   /// The files in which merging the default branch would conflict.
   public let conflicts: Set<String>
+  /// What each file had in it and has now, as Git names both. It tells whether a file is still what it was.
+  public let contents: [String: String]
 
-  public init(base: String, files: [ChangedFile], commits: [Commit], ahead: Int, behind: Int, conflicts: Set<String> = []) {
+  public init(
+    base: String, files: [ChangedFile], commits: [Commit], ahead: Int, behind: Int, conflicts: Set<String> = [],
+    contents: [String: String] = [:]
+  ) {
     self.base = base
     self.files = files
     self.commits = commits
     self.ahead = ahead
     self.behind = behind
     self.conflicts = conflicts
+    self.contents = contents
   }
 }

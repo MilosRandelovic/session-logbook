@@ -486,6 +486,31 @@ final class RepositoryReaderTests: XCTestCase {
     XCTAssertEqual(tags.first?.createdAt, ISO8601DateFormatter().date(from: "2026-12-24T10:00:00Z"))
   }
 
+  func testNamesWhatEachFileHasInAComparison() throws {
+    let fixture = try ReaderFixture()
+    defer { fixture.remove() }
+    try fixture.write("one\n", to: "a.txt")
+    try fixture.write("same\n", to: "b.txt")
+    try fixture.commit("Add")
+    try runGit(["switch", "-q", "-c", "work"], at: fixture.repository)
+    let compare = {
+      try fixture.reader.comparison(of: fixture.hash("HEAD"), with: "main", at: fixture.repository.path, in: [fixture.workspace], limit: 9)
+        .contents
+    }
+    try fixture.write("two\n", to: "a.txt")
+    try runGit(["mv", "b.txt", "c.txt"], at: fixture.repository)
+    try fixture.commit("Change")
+    let first = try compare()
+    XCTAssertEqual(Set(first.keys), ["a.txt", "c.txt"])
+    let blob = try fixture.hash("HEAD:a.txt")
+    XCTAssertEqual(first["a.txt"], try fixture.hash("main:a.txt") + ".." + blob)
+    try fixture.write("three\n", to: "a.txt")
+    try fixture.commit("Again")
+    let second = try compare()
+    XCTAssertNotEqual(second["a.txt"], first["a.txt"])
+    XCTAssertEqual(second["c.txt"], first["c.txt"])
+  }
+
   func testComparesWithTheLastCommitInCommonWithTheDefaultBranchHereOrOnTheRemote() throws {
     let fixture = try ReaderFixture()
     defer { fixture.remove() }

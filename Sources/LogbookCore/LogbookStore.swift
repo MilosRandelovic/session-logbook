@@ -752,6 +752,7 @@ public final class LogbookStore: Sendable {
         "CREATE TABLE IF NOT EXISTS session_titles (harness TEXT NOT NULL, session_id TEXT NOT NULL, title TEXT NOT NULL, PRIMARY KEY(harness, session_id))"
     )
     try migrateMailbox(database)
+    try migrateReviews(database)
     try executeRaw(database, sql: "CREATE TABLE IF NOT EXISTS archived_themes (name TEXT PRIMARY KEY)")
     try executeRaw(
       database,
