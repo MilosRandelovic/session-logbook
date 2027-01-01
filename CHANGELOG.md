@@ -4,8 +4,8 @@ Notable changes to Logbook are recorded here. It was called Session Logbook up t
 
 ## 2.0.0
 
-- Session Logbook is now **Logbook**: the app, its bundle identifier, its data folder, its Keychain entry, its MCP server and its plugins all use the new name. Nothing stored or installed under the old name is read, moved or removed: the app starts with an empty database unless `~/Library/Application Support/SessionLogbook` is moved to `~/Library/Application Support/Logbook` while neither version is running, and settings, the GitHub token and the agent integrations are set up again.
-- Workspaces and their repositories are defined in `~/.config/logbook/config.yml`, shared by the app and the MCP server and edited as a form or as text in **Settings → Workspaces**. Logbook no longer searches workspace folders for repositories, and reports workspaces added before as missing their configuration until the file exists.
+- Session Logbook is now **Logbook**: the app, its bundle identifier, its data folder, its Keychain entry, its MCP server, its plugins and the environment variable `LOGBOOK_DATABASE_PATH` (before, `SESSIONLOGBOOK_DATABASE_PATH`) all use the new name. Nothing stored or installed under the old name is read, moved or removed: the app starts with an empty database unless `~/Library/Application Support/SessionLogbook` is moved to `~/Library/Application Support/Logbook` while neither version is running, and settings, the GitHub token and the agent integrations are set up again.
+- Workspaces and their repositories are defined in `~/.config/logbook/config.yml`, shared by the app and the MCP server and edited as a form or as text in **Settings → Workspaces**. Logbook no longer searches workspace folders for repositories, and reports workspaces added before as missing their configuration until the file exists. Once it does, workspaces added before that are not in it are removed from Logbook.
 
 ## 1.0.2
 
