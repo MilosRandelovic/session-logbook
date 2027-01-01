@@ -151,10 +151,10 @@ final class SearchResultsTests: XCTestCase {
     open()
     try await window.waitFor(row("app"))
     try await search("a", until: "found-repository-\(entry("app").id)")
-    window.type("pp")
+    window.type(" library")
     window.press(.returnKey)
-    try await waitUntil { self.window.isSelected("tab-\(self.entry("app").id)") }
-    try await waitUntil { self.window.isSelected("worktree-\(self.work)") }
+    try await waitUntil { self.window.isSelected("tab-\(self.entry("library").id)") }
+    XCTAssertNil(window.element("tab-\(entry("app").id)"), "The first result of the text before")
   }
 
   func testClosesWithoutOpeningAnything() async throws {
