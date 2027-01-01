@@ -61,7 +61,8 @@ struct FolderOpening: ViewModifier {
       } else if let awaited, model.scanRevision >= awaited {
         unknown = UnknownFolder(url: folder, repository: URL(fileURLWithPath: main ?? path))
       } else {
-        // It can be newer than the last scan, and than one that is under way.
+        // It can be newer than the last scan, and than one that is under way. What it waits for is decided once, because the next scan can
+        // have started by the time one ends.
         awaitedScan = AwaitedScan(folder: folder, revision: awaited ?? model.scanRevision + (model.isDiscovering ? 2 : 1))
         model.reloadScan()
         return
