@@ -214,13 +214,15 @@ struct CleanupPresentation: Identifiable {
 
   package var selectedWorkspace: WorkspaceRoot? { workspaces.first { $0.id == selectedWorkspaceID } }
   private var hasCurrentScan: Bool { lastDiscoveryAt != nil && lastScanBasis == ScanBasis(workspaces) }
+  /// For Activity, which also says when a scan is under way.
   var sidebarScanStatus: SidebarScanStatus {
     switch lastScanStatus {
     case .storageError, .configurationError, .unconfigured: lastScanStatus
     case .ready, .scanning, .incomplete, .activityLimited: isDiscovering ? .scanning : lastScanStatus
     }
   }
-  /// How things stand apart from a scan that is under way. A lasting problem would otherwise disappear whenever the next scan looks again.
+  /// What the last scan leads to. It is `.scanning` only while there is none for these workspaces. The other tabs show their problem by this,
+  /// since a lasting one would otherwise disappear whenever the next scan looks again.
   var lastScanStatus: SidebarScanStatus {
     if let errorMessage = errorMessage ?? scanPersistenceError { return .storageError(errorMessage) }
     if let configurationError { return .configurationError(configurationError) }

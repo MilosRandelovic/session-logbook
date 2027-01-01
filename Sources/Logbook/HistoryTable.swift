@@ -19,7 +19,7 @@ struct HistoryTable: Equatable {
   let rows: [Row]
   let graph: CommitGraph
   let hasMore: Bool
-  /// It was read from the commits its checkouts and branches are on now.
+  /// Since it was read, no checkout has moved to another commit, nor has the branch it is about. A branch that it only starts from can have.
   private let isCurrent: Bool
 
   init(history: History, of place: RepositoryPlace, in repository: RepositoryEntry) {
