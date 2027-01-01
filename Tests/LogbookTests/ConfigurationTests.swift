@@ -488,6 +488,7 @@ final class ConfigurationStoreTests: XCTestCase {
     XCTAssertTrue(granted.hasStablePath)
     XCTAssertEqual(granted.id, waiting.id)
     XCTAssertEqual(granted.repositories, [path + "/a"])
+    XCTAssertNotEqual(discoveryRootIdentity([waiting]), discoveryRootIdentity([granted]))
   }
 
   func testRepointedLinkDoesNotMoveTheGrant() throws {
@@ -560,6 +561,14 @@ final class ConfigurationStoreTests: XCTestCase {
       }
     }
     XCTAssertEqual(Set(try XCTUnwrap(try configuration.read()).configuration.workspaces.map(\.name)), Set((0..<12).map { "w\($0)" }))
+  }
+
+  func testFirstChangeKeepsTheCommentInAFileWithNothingElse() throws {
+    let configuration = ConfigurationStore(fileURL: file)
+    try Data("# Mine\n".utf8).write(to: file)
+    try configuration.update(for: store()) { _ in [.addWorkspace(.init(name: "a", root: "~/a"))] }
+    let saved = try XCTUnwrap(try configuration.readText())
+    XCTAssertTrue(saved.hasPrefix("# Mine\nversion: 1\n"), saved)
   }
 
   func testSeveralChangesAreAllSavedOrNone() throws {

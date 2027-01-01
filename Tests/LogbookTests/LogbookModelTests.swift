@@ -1963,6 +1963,45 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     XCTAssertFalse(model.moveWorkspace(id: fixture.firstRoot.id, onto: fixture.firstRoot.id))
   }
 
+  func testAddingAFolderDoesNotHoldTheConfigurationFileWhileItLooksForRepositories() async throws {
+    let (store, directory) = try makeTemporaryStore(now: fixtureRuntime.now)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let folders = ["added", "other"].map { directory.appendingPathComponent($0) }
+    for folder in folders { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false) }
+    let configuration = store.fixtureConfiguration
+    let gate = StoreConnectionGate(runtime: fixtureRuntime)
+    gate.arm()
+    let model = LogbookModel(
+      runtime: fixtureRuntime, store: store, discovery: StubDiscovery(items: []), harnessActivityDiscovery: StubHarnessActivityDiscovery(),
+      configuration: configuration,
+      findRepositories: { _ in
+        gate.pauseIfArmed()
+        return ["repo"]
+      })
+    model.addWorkspaces([folders[0]])
+    do {
+      try await waitUntil { gate.didEnter }
+      let isEdited = expectation(description: "The file can be changed during the search")
+      let edit = Task.detached {
+        _ = try configuration.edit(.addWorkspace(.init(name: "other", root: folders[1].path)), of: nil)
+        isEdited.fulfill()
+      }
+      // Shorter than the gate holds, so the change cannot pass by waiting for the search to end.
+      await fulfillment(of: [isEdited], timeout: 3)
+      gate.resume.signal()
+      try await edit.value
+      try await waitUntil { model.workspaces.count == 2 }
+      let saved = try XCTUnwrap(try configuration.read()).configuration.workspaces
+      XCTAssertEqual(saved.map(\.name), ["other", "added"])
+      XCTAssertEqual(saved.last?.repositories.map(\.name), ["repo"])
+      await model.cancelActions()
+    } catch {
+      gate.resume.signal()
+      await model.cancelActions()
+      throw error
+    }
+  }
+
   func testAddingAliasToSameWorkspaceIDInvalidatesInFlightDiscovery() async throws {
     let fixture = try NativeOwnershipFixture(prefix: "PrePersistenceAliasChange")
     defer { fixture.clean() }
