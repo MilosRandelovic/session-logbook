@@ -118,15 +118,8 @@ struct ChecksView: View {
 
   private func row(_ result: CheckRun.Result, isSelected: Bool, identifier: String, select: @escaping () -> Void) -> some View {
     HStack(spacing: 8) {
-      Group {
-        if result.isRunning {
-          ProgressView().controlSize(.small)
-        } else if result.outcome == nil {
-          Image(systemName: "circle.dotted").foregroundStyle(.secondary)
-        } else {
-          CheckMark(state: result.state, size: 18)
-        }
-      }.frame(width: 18)
+      Group { if result.isRunning { ProgressView().controlSize(.small) } else { CheckMark(state: result.state, size: 18) } }.frame(
+        width: 18)
       Text(result.command).font(.callout.monospaced()).lineLimit(1).truncationMode(.middle)
       Spacer(minLength: 4)
       if let seconds = result.seconds { Text(seconds.briefDuration).foregroundStyle(.secondary).fixedSize() }
