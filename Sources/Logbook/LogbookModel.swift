@@ -221,8 +221,8 @@ struct CleanupPresentation: Identifiable {
     case .ready, .scanning, .incomplete, .activityLimited: isDiscovering ? .scanning : lastScanStatus
     }
   }
-  /// What the last scan leads to. It is `.scanning` only while there is none for these workspaces. The other tabs show their problem by this,
-  /// since a lasting one would otherwise disappear whenever the next scan looks again.
+  /// What is wrong, or how the last scan went. It is `.scanning` only while the first scan for these workspaces runs. The other tabs go by this
+  /// one, because a problem that lasts would otherwise disappear during each scan.
   var lastScanStatus: SidebarScanStatus {
     if let errorMessage = errorMessage ?? scanPersistenceError { return .storageError(errorMessage) }
     if let configurationError { return .configurationError(configurationError) }

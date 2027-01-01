@@ -56,7 +56,7 @@ struct RepositorySidebar: View {
   }
 
   @ViewBuilder private var noWorkspaces: some View {
-    switch model.sidebarScanStatus {
+    switch model.lastScanStatus {
     case .storageError(let message): empty("Couldn’t Open the Logbook", message)
     case .configurationError(let message): empty("The Configuration Needs Attention", message)
     default: empty("No Workspaces", "Add a folder that holds repositories to see them here.")
