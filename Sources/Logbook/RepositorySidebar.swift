@@ -89,7 +89,7 @@ struct RepositorySidebar: View {
   private var addMenu: some View {
     Menu {
       Button("Add Repository…", action: chooseRepositories)
-      Button("Add Workspace…", action: chooseWorkspaces)
+      Button("Add Workspace…", action: model.chooseWorkspaces)
     } label: {
       Image(systemName: "plus")
     }.menuIndicator(.hidden).buttonStyle(.bordered).fixedSize().help("Add a repository or a workspace").accessibilityIdentifier(
@@ -221,29 +221,9 @@ struct RepositorySidebar: View {
   }
 
   private func chooseRepositories() {
-    choose(title: "Add Repositories", message: "Logbook lists each repository in the workspace whose folder it is in.", prompt: "Add") {
-      model.addRepositories($0)
-    }
-  }
-
-  private func chooseWorkspaces() {
-    choose(
-      title: "Add Workspace Folders", message: "Logbook adds each folder as a workspace, with the Git repositories it finds inside.",
-      prompt: "Add Workspace"
-    ) { model.addWorkspaces($0) }
-  }
-
-  private func choose(title: String, message: String, prompt: String, _ add: (_ folders: [URL]) -> Void) {
-    let panel = NSOpenPanel()
-    panel.title = title
-    panel.message = message
-    panel.prompt = prompt
-    panel.canChooseFiles = false
-    panel.canChooseDirectories = true
-    panel.allowsMultipleSelection = true
-    panel.canCreateDirectories = false
-    guard panel.runModal() == .OK else { return }
-    add(panel.urls)
+    let folders = chooseFolders(
+      title: "Add Repositories", message: "Logbook lists each repository in the workspace whose folder it is in.", prompt: "Add")
+    if !folders.isEmpty { model.addRepositories(folders) }
   }
 }
 

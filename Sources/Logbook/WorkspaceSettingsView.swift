@@ -96,18 +96,9 @@ package struct WorkspaceSettingsView: View {
   }
 
   private func chooseWorkspace() {
-    guard let folder = chooseFolder(title: "Add Workspace", prompt: "Add Workspace") else { return }
+    guard let folder = chooseFolders(title: "Add Workspace", prompt: "Add Workspace", allowsSeveral: false).first else { return }
     Task { await model.addWorkspace(folder) }
   }
-}
-
-@MainActor private func chooseFolder(title: String, prompt: String) -> URL? {
-  let panel = NSOpenPanel()
-  panel.title = title
-  panel.prompt = prompt
-  panel.canChooseFiles = false
-  panel.canChooseDirectories = true
-  return panel.runModal() == .OK ? panel.url : nil
 }
 
 private struct WorkspaceForm: View {
@@ -133,7 +124,9 @@ private struct WorkspaceForm: View {
       SettingRow("Folder") {
         CommittedField("Folder", text: workspace.root) { set(.root($0)) }
         Button("Choose…") {
-          if let folder = chooseFolder(title: "Workspace Folder", prompt: "Choose") { set(.root(folder.path.abbreviatedPath)) }
+          if let folder = chooseFolders(title: "Workspace Folder", prompt: "Choose", allowsSeveral: false).first {
+            set(.root(folder.path.abbreviatedPath))
+          }
         }
       }
       Divider().padding(.vertical, 2)

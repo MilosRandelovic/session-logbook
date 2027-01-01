@@ -148,9 +148,8 @@ struct ActivityView: View {
       }
 
       Section {
-        WorkspaceSectionHeader(isExpanded: $workspacesExpanded, count: model.allWorkspaceWorkCount, add: chooseWorkspace).listRowInsets(
-          EdgeInsets(top: 4, leading: 2, bottom: 4, trailing: 0)
-        ).listRowBackground(Color.clear)
+        WorkspaceSectionHeader(isExpanded: $workspacesExpanded, count: model.allWorkspaceWorkCount, add: model.chooseWorkspaces)
+          .listRowInsets(EdgeInsets(top: 4, leading: 2, bottom: 4, trailing: 0)).listRowBackground(Color.clear)
         if workspacesExpanded { workspaceSidebarRows }
       }
 
@@ -434,19 +433,6 @@ struct ActivityView: View {
       case .sessions: collapsed.sessions.formUnion(visibleGroupIDs)
       }
     }
-  }
-
-  private func chooseWorkspace() {
-    let panel = NSOpenPanel()
-    panel.title = "Add Workspace Folders"
-    panel.message = "Logbook adds each folder as a workspace, with the Git repositories it finds inside."
-    panel.prompt = "Add Workspace"
-    panel.canChooseFiles = false
-    panel.canChooseDirectories = true
-    panel.allowsMultipleSelection = true
-    panel.canCreateDirectories = false
-    guard panel.runModal() == .OK else { return }
-    model.addWorkspaces(panel.urls)
   }
 }
 
