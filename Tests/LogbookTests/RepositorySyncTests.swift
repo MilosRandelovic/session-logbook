@@ -358,6 +358,45 @@ final class RepositorySyncTests: XCTestCase {
     }
   }
 
+  func testAConflictAboutALinkIsSolvedAsAWhole() throws {
+    let link = fixture.repository.appendingPathComponent("link")
+    let lead = { (target: String) in
+      try? FileManager.default.removeItem(at: link)
+      try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: target)
+      try self.fixture.commit(target)
+    }
+    _ = try lead("before")
+    try git("switch", "--quiet", "--create", "side")
+    _ = try lead("side")
+    try git("switch", "--quiet", "main")
+    _ = try lead("main")
+    XCTAssertEqual(try merge("side"), .conflicts)
+    XCTAssertEqual(try conflict("link"), .whole(hasOurs: true, hasTheirs: true))
+    _ = try writer.choose(.theirs, for: file("link"), at: place.path, in: place.workspaces)
+    XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: link.path), "side")
+  }
+
+  func testTheComparisonSaysWhatMergingTheNewestDefaultBranchConflictsIn() throws {
+    try fixture.write("before\n", to: "file")
+    let base = try fixture.commit("Before")
+    try git("switch", "--quiet", "--create", "work")
+    try fixture.write("work\n", to: "file")
+    try fixture.commit("Work")
+    let conflicts = { [self] in
+      try fixture.reader.comparison(of: fixture.hash("work"), with: "main", at: place.path, in: place.workspaces, limit: 9).conflicts
+    }
+    try git("update-ref", "refs/remotes/origin/main", base)
+    XCTAssertEqual(try conflicts(), [])
+    try git("switch", "--quiet", "main")
+    try fixture.write("main\n", to: "file")
+    let newer = try fixture.commit("Main")
+    try git("switch", "--quiet", "work")
+    XCTAssertEqual(try conflicts(), ["file"], "Only the branch here has it")
+    try git("update-ref", "refs/remotes/origin/main", newer)
+    try git("branch", "--quiet", "--force", "main", base)
+    XCTAssertEqual(try conflicts(), ["file"], "Only the remote has it")
+  }
+
   func testMarksAreReadAsGitWritesThem() {
     let read = { (text: String) in ConflictedText(Data(text.utf8)).shown }
     XCTAssertEqual(

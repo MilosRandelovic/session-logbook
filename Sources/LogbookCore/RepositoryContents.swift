@@ -224,12 +224,15 @@ public struct Comparison: Equatable, Sendable {
   public let ahead: Int
   /// Commits of the default branch that are missing here.
   public let behind: Int
+  /// The files in which merging the default branch would conflict.
+  public let conflicts: Set<String>
 
-  public init(base: String, files: [ChangedFile], commits: [Commit], ahead: Int, behind: Int) {
+  public init(base: String, files: [ChangedFile], commits: [Commit], ahead: Int, behind: Int, conflicts: Set<String> = []) {
     self.base = base
     self.files = files
     self.commits = commits
     self.ahead = ahead
     self.behind = behind
+    self.conflicts = conflicts
   }
 }

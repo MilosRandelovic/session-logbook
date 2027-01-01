@@ -34,28 +34,30 @@ extension RepositoryReader {
   public func preview(merging tip: String, into head: String, at path: String, in workspaces: [WorkspaceRoot]) throws -> MergePreview {
     try validate(tip)
     try validate(head)
-    return try read(path, in: workspaces) { directory in
-      let commits = try count([tip, "^" + head], at: directory)
-      let changed = RepositoryContentsParser.paths(
-        try git(["diff", "-z", "--name-only", "--no-renames", "--no-ext-diff", "\(head)...\(tip)", "--"], at: directory))
-      guard commits > 0, try count([head, "^" + tip], at: directory) > 0 else {
-        return MergePreview(commitCount: commits, fileCount: changed.count, isFastForward: true)
-      }
-      let objects = try git(["rev-parse", "--path-format=absolute", "--git-path", "objects"], at: directory)
-      guard let existing = GitOutput.line(from: objects) else { throw RepositoryContentsParser.unreadable("folder") }
-      let folder = FileManager.default.temporaryDirectory.appendingPathComponent("logbook-merge-\(UUID().uuidString)", isDirectory: true)
-      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
-      defer { try? FileManager.default.removeItem(at: folder) }
-      let storage = ObjectStorage(folder: folder, existing: existing)
-      let output = try git(
-        ["merge-tree", "--write-tree", "-z", "--name-only", "--no-messages", head, tip], at: directory, acceptedStatus: 1, storage: storage)
-      let records = RepositoryContentsParser.paths(output)
-      guard let tree = records.first, RepositoryContentsParser.isHash(tree) else { throw RepositoryContentsParser.unreadable("merge") }
-      let conflicts = records.dropFirst().map { path in
-        let text = (try? git(["cat-file", "blob", "\(tree):\(path)"], at: directory, storage: storage)).map(ConflictedText.init)
-        return MergePreview.Conflict(path: path, placeCount: text.flatMap { $0.places.isEmpty ? nil : $0.places.count })
-      }
-      return MergePreview(commitCount: commits, fileCount: max(changed.count, conflicts.count), conflicts: conflicts)
+    return try read(path, in: workspaces) { try preview(merging: tip, into: head, at: $0) }
+  }
+
+  func preview(merging tip: String, into head: String, at directory: OwnedDirectory) throws -> MergePreview {
+    let commits = try count([tip, "^" + head], at: directory)
+    let changed = RepositoryContentsParser.paths(
+      try git(["diff", "-z", "--name-only", "--no-renames", "--no-ext-diff", "\(head)...\(tip)", "--"], at: directory))
+    guard commits > 0, try count([head, "^" + tip], at: directory) > 0 else {
+      return MergePreview(commitCount: commits, fileCount: changed.count, isFastForward: true)
     }
+    let objects = try git(["rev-parse", "--path-format=absolute", "--git-path", "objects"], at: directory)
+    guard let existing = GitOutput.line(from: objects) else { throw RepositoryContentsParser.unreadable("folder") }
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("logbook-merge-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let storage = ObjectStorage(folder: folder, existing: existing)
+    let output = try git(
+      ["merge-tree", "--write-tree", "-z", "--name-only", "--no-messages", head, tip], at: directory, acceptedStatus: 1, storage: storage)
+    let records = RepositoryContentsParser.paths(output)
+    guard let tree = records.first, RepositoryContentsParser.isHash(tree) else { throw RepositoryContentsParser.unreadable("merge") }
+    let conflicts = records.dropFirst().map { path in
+      let text = (try? git(["cat-file", "blob", "\(tree):\(path)"], at: directory, storage: storage)).map(ConflictedText.init)
+      return MergePreview.Conflict(path: path, placeCount: text.flatMap { $0.places.isEmpty ? nil : $0.places.count })
+    }
+    return MergePreview(commitCount: commits, fileCount: max(changed.count, conflicts.count), conflicts: conflicts)
   }
 }
