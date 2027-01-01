@@ -66,7 +66,7 @@ import Observation
   func shownSection(of offered: [Section]) -> Section { offered.contains(section) ? section : .history }
 
   /// What the branches, stashes and tags are about.
-  static func subject(of repository: RepositoryEntry) -> Subject { Subject(repository: repository.id) }
+  static func repositorySubject(of repository: RepositoryEntry) -> Subject { Subject(repository: repository.id) }
 
   /// Every checkout of a repository has the same history.
   static func historySubject(of place: RepositoryPlace, in repository: RepositoryEntry) -> Subject {
@@ -86,7 +86,9 @@ import Observation
   func loadBranches(of repository: RepositoryEntry, in workspaces: [WorkspaceRoot]) async {
     guard let path = repository.readablePath(preferring: repository.path) else { return branches.clear() }
     let (reader, defaultBranch) = (reader, repository.status?.defaultBranch)
-    await branches.load(Self.subject(of: repository)) { try reader.branches(at: path, in: workspaces, defaultBranch: defaultBranch) }
+    await branches.load(Self.repositorySubject(of: repository)) {
+      try reader.branches(at: path, in: workspaces, defaultBranch: defaultBranch)
+    }
   }
 }
 
@@ -102,13 +104,13 @@ extension RepositoryBrowser {
   private func loadStashes(of repository: RepositoryEntry, in workspaces: [WorkspaceRoot]) async {
     guard let path = repository.readablePath(preferring: repository.path) else { return stashes.clear() }
     let reader = reader
-    await stashes.load(Self.subject(of: repository)) { try reader.stashes(at: path, in: workspaces) }
+    await stashes.load(Self.repositorySubject(of: repository)) { try reader.stashes(at: path, in: workspaces) }
   }
 
   private func loadTags(of repository: RepositoryEntry, in workspaces: [WorkspaceRoot]) async {
     guard let path = repository.readablePath(preferring: repository.path) else { return tags.clear() }
     let reader = reader
-    await tags.load(Self.subject(of: repository)) { try reader.tags(at: path, in: workspaces) }
+    await tags.load(Self.repositorySubject(of: repository)) { try reader.tags(at: path, in: workspaces) }
   }
 }
 

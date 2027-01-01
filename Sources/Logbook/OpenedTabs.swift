@@ -98,7 +98,7 @@ package enum WindowTab: Hashable {
 
   func show(_ item: RepositoryOutline.Item, in repository: RepositoryEntry) {
     picked = item
-    if case .branch(let id) = item, browser.branches.value(for: RepositoryBrowser.subject(of: repository)) == nil {
+    if case .branch(let id) = item, browser.branches.value(for: RepositoryBrowser.repositorySubject(of: repository)) == nil {
       // It is shown as soon as the branches are read.
       browser.show(id, of: repository)
     } else if case .place(let place) = detail(in: repository) {
@@ -107,7 +107,7 @@ package enum WindowTab: Hashable {
   }
 
   func outline(of repository: RepositoryEntry) -> RepositoryOutline {
-    let subject = RepositoryBrowser.subject(of: repository)
+    let subject = RepositoryBrowser.repositorySubject(of: repository)
     return RepositoryOutline(
       repository: repository, branches: browser.branches.value(for: subject) ?? [], stashes: browser.stashes.value(for: subject) ?? [],
       tags: browser.tags.value(for: subject) ?? [], search: search)
@@ -125,7 +125,7 @@ package enum WindowTab: Hashable {
   }
 
   private func pickedDetail(in repository: RepositoryEntry) -> Detail? {
-    let subject = RepositoryBrowser.subject(of: repository)
+    let subject = RepositoryBrowser.repositorySubject(of: repository)
     return switch picked {
     case nil: nil
     case .checkout(let id): repository.checkouts.first { $0.id == id }.map { .place(.checkout($0)) }

@@ -136,7 +136,7 @@ private struct RepositoryTabSidebar: View {
   }
 
   private var failures: [String] {
-    let (browser, subject) = (tab.browser, RepositoryBrowser.subject(of: repository))
+    let (browser, subject) = (tab.browser, RepositoryBrowser.repositorySubject(of: repository))
     return [
       browser.branches.failure(for: subject).map { "Branches couldn’t be read. \($0)" },
       browser.stashes.failure(for: subject).map { "Stashes couldn’t be read. \($0)" },
