@@ -10,6 +10,7 @@ Notable changes to Logbook are recorded here. It was called Session Logbook up t
 - A repository opens in a tab of its own with a double-click. It has the checkouts, sessions, branches, stashes and tags of the repository in its sidebar, and shows the commits of a branch and everything they change compared with the default branch.
 - ⌘K searches repositories, worktrees, branches with unfinished work, sessions and commands, and opens what it finds in a tab.
 - The `logbook` command opens the repository or worktree of the current folder, or of another one, as a tab, and offers to add a repository that isn't listed.
+- There is one main window. After closing it, **Window → Logbook** or the command brings it back with the tabs it had.
 - **Rescan Workspaces** (⌘R) takes the place of **Refresh Logbook** and always scans again, however recent the last scan is.
 - A branch that is merged on `origin` and not pulled yet no longer counts as unclaimed work, in the app and in what the MCP server lists.
 - A scan reads several repositories at the same time, so a long list appears sooner.

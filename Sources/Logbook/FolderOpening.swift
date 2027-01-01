@@ -50,7 +50,7 @@ struct FolderOpening: ViewModifier {
   }
 
   func body(content: Content) -> some View {
-    content.onOpenURL { if $0.isFileURL { tabs.folder = $0 } }.handlesExternalEvents(preferring: ["*"], allowing: ["*"]).onChange(
+    content.onOpenURL { if $0.isFileURL { tabs.folder = $0 } }.onChange(
       of: Search(folder: tabs.folder, scan: model.scanRevision), initial: true
     ) { look() }.alert(
       unopened?.title ?? "", isPresented: Binding(get: { unopened != nil }, set: { if !$0 { unopened = nil } }), presenting: unopened

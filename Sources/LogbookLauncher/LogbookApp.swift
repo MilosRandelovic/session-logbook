@@ -27,7 +27,8 @@ import SwiftUI
   }
 
   var body: some Scene {
-    WindowGroup("Logbook") { appContent }.defaultSize(width: 1_240, height: 800).windowStyle(.hiddenTitleBar).commands {
+    // Only one, because two would save their opened tabs over each other.
+    Window("Logbook", id: "main") { appContent }.defaultSize(width: 1_240, height: 800).windowStyle(.hiddenTitleBar).commands {
       LogbookCommands(model: model)
     }
 
@@ -92,7 +93,6 @@ private struct LogbookCommands: Commands {
 
   var body: some Commands {
     CommandGroup(replacing: .appInfo) { Button("About Logbook") { openWindow(id: "about") } }
-    // Without a command for a new window: two of them would save their opened tabs over each other.
     CommandGroup(replacing: .newItem) {
       Button("Session Messages…") { openWindow(id: "messages") }
       Divider()
