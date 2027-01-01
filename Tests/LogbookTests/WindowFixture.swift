@@ -62,6 +62,33 @@ import SwiftUI
     _ = element(name)?.perform(#selector(NSAccessibilityProtocol.accessibilityPerformPress))
   }
 
+  /// Chooses from the menu that a secondary click on an element brings up, without showing the menu.
+  func choose(_ title: String, from name: String, file: StaticString = #filePath, line: UInt = #line) async throws {
+    // A row has its menu only after it was laid out.
+    try await waitUntil(file: file, line: line) { (self.menu(of: name)?.indexOfItem(withTitle: title) ?? -1) >= 0 }
+    guard let menu = menu(of: name) else { return }
+    menu.performActionForItem(at: menu.indexOfItem(withTitle: title))
+  }
+
+  private func menu(of name: String) -> NSMenu? {
+    let selector = NSSelectorFromString("accessibilityFrame")
+    guard let content = panel.contentView, let element = element(name) else { return nil }
+    let frame = unsafeBitCast(element.method(for: selector), to: (@convention(c) (NSObject, Selector) -> NSRect).self)(element, selector)
+    let location = panel.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY))
+    guard
+      let click = NSEvent.mouseEvent(
+        with: .rightMouseDown, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+        windowNumber: panel.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)
+    else { return nil }
+    // SwiftUI has the menus of its rows in the view around all of them.
+    var view = content.hitTest(content.convert(location, from: nil))
+    while let current = view {
+      if let menu = current.menu(for: click) { return menu }
+      view = current.superview
+    }
+    return nil
+  }
+
   func waitFor(_ name: String, file: StaticString = #filePath, line: UInt = #line) async throws {
     try await waitUntil(file: file, line: line) { self.element(name) != nil }
   }

@@ -41,6 +41,8 @@ struct RepositoriesView: View {
     }.onChange(of: model.repositories.map(\.id), initial: true) {
       // Something to look at from the start, and after the chosen repository left the configuration.
       if chosen == nil, let first = model.repositories.first { browser.show(first.path, of: first) }
+    }.sheet(isPresented: Binding(get: { model.cleanupPresentation != nil }, set: { if !$0 { model.dismissCleanup() } })) {
+      if let presentation = model.cleanupPresentation { CleanupSheet(model: model, presentation: presentation) }
     }
   }
 }

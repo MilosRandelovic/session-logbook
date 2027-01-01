@@ -140,6 +140,7 @@ struct RepositorySidebar: View {
     ).id(rowID(repository, repository.path)).contextMenu {
       pathActions(repository.path)
       Divider()
+      Button("Clean Up…") { model.showCleanup(.repository(repository.path)) }
       Button("Remove from Workspace") { model.removeRepository(repository) }
     }
     if !isCollapsed {
@@ -148,7 +149,13 @@ struct RepositorySidebar: View {
           worktree: worktree, repository: repository, date: model.activityEvaluationDate,
           isSelected: browser.subject == .init(repository: repository.id, checkout: worktree.id),
           select: { select(worktree.id, of: repository) }
-        ).id(rowID(repository, worktree.id)).contextMenu { pathActions(worktree.id) }
+        ).id(rowID(repository, worktree.id)).contextMenu {
+          pathActions(worktree.id)
+          Divider()
+          Button("Clean Up…") {
+            model.showCleanup(.entry(repository: repository.path, branch: worktree.status.branch, worktreePath: worktree.id))
+          }
+        }
       }
     }
   }

@@ -139,6 +139,20 @@ import XCTest
     XCTAssertNil(window.element("Add new"))
   }
 
+  func testOffersToCleanUpARepositoryAndASingleWorktree() async throws {
+    open()
+    try await window.choose("Clean Up…", from: row("library"))
+    XCTAssertEqual(model.cleanupPresentation?.scope, .repository(path("library")))
+    try await waitUntil { self.window.panel.attachedSheet != nil }
+    model.dismissCleanup()
+    try await waitUntil { self.window.panel.attachedSheet == nil }
+    try await window.choose("Clean Up…", from: "worktree-\(work)")
+    try await waitUntil { !self.model.cleanupCandidates.isEmpty }
+    XCTAssertEqual(model.cleanupCandidates.compactMap(\.path), [work])
+    model.dismissCleanup()
+    try await waitUntil { self.window.panel.attachedSheet == nil }
+  }
+
   func testSaysWhyARepositoryHasNothingToShow() async throws {
     try FileManager.default.removeItem(at: root.appendingPathComponent("library"))
     await model.rescan()
