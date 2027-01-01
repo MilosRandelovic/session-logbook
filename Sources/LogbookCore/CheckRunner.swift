@@ -29,9 +29,9 @@ public struct CheckRun: Codable, Equatable, Sendable {
 
   public let checkout: String
   /// The commit that was checked out.
-  public let head: String
+  public var head: String
   /// How many files had uncommitted changes. Nil when that wasn’t known.
-  public let changeCount: Int?
+  public var changeCount: Int?
   public let startedAt: Date
   public var results: [Result]
 

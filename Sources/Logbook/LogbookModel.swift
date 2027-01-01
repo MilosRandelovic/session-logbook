@@ -210,7 +210,7 @@ struct CleanupPresentation: Identifiable {
       if message.recipient.harness == WakeHarness.codex.rawValue { try store.deliverCodexMessage(message, queue: queueCodex) }
     }
     reviews = ReviewModel(store: store, notify: notify)
-    checks = CheckModel(store: store, runner: checkRunner, now: runtime.now, notify: notify)
+    checks = CheckModel(store: store, reader: RepositoryReader(runtime: runtime), runner: checkRunner, now: runtime.now, notify: notify)
     self.configuration = configuration
     self.findRepositories = findRepositories
     self.reviewService = reviewService

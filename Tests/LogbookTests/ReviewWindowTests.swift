@@ -318,6 +318,21 @@ final class ReviewWindowTests: RepositoryWindowTestCase {
     try await waitUntil { self.model.checks.confirmation?.commands == ["echo three"] }
   }
 
+  func testTheResultIsAboutTheCommitThatIsCheckedOutWhenTheyStart() async throws {
+    try await setChecks(["true"])
+    let checkout = try XCTUnwrap(model.repositories.first { $0.path == app }?.checkouts.first { $0.id == work })
+    try commit("newer\n", to: "a.txt", "Newer", at: work)
+    try Data().write(to: URL(fileURLWithPath: work).appendingPathComponent("new.txt"))
+    preferences.set([entry("app").id: ["true"]], forKey: CheckModel.approvalKey)
+    await model.checks.request(["true"], in: checkout, of: entry("app"), workspaces: model.workspaces, preferences: preferences)?.value
+    let head = GitOutput.line(from: try fixtureGit(["rev-parse", "HEAD"], at: URL(fileURLWithPath: work)))
+    let changes = try RepositoryReader(runtime: fixtureRuntime).changes(at: work, in: model.workspaces)
+    XCTAssertEqual(try store.checkRun(in: work)?.head, head)
+    XCTAssertEqual(try store.checkRun(in: work)?.changeCount, changes.count)
+    await model.checks.request(["true"], in: checkout, of: entry("app"), workspaces: [], preferences: preferences)?.value
+    XCTAssertEqual(model.checks.runs[work]?.failures.count, 1, "Nobody can say what they would be about")
+  }
+
   func testStopsTheChecks() async throws {
     try await setChecks(["echo started; sleep 300", "echo never"])
     preferences.set([entry("app").id: ["echo started; sleep 300", "echo never"]], forKey: CheckModel.approvalKey)

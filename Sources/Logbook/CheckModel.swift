@@ -18,16 +18,18 @@ import Observation
   private(set) var running: Set<String> = []
   @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
   private let store: LogbookStore
+  private let reader: RepositoryReader
   private let runner: CheckRunner
   private let now: @Sendable () -> Date
   private let notify: @Sendable (_ message: SessionMessage) throws -> Void
   nonisolated static let approvalKey = "approvedChecks"
 
   init(
-    store: LogbookStore, runner: CheckRunner, now: @escaping @Sendable () -> Date,
+    store: LogbookStore, reader: RepositoryReader, runner: CheckRunner, now: @escaping @Sendable () -> Date,
     notify: @escaping @Sendable (_ message: SessionMessage) throws -> Void
   ) {
     self.store = store
+    self.reader = reader
     self.runner = runner
     self.now = now
     self.notify = notify
@@ -79,14 +81,32 @@ import Observation
     runs[path] = CheckRun(
       checkout: path, head: checkout.status.head, changeCount: checkout.status.changes?.count, startedAt: now(), commands: commands)
     let task = Task {
-      await save(path)
-      for index in commands.indices { await run(index, in: path, workspaces: workspaces) }
+      if await readSubject(of: path, in: workspaces) {
+        await save(path)
+        for index in commands.indices { await run(index, in: path, workspaces: workspaces) }
+      }
       await save(path)
       running.remove(path)
       tasks[path] = nil
     }
     tasks[path] = task
     return task
+  }
+
+  /// What is checked out when they start. The last scan can be from before the newest commit, and the result would be about another one.
+  private func readSubject(of path: String, in workspaces: [WorkspaceRoot]) async -> Bool {
+    do {
+      let (head, changeCount) = try await ownedBackgroundTask(priority: .userInitiated) { [reader] in
+        (try reader.head(at: path, in: workspaces), try reader.changes(at: path, in: workspaces).count)
+      }
+      runs[path]?.head = head ?? ""
+      runs[path]?.changeCount = changeCount
+      return true
+    } catch {
+      let outcome: CheckRun.Outcome = error is CancellationError ? .stopped : .failed(error.localizedDescription)
+      for index in runs[path]?.results.indices ?? 0..<0 { runs[path]?.results[index].outcome = outcome }
+      return false
+    }
   }
 
   private func run(_ index: Int, in path: String, workspaces: [WorkspaceRoot]) async {

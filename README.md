@@ -191,7 +191,7 @@ Nothing you write reaches the session before you press **Send Comments**. They a
 
 ### Run the checks
 
-A checkout has **Checks** when the configuration file lists some for its repository. **Run Checks** runs them there one after another with your login shell, and shows what each printed, beginning with the first that failed. A check that goes on for longer than an hour is ended. Because they are commands, Logbook shows them and asks before it runs them for the first time, and again whenever they change. Agents can't start them, but they can read how the last run went, and **Send Output** puts what a failed check printed in a session's inbox.
+A checkout has **Checks** when the configuration file lists some for its repository. **Run Checks** runs them there one after another with your login shell, and shows what each printed, beginning with the first that failed. The result names the commit that was checked out when they started. A check that goes on for longer than an hour is ended. Because they are commands, Logbook shows them and asks before it runs them for the first time, and again whenever they change. Agents can't start them, but they can read how the last run went, and **Send Output** puts what a failed check printed in a session's inbox.
 
 ### Stashes
 

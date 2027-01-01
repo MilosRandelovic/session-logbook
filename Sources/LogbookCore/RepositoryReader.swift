@@ -59,11 +59,14 @@ public struct RepositoryReader: Sendable {
   }
 
   /// The commit that is checked out now. Nil before the first one.
-  public func lastCommit(at path: String, in workspaces: [WorkspaceRoot]) throws -> CommitDetails? {
+  public func head(at path: String, in workspaces: [WorkspaceRoot]) throws -> String? {
     let arguments = ["rev-parse", "--verify", "--quiet", "HEAD"]
-    guard let head = try read(path, in: workspaces, { try GitOutput.line(from: git(arguments, at: $0, acceptedStatus: 1)) }), !head.isEmpty
-    else { return nil }
-    return try details(of: head, at: path, in: workspaces)
+    let head = try read(path, in: workspaces) { try GitOutput.line(from: git(arguments, at: $0, acceptedStatus: 1)) }
+    return head?.isEmpty == false ? head : nil
+  }
+
+  public func lastCommit(at path: String, in workspaces: [WorkspaceRoot]) throws -> CommitDetails? {
+    try head(at: path, in: workspaces).map { try details(of: $0, at: path, in: workspaces) }
   }
 
   public func difference(of file: ChangedFile, fromCommit commit: String, at path: String, in workspaces: [WorkspaceRoot]) throws
