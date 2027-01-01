@@ -120,7 +120,9 @@ private struct WorkspaceForm: View {
     }
   }
 
-  private func set(_ setting: ConfigurationEdit.WorkspaceSetting) -> Bool { model.perform(.setWorkspace(workspace.name, setting)) }
+  @discardableResult private func set(_ setting: ConfigurationEdit.WorkspaceSetting) -> Task<Bool, Never> {
+    model.perform(.setWorkspace(workspace.name, setting))
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
@@ -128,7 +130,7 @@ private struct WorkspaceForm: View {
       SettingRow("Folder") {
         CommittedField("Folder", text: workspace.root) { set(.root($0)) }
         Button("Choose…") {
-          if let folder = chooseFolder(title: "Workspace Folder", prompt: "Choose") { _ = set(.root(folder.path.abbreviatedPath)) }
+          if let folder = chooseFolder(title: "Workspace Folder", prompt: "Choose") { set(.root(folder.path.abbreviatedPath)) }
         }
       }
       Divider().padding(.vertical, 2)
@@ -197,11 +199,12 @@ private struct CommittedField: View {
   let title: String
   let text: String
   let prompt: String
-  let commit: (_ text: String) -> Bool
+  let commit: (_ text: String) -> Task<Bool, Never>
   @State private var draft: String
+  @State private var saving: String?
   @FocusState private var isFocused: Bool
 
-  init(_ title: String, text: String, prompt: String = "", commit: @escaping (_ text: String) -> Bool) {
+  init(_ title: String, text: String, prompt: String = "", commit: @escaping (_ text: String) -> Task<Bool, Never>) {
     self.title = title
     self.text = text
     self.prompt = prompt
@@ -211,19 +214,30 @@ private struct CommittedField: View {
 
   var body: some View {
     TextField(title, text: $draft, prompt: Text(prompt)).labelsHidden().textFieldStyle(.roundedBorder).focused($isFocused).onSubmit(save)
-      .onChange(of: isFocused) { _, focused in if !focused { save() } }.onChange(of: text) { _, value in draft = value }.accessibilityLabel(
-        title)
+      .onChange(of: isFocused) { _, focused in if !focused { save() } }.onChange(of: text) { previous, value in
+        // Text typed since the value was handed over to be saved stays.
+        if [previous, saving].contains(trimmedDraft) { draft = value }
+      }.accessibilityLabel(title)
   }
 
+  private var trimmedDraft: String { draft.trimmingCharacters(in: .whitespaces) }
+
   private func save() {
-    let value = draft.trimmingCharacters(in: .whitespaces)
-    if value != text { _ = commit(value) }
+    let value = trimmedDraft
+    // Return and then leaving the field would otherwise save one value twice.
+    guard value != text, value != saving else { return }
+    saving = value
+    let change = commit(value)
+    Task {
+      _ = await change.value
+      if saving == value { saving = nil }
+    }
   }
 }
 
 private struct BranchTokens: View {
   let branches: [String]
-  let commit: (_ branches: [String]) -> Bool
+  let commit: (_ branches: [String]) -> Task<Bool, Never>
   @State private var isAdding = false
   @State private var name = ""
 
@@ -247,7 +261,9 @@ private struct BranchTokens: View {
       TextField("Branch name", text: $name).textFieldStyle(.roundedBorder).frame(width: 200).padding(12).onSubmit {
         let branch = name.trimmingCharacters(in: .whitespaces)
         guard !branch.isEmpty else { return }
-        if branches.contains(branch) || commit(branches + [branch]) {
+        let change = branches.contains(branch) ? nil : commit(branches + [branch])
+        Task {
+          guard await change?.value ?? true else { return }
           name = ""
           isAdding = false
         }
@@ -267,7 +283,7 @@ private struct RepositoryRow: View {
   @State private var isEnteringRemote = false
   @State private var isAddingCheck = false
 
-  private func set(_ setting: ConfigurationEdit.RepositorySetting) -> Bool {
+  @discardableResult private func set(_ setting: ConfigurationEdit.RepositorySetting) -> Task<Bool, Never> {
     model.perform(.setRepository(repository.name, in: workspace.name, setting))
   }
 
@@ -341,7 +357,7 @@ private struct RepositoryRow: View {
             return set(.checks(checks))
           }
           Button {
-            _ = set(.checks(repository.checks.filter { $0 != check }))
+            set(.checks(repository.checks.filter { $0 != check }))
           } label: {
             Image(systemName: "minus.circle")
           }.buttonStyle(.borderless).accessibilityLabel("Remove check \(check)")
@@ -350,9 +366,9 @@ private struct RepositoryRow: View {
       SettingRow(repository.checks.isEmpty ? "Checks" : "") {
         if isAddingCheck {
           CommittedField("New check", text: "", prompt: "make test") { value in
-            let isSaved = set(.checks(repository.checks + [value]))
-            if isSaved { isAddingCheck = false }
-            return isSaved
+            let change = set(.checks(repository.checks + [value]))
+            Task { if await change.value { isAddingCheck = false } }
+            return change
           }
         } else {
           Button("Add a Command") { isAddingCheck = true }
@@ -376,14 +392,14 @@ private struct RepositoryRow: View {
     } set: { source in
       isEnteringRemote = false
       switch source {
-      case .workspace: _ = set(.remote(nil))
-      case .none: _ = set(.remote(.noRemote))
+      case .workspace: set(.remote(nil))
+      case .none: set(.remote(.noRemote))
       case .own:
         // Its own address starts as the one it has now. Without one there is nothing to save until the user types it.
         if let remote = workspace.remote(for: repository) {
-          _ = set(.remote(.address(remote)))
+          set(.remote(.address(remote)))
         } else {
-          if repository.remote != nil { _ = set(.remote(nil)) }
+          if repository.remote != nil { set(.remote(nil)) }
           isEnteringRemote = true
         }
       }
@@ -394,7 +410,7 @@ private struct RepositoryRow: View {
     Binding {
       repository.protectedBranches == nil ? .workspace : .own
     } set: {
-      _ = set(.protectedBranches($0 == .own ? workspace.protectedBranches : nil))
+      set(.protectedBranches($0 == .own ? workspace.protectedBranches : nil))
     }
   }
 }
@@ -406,6 +422,7 @@ private struct AddRepositoriesSheet: View {
   @State private var found: [String] = []
   @State private var chosen: Set<String> = []
   @State private var name = ""
+  @State private var isSaving = false
 
   private var names: [String] {
     let typed = name.trimmingCharacters(in: .whitespaces)
@@ -436,8 +453,14 @@ private struct AddRepositoriesSheet: View {
         }
         Spacer()
         Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-        Button("Add") { if model.perform(.addRepositories(names, to: workspace.name)) { dismiss() } }.keyboardShortcut(.defaultAction)
-          .disabled(names.isEmpty)
+        Button("Add") {
+          isSaving = true
+          let change = model.perform(.addRepositories(names, to: workspace.name))
+          Task {
+            if await change.value { dismiss() }
+            isSaving = false
+          }
+        }.keyboardShortcut(.defaultAction).disabled(names.isEmpty || isSaving)
       }
     }.padding(20).frame(width: 440, height: 420).task { found = await model.unlistedRepositories(in: workspace) }
   }

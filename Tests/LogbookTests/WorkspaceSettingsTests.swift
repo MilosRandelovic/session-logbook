@@ -19,8 +19,11 @@ import XCTest
     LogbookStore(runtime: fixtureRuntime, databaseURL: directory.appendingPathComponent("logbook.sqlite3"))
   }
 
-  private func makeModel(found: [String] = ["listed", "new"], changed: @escaping @MainActor () async -> Void = {}) -> WorkspaceSettingsModel
-  { WorkspaceSettingsModel(store: store, configuration: configuration, findRepositories: { _ in found }, changed: changed) }
+  private func makeModel(
+    found: [String] = ["listed", "new"], store: LogbookStore? = nil, changed: @escaping @MainActor () async -> Void = {}
+  ) -> WorkspaceSettingsModel {
+    WorkspaceSettingsModel(store: store ?? self.store, configuration: configuration, findRepositories: { _ in found }, changed: changed)
+  }
 
   private func write(_ text: String) throws { try Data(text.utf8).write(to: configuration.fileURL, options: .atomic) }
 
@@ -50,32 +53,102 @@ import XCTest
     XCTAssertEqual(linked.errorMessage, "“code” uses the same folder as another workspace.")
   }
 
-  func testRenamingKeepsTheSelectionAndARefusedChangeSaysWhyAndKeepsTheFile() throws {
+  func testRenamingKeepsTheSelectionAndARefusedChangeSaysWhyAndKeepsTheFile() async throws {
     try write("version: 1\nworkspaces:\n  - name: a\n    root: ~/a\n  - name: b\n    root: ~/b\n")
     let model = makeModel()
     model.load()
     model.selectedName = "b"
-    XCTAssertTrue(model.perform(.setWorkspace("b", .name("c"))))
+    let isRenamed = await model.perform(.setWorkspace("b", .name("c"))).value
+    XCTAssertTrue(isRenamed)
     XCTAssertEqual(model.selected?.name, "c")
     let saved = try configuration.readText()
-    XCTAssertFalse(model.perform(.setWorkspace("c", .name("a"))))
+    let isNamedLikeAnother = await model.perform(.setWorkspace("c", .name("a"))).value
+    XCTAssertFalse(isNamedLikeAnother)
     XCTAssertEqual(model.errorMessage, "Two workspaces are named “a”.")
     XCTAssertEqual(try configuration.readText(), saved)
-    XCTAssertTrue(model.perform(.setWorkspace("c", .root("~/c"))))
+    let isMoved = await model.perform(.setWorkspace("c", .root("~/c"))).value
+    XCTAssertTrue(isMoved)
     XCTAssertNil(model.errorMessage)
   }
 
-  func testAChangeMadeElsewhereIsLoadedInsteadOfOverwritten() throws {
+  /// A model whose first save waits for the store until the gate is opened.
+  private func makeWaitingModel() -> (WorkspaceSettingsModel, StoreConnectionGate) {
+    let gate = StoreConnectionGate(runtime: fixtureRuntime)
+    gate.arm()
+    let store = LogbookStore(
+      runtime: fixtureRuntime, databaseURL: directory.appendingPathComponent("logbook.sqlite3"),
+      testHooks: LogbookStoreTestHooks(connectionPrepared: { _ in gate.pauseIfArmed() }))
+    return (makeModel(store: store), gate)
+  }
+
+  func testAChangeMadeWhileAnotherIsSavedIsRefusedInsteadOfUndoingIt() async throws {
+    try write("version: 1\nworkspaces:\n  - name: a\n    root: ~/a\n    defaults:\n      protected: [main, old, older]\n")
+    let (model, gate) = makeWaitingModel()
+    defer { gate.resume.signal() }
+    model.load()
+    let first = model.perform(.setWorkspace("a", .protectedBranches(["main", "older"])))
+    try await waitUntil { gate.didEnter }
+    let second = model.perform(.setWorkspace("a", .protectedBranches(["main", "old"])))
+    gate.resume.signal()
+    let results = await [first.value, second.value]
+    XCTAssertEqual(results, [true, false])
+    XCTAssertEqual(model.selected?.protectedBranches, ["main", "older"])
+    XCTAssertEqual(try configuration.read(), model.document)
+    XCTAssertTrue(model.errorMessage?.contains("make your change once more") == true, model.errorMessage ?? "no message")
+  }
+
+  func testWhatTheUserDoesWhileAChangeIsSavedStays() async throws {
+    try write("version: 1\nworkspaces:\n  - name: a\n    root: ~/a\n  - name: b\n    root: ~/b\n")
+    let (model, gate) = makeWaitingModel()
+    defer { gate.resume.signal() }
+    model.load()
+    model.selectedName = "b"
+    let rename = model.perform(.setWorkspace("b", .name("c")))
+    try await waitUntil { gate.didEnter }
+    model.selectedName = "a"
+    model.showCode()
+    model.code += "# typed\n"
+    let typed = model.code
+    gate.resume.signal()
+    let isRenamed = await rename.value
+    XCTAssertTrue(isRenamed)
+    XCTAssertEqual(model.selected?.name, "a")
+    XCTAssertEqual(model.code, typed)
+    XCTAssertTrue(model.hasUnsavedCode)
+  }
+
+  func testTextTypedWhileTheCodeIsSavedStaysUnsaved() async throws {
+    try write("version: 1\nworkspaces:\n  - name: a\n    root: ~/a\n")
+    let (model, gate) = makeWaitingModel()
+    defer { gate.resume.signal() }
+    model.load()
+    model.showCode()
+    model.code += "# first\n"
+    let first = model.code
+    let save = model.saveCode()
+    let repeated = model.saveCode()
+    try await waitUntil { gate.didEnter }
+    model.code += "# second\n"
+    gate.resume.signal()
+    let results = await [save.value, repeated.value]
+    XCTAssertEqual(results, [true, true], "Saving the same text twice is not a change made elsewhere")
+    XCTAssertEqual(try configuration.readText(), first)
+    XCTAssertEqual(model.code, first + "# second\n")
+    XCTAssertTrue(model.hasUnsavedCode)
+  }
+
+  func testAChangeMadeElsewhereIsLoadedInsteadOfOverwritten() async throws {
     try write("version: 1\nworkspaces:\n  - name: a\n    root: ~/a\n")
     let model = makeModel()
     model.load()
     try write("version: 1\nworkspaces:\n  - name: elsewhere\n    root: ~/a\n")
-    XCTAssertFalse(model.perform(.setWorkspace("a", .root("~/b"))))
+    let isSaved = await model.perform(.setWorkspace("a", .root("~/b"))).value
+    XCTAssertFalse(isSaved)
     XCTAssertTrue(model.errorMessage?.contains("changed elsewhere") == true)
     XCTAssertEqual(model.workspaces.map(\.name), ["elsewhere"])
   }
 
-  func testAFileThatCannotBeReadOpensAsCodeUntilItIsCorrected() throws {
+  func testAFileThatCannotBeReadOpensAsCodeUntilItIsCorrected() async throws {
     try write("version: 1\nworkspaces: a\n")
     let model = makeModel()
     model.load()
@@ -85,12 +158,12 @@ import XCTest
     model.showForm()
     XCTAssertTrue(model.isEditingCode)
     model.code = "version: 1\nworkspaces:\n  - name: a\n"
-    model.saveCode()
+    _ = await model.saveCode().value
     XCTAssertEqual(model.errorMessage, "Line 3: “root” is missing.")
     model.load()
     XCTAssertEqual(model.code, "version: 1\nworkspaces:\n  - name: a\n", "Returning to the window keeps unsaved text")
     model.code += "    root: ~/a\n"
-    model.saveCode()
+    _ = await model.saveCode().value
     XCTAssertNil(model.errorMessage)
     model.showForm()
     XCTAssertFalse(model.isEditingCode)
@@ -113,7 +186,7 @@ import XCTest
     XCTAssertFalse(model.isEditingCode)
   }
 
-  func testCodeKeepsWhatWasTypedWhenTheFileChangedElsewhere() throws {
+  func testCodeKeepsWhatWasTypedWhenTheFileChangedElsewhere() async throws {
     let typed = "version: 1\nworkspaces:\n  - name: typed\n    root: ~/a\n"
     let elsewhere = "version: 1\nworkspaces:\n  - name: elsewhere\n    root: ~/a\n"
     for isReplacing in [true, false] {
@@ -123,11 +196,11 @@ import XCTest
       model.showCode()
       model.code = typed
       try write(elsewhere)
-      model.saveCode()
+      _ = await model.saveCode().value
       XCTAssertTrue(model.errorMessage?.contains("isn’t saved yet") == true, model.errorMessage ?? "no message")
       XCTAssertEqual(model.code, typed)
       XCTAssertEqual(try configuration.readText(), elsewhere)
-      if isReplacing { model.saveCode() } else { model.revertCode() }
+      if isReplacing { _ = await model.saveCode().value } else { model.revertCode() }
       XCTAssertNil(model.errorMessage)
       XCTAssertEqual(model.code, isReplacing ? typed : elsewhere)
       XCTAssertEqual(try configuration.readText(), model.code)
@@ -191,9 +264,9 @@ import XCTest
     try await press("own")
     try await waitUntil { element("Repository remote") != nil && element("Check") != nil }
     try await press("Remove check make test")
-    XCTAssertEqual(try workspace().repositories.last?.checks, [])
+    try await waitUntil { (try? workspace().repositories.last?.checks) == [] }
     try await press("Stop protecting old")
-    XCTAssertEqual(try workspace().protectedBranches, ["main"])
+    try await waitUntil { (try? workspace().protectedBranches) == ["main"] }
 
     try await press("Add Repositories")
     try await waitUntil { panel.attachedSheet != nil }
