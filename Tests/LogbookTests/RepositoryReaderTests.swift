@@ -480,7 +480,7 @@ final class RepositoryReaderTests: XCTestCase {
     defer { fixture.remove() }
     let at = fixture.repository
     let compare: (_ head: String) throws -> Comparison = {
-      try fixture.reader.comparison(of: $0, with: "main", at: at.path, in: [fixture.workspace])
+      try fixture.reader.comparison(of: $0, with: "main", at: at.path, in: [fixture.workspace], limit: 2)
     }
     try fixture.write("by someone else\n", to: "theirs.txt")
     let remote = try fixture.commit("Theirs")
@@ -502,12 +502,28 @@ final class RepositoryReaderTests: XCTestCase {
     let difference = try fixture.reader.difference(
       of: comparison.files[1], from: comparison.base, to: head, at: at.path, in: [fixture.workspace])
     XCTAssertEqual(numbered(difference), [". 1 +mine"])
-    XCTAssertEqual(try compare(remote).files, [])
+    XCTAssertEqual(comparison.commits.map(\.subject), ["Mine"])
+    XCTAssertEqual([comparison.ahead, comparison.behind], [1, 0])
+    let same = try compare(remote)
+    XCTAssertEqual(same.files, [])
+    XCTAssertEqual(same.commits, [])
+    XCTAssertEqual([same.ahead, same.behind], [0, 0])
+
+    for subject in ["Second", "Third"] { try fixture.commit(subject) }
+    let latest = try compare(fixture.hash("HEAD"))
+    XCTAssertEqual(latest.commits.map(\.subject), ["Third", "Second"], "No more than asked for")
+    XCTAssertEqual([latest.ahead, latest.behind], [3, 0], "All of them")
+    try runGit(["checkout", "-q", "main"], at: at)
+    try fixture.commit("Only here")
+    try runGit(["checkout", "-q", "work"], at: at)
+    let behind = try compare(head)
+    XCTAssertEqual([behind.ahead, behind.behind], [1, 1], "What is only on the default branch here counts as well")
+    XCTAssertEqual(behind.commits.map(\.subject), ["Mine"])
 
     try runGit(["checkout", "-q", "--orphan", "apart"], at: at)
     let apart = try fixture.commit("Apart")
     XCTAssertThrowsError(try compare(apart)) { XCTAssertTrue($0.localizedDescription.contains("no commit in common with main"), "\($0)") }
-    XCTAssertThrowsError(try fixture.reader.comparison(of: apart, with: "gone", at: at.path, in: [fixture.workspace])) {
+    XCTAssertThrowsError(try fixture.reader.comparison(of: apart, with: "gone", at: at.path, in: [fixture.workspace], limit: 2)) {
       XCTAssertTrue($0.localizedDescription.contains("no branch gone"), "\($0)")
     }
     for hash in ["HEAD", "--output=x"] {

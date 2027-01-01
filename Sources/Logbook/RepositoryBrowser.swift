@@ -36,7 +36,7 @@ import Observation
 
   private(set) var historyLimit = RepositoryBrowser.historyPage
   private let reader: RepositoryReader
-  static let historyPage = 200
+  nonisolated static let historyPage = 200
 
   init(reader: RepositoryReader) {
     self.reader = reader
@@ -118,8 +118,8 @@ extension RepositoryBrowser {
   struct Contents: Equatable, Sendable {
     /// Only for a commit.
     var commit: CommitDetails?
-    /// Only for a comparison: the commit it starts from.
-    var base: String?
+    /// Only for a comparison with the default branch.
+    var comparison: Comparison?
     let files: [ChangedFile]
   }
 
@@ -155,8 +155,9 @@ extension RepositoryBrowser {
         return Contents(commit: details, files: details.files)
       case .workingTree(let path): return Contents(files: try reader.changes(at: path, in: workspaces))
       case .comparison(let head, let defaultBranch, let path):
-        let comparison = try reader.comparison(of: head, with: defaultBranch, at: path, in: workspaces)
-        return Contents(base: comparison.base, files: comparison.files)
+        let comparison = try reader.comparison(
+          of: head, with: defaultBranch, at: path, in: workspaces, limit: RepositoryBrowser.historyPage)
+        return Contents(comparison: comparison, files: comparison.files)
       case .stash(let stash, let path): return Contents(files: try reader.files(of: stash, at: path, in: workspaces))
       }
     }
@@ -164,7 +165,7 @@ extension RepositoryBrowser {
 
   func loadDifference(in workspaces: [WorkspaceRoot]) async {
     guard let source = contents.subject, let file else { return difference.clear() }
-    let (reader, base) = (reader, contents.value?.base)
+    let (reader, base) = (reader, contents.value?.comparison?.base)
     await difference.load(FileSubject(source: source, file: file.id)) {
       switch source {
       case .commit(let commit, let path): try reader.difference(of: file, fromCommit: commit, at: path, in: workspaces)

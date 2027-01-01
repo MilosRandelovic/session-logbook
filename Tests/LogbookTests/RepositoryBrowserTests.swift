@@ -304,9 +304,10 @@ final class HistoryTableTests: XCTestCase {
     XCTAssertEqual(browser.history.value?.commits.map(\.subject), ["Initial commit"], "It is no part of what is checked out")
 
     await browser.compared.load(.comparison(side.head, with: "main", at: repository.path), in: model.workspaces)
-    XCTAssertEqual(
-      browser.compared.contents.value,
-      .init(base: main.status.head, files: [ChangedFile(path: "first", kind: .added, lines: .init(added: 1, removed: 0))]))
+    let contents = try XCTUnwrap(browser.compared.contents.value)
+    XCTAssertEqual(contents.comparison?.base, main.status.head)
+    XCTAssertEqual(contents.comparison?.commits.map(\.id), [side.head])
+    XCTAssertEqual(contents.files, [ChangedFile(path: "first", kind: .added, lines: .init(added: 1, removed: 0))])
     await browser.compared.loadDifference(in: model.workspaces)
     XCTAssertEqual(browser.compared.difference.value, .text([.init(heading: "", lines: [.init(kind: .added, text: "new", newNumber: 1)])]))
   }

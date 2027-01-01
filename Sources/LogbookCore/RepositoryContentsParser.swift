@@ -272,5 +272,5 @@ enum RepositoryContentsParser {
     return (start, count)
   }
 
-  private static func unreadable(_ subject: String) -> LogbookError { .invalid("Git returned a \(subject) that Logbook can’t read.") }
+  static func unreadable(_ subject: String) -> LogbookError { .invalid("Git returned a \(subject) that Logbook can’t read.") }
 }

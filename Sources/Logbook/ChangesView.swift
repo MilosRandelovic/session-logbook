@@ -29,7 +29,7 @@ struct ChangesView: View {
 
   var body: some View {
     Group {
-      if let contents = browser.contents.value, contents.files.isEmpty, contents.commit == nil {
+      if let contents = browser.contents.value, contents.files.isEmpty, contents.commit == nil, commits.isEmpty {
         nothing.frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {
         SplitLayout(axis: .horizontal, name: "files", initialLength: 300, range: 220...640, preferences: preferences) {
@@ -42,10 +42,13 @@ struct ChangesView: View {
       await browser.load(source, in: workspaces)
     }.task(
       id: DifferenceKey(
-        source: browser.contents.subject, file: browser.file, base: browser.contents.value?.base,
+        source: browser.contents.subject, file: browser.file, base: browser.contents.value?.comparison?.base,
         revision: browser.contents.subject?.canChange == true ? revision : 0)
     ) { await browser.loadDifference(in: workspaces) }
   }
+
+  /// Those that a comparison is about. They can undo each other, and then no file is left.
+  private var commits: [Commit] { browser.contents.value?.comparison?.commits ?? [] }
 
   @ViewBuilder private var nothing: some View {
     if case .comparison(_, let defaultBranch, _) = browser.contents.subject {
@@ -62,10 +65,15 @@ struct ChangesView: View {
     } else if let contents = browser.contents.value {
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 1) {
-          if let commit = contents.commit { CommitMessage(commit: commit, date: date) } else { listHeading(contents.files.count) }
+          if let commit = contents.commit {
+            CommitMessage(commit: commit, date: date)
+          } else {
+            listHeading(heading, contents.files.count == 1 ? "1 file" : "\(contents.files.count) files")
+          }
           ForEach(contents.files) { file in
             ChangedFileRow(file: file, isSelected: browser.file?.id == file.id) { browser.pickedFile = file.id }
           }
+          if let comparison = contents.comparison, comparison.ahead > 0 { commits(of: comparison) }
         }.padding(8)
       }
     } else {
@@ -73,12 +81,19 @@ struct ChangesView: View {
     }
   }
 
-  private func listHeading(_ count: Int) -> some View {
+  private func listHeading(_ title: String, _ count: String) -> some View {
     HStack {
-      Text(heading).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
+      Text(title).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
       Spacer()
-      Text(count == 1 ? "1 file" : "\(count) files").foregroundStyle(.secondary)
+      Text(count).foregroundStyle(.secondary)
     }.font(.callout).padding(.horizontal, 6).padding(.vertical, 6)
+  }
+
+  @ViewBuilder private func commits(of comparison: Comparison) -> some View {
+    listHeading("Commits on this branch", "\(comparison.ahead)").padding(.top, 8)
+    ForEach(comparison.commits) { CommitRow(commit: $0) }
+    let older = comparison.ahead - comparison.commits.count
+    if older > 0 { Text("\(older) older in History").font(.callout).foregroundStyle(.secondary).padding(6) }
   }
 
   private var difference: some View {
@@ -126,6 +141,24 @@ private struct CommitMessage: View {
         .caption
       ).foregroundStyle(.secondary).help("\(commit.authorEmail)\n\(commit.id)")
     }.textSelection(.enabled).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(6)
+  }
+}
+
+private struct CommitRow: View {
+  let commit: Commit
+
+  var body: some View {
+    HStack(spacing: 9) {
+      Image(systemName: "smallcircle.filled.circle").imageScale(.small).foregroundStyle(.secondary).frame(width: 14).accessibilityHidden(
+        true)
+      VStack(alignment: .leading, spacing: 2) {
+        Text(commit.subject).fontWeight(.medium)
+        Text("\(commit.authoredAt.formatted(date: .abbreviated, time: .shortened)), \(String(commit.id.prefix(7)))").font(.callout)
+          .foregroundStyle(.secondary)
+      }.lineLimit(1)
+      Spacer(minLength: 0)
+    }.padding(.horizontal, 6).padding(.vertical, 4).help(commit.subject).accessibilityElement(children: .combine).accessibilityIdentifier(
+      "ahead-\(commit.id)")
   }
 }
 

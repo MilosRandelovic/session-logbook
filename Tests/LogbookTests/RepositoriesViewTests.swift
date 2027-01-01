@@ -36,6 +36,23 @@ import XCTest
     try await window.waitFor("Nothing to Commit")
   }
 
+  func testShowsWhatABranchHasThatTheDefaultBranchLacks() async throws {
+    let (main, worktree) = (root.appendingPathComponent("app"), root.appendingPathComponent("app-work"))
+    for subject in ["Mine", "Mine too"] { try runGit(["commit", "-q", "--allow-empty", "-m", subject], at: worktree) }
+    let heads = try ["HEAD", "HEAD~1"].map { GitOutput.line(from: try fixtureGit(["rev-parse", $0], at: worktree)) ?? "" }
+    await model.rescan()
+    open()
+    try await window.press("worktree-\(work)")
+    browser.section = .comparison
+    for head in heads { try await window.waitFor("ahead-\(head)") }
+    try await waitUntil { self.window.text(of: "place-note") == ["2 commits ahead"] }
+    XCTAssertNotNil(window.element("Changed against main"), "The commits are shown although no file differs")
+
+    for subject in ["Theirs", "Theirs too", "Theirs again"] { try runGit(["commit", "-q", "--allow-empty", "-m", subject], at: main) }
+    model.reloadScan()
+    try await waitUntil { self.window.text(of: "place-note") == ["2 commits ahead, 3 behind"] }
+  }
+
   func testTheTabsKeepWhatWasPickedInEach() async throws {
     open()
     try await window.press("worktree-\(work)")

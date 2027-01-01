@@ -197,14 +197,22 @@ public struct Tag: Identifiable, Equatable, Sendable {
   }
 }
 
-/// What a commit has changed since it left the default branch.
+/// What a commit has changed since it left the default branch, here or on the remote.
 public struct Comparison: Equatable, Sendable {
   /// The last commit both have.
   public let base: String
   public let files: [ChangedFile]
+  /// Those the default branch doesn’t have, the newest first. They can be fewer than `ahead`.
+  public let commits: [Commit]
+  public let ahead: Int
+  /// Commits of the default branch that are missing here.
+  public let behind: Int
 
-  public init(base: String, files: [ChangedFile]) {
+  public init(base: String, files: [ChangedFile], commits: [Commit], ahead: Int, behind: Int) {
     self.base = base
     self.files = files
+    self.commits = commits
+    self.ahead = ahead
+    self.behind = behind
   }
 }

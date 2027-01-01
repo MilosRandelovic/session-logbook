@@ -103,7 +103,7 @@ struct PlaceView: View {
           ForEach(offered) { Text($0.title(defaultBranch: defaultBranch)).tag($0) }
         }.pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityIdentifier("repository-section")
         Spacer()
-        Text(note).foregroundStyle(.secondary)
+        Text(shown == .comparison ? comparisonNote : note).foregroundStyle(.secondary).accessibilityIdentifier("place-note")
       }.padding(.horizontal, 16).frame(height: 44)
       Divider()
       if let upstream = repository.upstream(of: place), upstream.behind > 0 { newerCommits(upstream) }
@@ -150,7 +150,7 @@ struct PlaceView: View {
   @ViewBuilder private func comparison(at date: Date) -> some View {
     if let defaultBranch, !repository.isDefaultBranch(place.branchName) {
       ChangesView(
-        browser: browser.compared, source: comparison(with: defaultBranch), heading: "Changed since \(defaultBranch)",
+        browser: browser.compared, source: comparison(with: defaultBranch), heading: "Changed against \(defaultBranch)",
         workspaces: model.workspaces, revision: model.scanRevision, date: date, preferences: preferences)
     } else {
       ContentUnavailableView(
@@ -158,6 +158,12 @@ struct PlaceView: View {
         description: Text("Choose another branch to see everything it changes.")
       ).frame(maxHeight: .infinity)
     }
+  }
+
+  private var comparisonNote: String {
+    guard !repository.isDefaultBranch(place.branchName), let comparison = browser.compared.contents.value?.comparison else { return "" }
+    let ahead = comparison.ahead == 1 ? "1 commit ahead" : "\(comparison.ahead) commits ahead"
+    return comparison.behind == 0 ? ahead : "\(ahead), \(comparison.behind) behind"
   }
 
   private func comparison(with defaultBranch: String) -> ChangesBrowser.Source? {

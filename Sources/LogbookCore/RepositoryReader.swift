@@ -22,14 +22,18 @@ public struct RepositoryReader: Sendable {
   public func history(of path: String, in workspaces: [WorkspaceRoot], tips: [String], limit: Int) throws -> History {
     guard !tips.isEmpty else { return History(commits: []) }
     return try read(path, in: workspaces) { directory in
-      let output = try git(
-        [
-          "log", "-z", "--date-order", "--decorate=full", "--no-show-signature", "--ignore-missing", "--max-count=\(limit + 1)",
-          "--format=" + RepositoryContentsParser.historyFormat, "--end-of-options",
-        ] + tips + ["--"], at: directory)
-      let commits = try RepositoryContentsParser.history(output)
+      let commits = try self.commits(tips, limit: limit + 1, at: directory)
       return History(commits: Array(commits.prefix(limit)), hasMore: commits.count > limit)
     }
+  }
+
+  private func commits(_ revisions: [String], limit: Int, at directory: OwnedDirectory) throws -> [Commit] {
+    let output = try git(
+      [
+        "log", "-z", "--date-order", "--decorate=full", "--no-show-signature", "--ignore-missing", "--max-count=\(limit)",
+        "--format=" + RepositoryContentsParser.historyFormat, "--end-of-options",
+      ] + revisions + ["--"], at: directory)
+    return try RepositoryContentsParser.history(output)
   }
 
   public func details(of commit: String, at path: String, in workspaces: [WorkspaceRoot]) throws -> CommitDetails {
@@ -84,8 +88,9 @@ public struct RepositoryReader: Sendable {
     }
   }
 
-  /// What `head` changed since it left the default branch: the commits a pull request would have.
-  public func comparison(of head: String, with defaultBranch: String, at path: String, in workspaces: [WorkspaceRoot]) throws -> Comparison
+  /// What `head` changed since it left the default branch, with at most `limit` of the commits a pull request would have.
+  public func comparison(of head: String, with defaultBranch: String, at path: String, in workspaces: [WorkspaceRoot], limit: Int) throws
+    -> Comparison
   {
     try validate(head)
     return try read(path, in: workspaces) { directory in
@@ -93,15 +98,24 @@ public struct RepositoryReader: Sendable {
       // did in the meantime doesn’t count as a change.
       let tips = try git(
         ["for-each-ref", "--format=%(objectname)", "refs/heads/" + defaultBranch, "refs/remotes/origin/" + defaultBranch], at: directory)
-      let commits = String(decoding: tips, as: UTF8.self).split(separator: "\n").map(String.init)
-      guard !commits.isEmpty else { throw LogbookError.invalid("This repository has no branch \(defaultBranch).") }
-      let common = try git(["merge-base", head] + commits, at: directory, acceptedStatus: 1)
+      let defaults = String(decoding: tips, as: UTF8.self).split(separator: "\n").map(String.init)
+      guard !defaults.isEmpty else { throw LogbookError.invalid("This repository has no branch \(defaultBranch).") }
+      let common = try git(["merge-base", head] + defaults, at: directory, acceptedStatus: 1)
       guard let base = GitOutput.line(from: common), RepositoryContentsParser.isHash(base) else {
         throw LogbookError.invalid("It has no commit in common with \(defaultBranch).")
       }
       let files = try git(["diff", "-z", "--raw", "--numstat"] + Self.comparisonOptions + [base, head, "--"], at: directory)
-      return Comparison(base: base, files: try RepositoryContentsParser.files(files))
+      let onlyHere = [head] + defaults.map { "^" + $0 }
+      return Comparison(
+        base: base, files: try RepositoryContentsParser.files(files), commits: try commits(onlyHere, limit: limit, at: directory),
+        ahead: try count(onlyHere, at: directory), behind: try count(defaults + ["^" + head], at: directory))
     }
+  }
+
+  private func count(_ revisions: [String], at directory: OwnedDirectory) throws -> Int {
+    let output = try git(["rev-list", "--count", "--end-of-options"] + revisions + ["--"], at: directory)
+    guard let count = GitOutput.line(from: output).flatMap({ Int($0) }) else { throw RepositoryContentsParser.unreadable("commits") }
+    return count
   }
 
   public func difference(of file: ChangedFile, from base: String, to head: String, at path: String, in workspaces: [WorkspaceRoot]) throws
