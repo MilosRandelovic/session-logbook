@@ -139,7 +139,7 @@ private struct HistoryRows: View {
 
   @ViewBuilder private func description(_ row: HistoryTable.Row) -> some View {
     switch row {
-    case .uncommitted(_, let count): Text(count == 1 ? "1 uncommitted change" : "\(count) uncommitted changes").fontWeight(.semibold)
+    case .uncommitted(_, let count): Text(count.counted("uncommitted change")).fontWeight(.semibold)
     case .commit(let commit, _):
       HStack(spacing: 5) {
         ForEach(commit.references, id: \.self) { ReferenceTag(reference: $0) }
@@ -191,8 +191,7 @@ extension HistoryTable.Row {
   var authoredAt: Date? { if case .commit(let commit, _) = self { commit.authoredAt } else { nil } }
   var spokenText: String {
     switch self {
-    case .uncommitted(let checkout, let count):
-      count == 1 ? "1 uncommitted change in \(checkout.branchName)" : "\(count) uncommitted changes in \(checkout.branchName)"
+    case .uncommitted(let checkout, let count): "\(count.counted("uncommitted change")) in \(checkout.branchName)"
     case .commit(let commit, let checkouts):
       ([commit.subject, commit.author, String(commit.id.prefix(7))] + checkouts.map { "checked out in \($0.branchName)" }).joined(
         separator: ", ")

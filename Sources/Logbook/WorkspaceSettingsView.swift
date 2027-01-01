@@ -147,7 +147,7 @@ private struct WorkspaceForm: View {
         ).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       }
       HStack {
-        Text(workspace.repositories.count == 1 ? "1 repository" : "\(workspace.repositories.count) repositories").font(.headline)
+        Text(workspace.repositories.count.counted("repository", plural: "repositories")).font(.headline)
         Spacer()
         TextField("Find", text: $search).textFieldStyle(.roundedBorder).frame(width: 180).accessibilityLabel("Find a repository")
         Button {

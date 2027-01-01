@@ -72,7 +72,7 @@ struct ChangesView: View {
             if let commit = contents.commit {
               CommitMessage(commit: commit, date: date)
             } else {
-              listHeading(heading, contents.files.count == 1 ? "1 file" : "\(contents.files.count) files")
+              listHeading(heading, contents.files.count.counted("file"))
             }
             ForEach(contents.files) { file in
               ChangedFileRow(file: file, isSelected: browser.file?.id == file.id) {

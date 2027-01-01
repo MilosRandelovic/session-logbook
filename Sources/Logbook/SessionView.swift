@@ -102,13 +102,12 @@ extension CheckoutEntry {
       switch status.changes?.count {
       case nil: ["Uncommitted files aren’t known"]
       case 0: []
-      case let count?: [count == 1 ? "1 file" : "\(count) files"]
+      case let count?: [count.counted("file")]
       }
-    let commits: (_ count: Int) -> String = { $0 == 1 ? "1 commit" : "\($0) commits" }
     if let upstream = status.upstream, !upstream.isGone {
-      if upstream.ahead > 0 { parts.append("\(commits(upstream.ahead)) to push") }
+      if upstream.ahead > 0 { parts.append("\(upstream.ahead.counted("commit")) to push") }
     } else if let ahead = status.aheadOfDefault, ahead > 0, let name = repository.status?.defaultBranch {
-      parts.append("\(commits(ahead)) not on \(name)")
+      parts.append("\(ahead.counted("commit")) not on \(name)")
     }
     return parts.isEmpty ? "None" : parts.joined(separator: ", ")
   }

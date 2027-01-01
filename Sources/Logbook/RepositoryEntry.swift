@@ -65,12 +65,15 @@ extension Date {
     case ..<60: return "just now"
     case ..<3_600: return "\(Int(age / 60)) min ago"
     case ..<86_400: return "\(Int(age / 3_600)) h ago"
-    case ..<604_800:
-      let days = Int(age / 86_400)
-      return days == 1 ? "1 day ago" : "\(days) days ago"
+    case ..<604_800: return Int(age / 86_400).counted("day") + " ago"
     default: return formatted(date: .abbreviated, time: .omitted)
     }
   }
+}
+
+extension Int {
+  /// The number with what it counts, as in “1 commit” and “2 commits”.
+  func counted(_ noun: String, plural: String? = nil) -> String { "\(self) " + (self == 1 ? noun : plural ?? noun + "s") }
 }
 
 /// One repository the configuration lists.
@@ -169,16 +172,14 @@ enum RepositoryBadge: Equatable, Hashable {
 
   var explanation: String {
     switch self {
-    case .conflicts(let count): count == 1 ? "1 file with conflicts" : "\(count) files with conflicts"
-    case .changes(let count): count == 1 ? "1 uncommitted change" : "\(count) uncommitted changes"
-    case .ahead(let count, let name): "\(Self.commits(count)) not on \(name)"
-    case .behind(let count, let name): "\(Self.commits(count)) on \(name) not here yet"
+    case .conflicts(let count): count.counted("file") + " with conflicts"
+    case .changes(let count): count.counted("uncommitted change")
+    case .ahead(let count, let name): "\(count.counted("commit")) not on \(name)"
+    case .behind(let count, let name): "\(count.counted("commit")) on \(name) not here yet"
     case .merged: "The default branch has all of its commits"
     case .upstreamGone(let name): "\(name) no longer exists on the remote"
     case .unpublished: "This branch has no upstream of its own"
     case .noRemote: "This repository has no remote"
     }
   }
-
-  private static func commits(_ count: Int) -> String { count == 1 ? "1 commit" : "\(count) commits" }
 }

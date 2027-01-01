@@ -669,7 +669,7 @@ private struct ThemeCard: View {
                 "Sessions: \(owners.joined(separator: ", "))"
               ).help(owners.joined(separator: "\n"))
               if maintenance.archivedThemes.contains(group.name) { Text("Archived theme").font(.caption).foregroundStyle(.secondary) }
-              Text("\(repositories.count) repositor\(repositories.count == 1 ? "y" : "ies") · \(group.items.count) work items").font(
+              Text("\(repositories.count.counted("repository", plural: "repositories")) · \(group.items.count.counted("work item"))").font(
                 .caption
               ).foregroundStyle(.secondary)
             }

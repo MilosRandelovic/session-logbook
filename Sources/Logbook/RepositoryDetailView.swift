@@ -35,11 +35,7 @@ struct RepositoryDetailView: View {
   }
 
   private var checkoutCount: String {
-    switch repository.worktrees.count {
-    case 0: ""
-    case 1: "Main checkout and 1 worktree"
-    case let count: "Main checkout and \(count) worktrees"
-    }
+    repository.worktrees.isEmpty ? "" : "Main checkout and " + repository.worktrees.count.counted("worktree")
   }
 }
 
@@ -165,7 +161,7 @@ struct PlaceView: View {
 
   private var comparisonNote: String {
     guard let source = comparisonSource, let comparison = browser.compared.contents.value(for: source)?.comparison else { return "" }
-    let ahead = comparison.ahead == 1 ? "1 commit ahead" : "\(comparison.ahead) commits ahead"
+    let ahead = comparison.ahead.counted("commit") + " ahead"
     return comparison.behind == 0 ? ahead : "\(ahead), \(comparison.behind) behind"
   }
 
