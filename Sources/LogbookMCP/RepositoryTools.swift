@@ -178,6 +178,10 @@ extension MCPServer {
     }
     // One that somebody pushed goes on from there. Otherwise there would be two different branches with its name.
     let pushed = (["origin"] + (repository.remotes ?? [])).map { $0 + "/" + branch }
+    if let start, !pushed.contains(start), let existing = branches.first(where: { $0.isRemote && pushed.contains($0.name) }) {
+      throw LogbookError.invalid(
+        "\(branch) exists already, as \(existing.name), so it can't start from another branch. Leave out startingFrom to continue it.")
+    }
     let names = start.map { [$0] } ?? pushed + (repository.defaultBranch.map { [$0, "origin/" + $0] } ?? [])
     guard let origin = names.lazy.compactMap({ name in branches.first { $0.name == name } }).first else {
       throw LogbookError.invalid(
