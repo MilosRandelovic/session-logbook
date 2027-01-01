@@ -45,10 +45,14 @@ public final class ConfigurationStore: Sendable {
   ///
   /// The store is compared with the file each time. Remembering which file was last loaded would miss another process that read the file just
   /// before a change and stored the older workspaces just after it.
-  public func synchronize(_ store: LogbookStore) throws { try synchronize(store, budget: nil) }
+  ///
+  /// Returns what the file says, or nil when there is none.
+  @discardableResult public func synchronize(_ store: LogbookStore) throws -> LogbookConfiguration? { try synchronize(store, budget: nil) }
 
-  func synchronize(_ store: LogbookStore, budget: ObservationBudget?) throws {
-    if let document = try document(for: store, budget: budget) { try store.apply(document.configuration, budget: budget) }
+  @discardableResult func synchronize(_ store: LogbookStore, budget: ObservationBudget?) throws -> LogbookConfiguration? {
+    let configuration = try document(for: store, budget: budget)?.configuration
+    if let configuration { try store.apply(configuration, budget: budget) }
+    return configuration
   }
 
   /// Nil when there is no file and nothing was loaded before. A missing or blank file while the store has workspaces throws instead: it is more

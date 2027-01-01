@@ -60,6 +60,40 @@ public struct LogbookConfiguration: Equatable, Sendable {
   public var workspaces: [Workspace]
 
   public init(workspaces: [Workspace] = []) { self.workspaces = workspaces }
+
+  /// The folder for new worktrees when the configuration doesn’t name one.
+  public static let defaultWorktrees = ".worktrees"
+
+  /// What applies to one repository, with what its workspace says for all.
+  public struct Settings: Equatable, Sendable {
+    public var remote: String?
+    /// The folder for new worktrees when it is written down. It is inside the main checkout, unless it starts with `/` or `~/`.
+    public var worktrees: String?
+    public var protectedBranches: [String] = []
+    public var checks: [String] = []
+    /// Nil for a repository that isn’t listed.
+    public var workspace: String?
+
+    public init() {}
+
+    public func isProtected(_ branch: String?) -> Bool {
+      branch.map { branch in protectedBranches.contains { ActivityReconciler.sameIdentity($0, as: branch) } } ?? false
+    }
+  }
+
+  /// For a repository that isn’t listed there are only the defaults.
+  public func settings(ofRepositoryAt path: String, in root: WorkspaceRoot?) -> Settings {
+    var settings = Settings()
+    guard let root, let workspace = workspaces.first(where: { $0.name == root.name }),
+      let repository = workspace.repositories.first(where: { root.path + "/" + $0.name == path })
+    else { return settings }
+    settings.workspace = workspace.name
+    settings.remote = workspace.remote(for: repository)
+    settings.worktrees = workspace.worktrees
+    settings.protectedBranches = repository.protectedBranches ?? workspace.protectedBranches
+    settings.checks = repository.checks
+    return settings
+  }
 }
 
 extension LogbookConfiguration {

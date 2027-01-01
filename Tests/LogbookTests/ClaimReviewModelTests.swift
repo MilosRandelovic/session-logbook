@@ -100,6 +100,26 @@ extension XCTestCase {
     await model.cancelActions()
   }
 
+  func testAProtectedBranchStaysBlockedOnceGitHubSaysThatItIsMerged() async throws {
+    let f = try MaintenanceFixture()
+    defer { f.clean() }
+    try f.addCheckout()
+    try runGit(["commit", "--allow-empty", "-m", "Merged by squash"], at: f.checkout)
+    let api = ControlledReviewMerge(try evidence(f))
+    let claim = try owner(f)
+    try f.store.fixtureConfiguration.update(for: f.store) { [.setWorkspace($0.workspaces[0].name, .protectedBranches([claim.branch]))] }
+    let model = model(f, api: api)
+    await model.refresh()
+    model.showCleanup(.repository(f.repository.path))
+    try await waitUntil { !model.isPreparingCleanup && !model.isCheckingCleanupMerges }
+    let calls = await api.calls
+    XCTAssertEqual(calls, 1)
+    let branch = try XCTUnwrap(model.cleanupCandidates.first { $0.kind == .branch && $0.branch == claim.branch })
+    XCTAssertEqual(branch.blockers, ["The configuration protects this branch."])
+    XCTAssertFalse(branch.canSelect)
+    await model.cancelActions()
+  }
+
   func testCleanupServiceChecksClosedPostMergeActivityOnlyForCleanup() async throws {
     let f = try MaintenanceFixture()
     defer { f.clean() }

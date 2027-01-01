@@ -608,7 +608,7 @@ public final class LogbookStore: Sendable {
       timeSource: observationOptions.timeSource, busyHandlerEntered: observationOptions.busyHandlerEntered,
       busyWait: observationOptions.busyWait)
     // Not reported from here: the app and `list_work` say what is wrong with the file, and the next database call throws when time has run out.
-    try? configuration?.synchronize(self, budget: budget)
+    _ = try? configuration?.synchronize(self, budget: budget)
     let authorization = try withDatabase(budget: budget) { database in try resolveStoredPath(rawWorkingDirectory, database: database) }
     guard let workspaceRoot = authorization.authorizedRoot else { return [] }
     let checkout =

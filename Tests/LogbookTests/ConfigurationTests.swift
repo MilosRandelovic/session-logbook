@@ -63,6 +63,26 @@ final class ConfigurationTests: XCTestCase {
     XCTAssertNil(personal.remote(for: .init(name: "notes", remote: .noRemote)))
   }
 
+  func testARepositoryHasTheSettingsOfItsWorkspaceUnlessItHasItsOwn() {
+    let configuration = LogbookConfiguration(workspaces: [
+      .init(
+        name: "a", root: "~/a", remote: "h:{name}", worktrees: "trees", protectedBranches: ["main", "release"],
+        repositories: [.init(name: "x/y"), .init(name: "z", remote: .noRemote, protectedBranches: ["trunk"], checks: ["make test"])])
+    ])
+    let root = WorkspaceRoot(id: "1", path: "/home/a", name: "a", addedAt: Date(timeIntervalSince1970: 0))
+    let other = WorkspaceRoot(id: "2", path: "/home/a", name: "b", addedAt: Date(timeIntervalSince1970: 0))
+    let first = configuration.settings(ofRepositoryAt: "/home/a/x/y", in: root)
+    XCTAssertEqual([first.workspace, first.remote, first.worktrees], ["a", "h:x/y", "trees"])
+    XCTAssertEqual(["main", "release", "work", nil].map(first.isProtected), [true, true, false, false])
+    let second = configuration.settings(ofRepositoryAt: "/home/a/z", in: root)
+    XCTAssertEqual(second.protectedBranches, ["trunk"])
+    XCTAssertEqual(second.checks, ["make test"])
+    XCTAssertNil(second.remote)
+    for (path, root) in [("/home/a/unlisted", root), ("/home/a/z", other), ("/home/a/z", nil)] {
+      XCTAssertEqual(configuration.settings(ofRepositoryAt: path, in: root), .init())
+    }
+  }
+
   func testRefusesWhatItCannotReadByLine() {
     let workspace = "version: 1\nworkspaces:\n  - name: a\n    root: ~/a\n"
     let cases: [(String, Int?, String)] = [

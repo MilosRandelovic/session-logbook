@@ -74,7 +74,7 @@ public struct LocalCleanupCandidate: Identifiable, Sendable {
   public let head: String
   public let baseReference: String?
   public let baseHead: String?
-  public let blockers: [String]
+  public private(set) var blockers: [String]
   public let notes: [String]
   public let owners: [WorkItem]
   let ancestors: [OwnedDirectory]
@@ -94,6 +94,12 @@ public struct LocalCleanupCandidate: Identifiable, Sendable {
   var requestedRepositoryPath: String?
   public var canSelect: Bool { blockers.isEmpty }
   public var ownershipIsVerified: Bool { repository != nil }
+
+  package func blocked(_ reason: String) -> Self {
+    var candidate = self
+    candidate.blockers.append(reason)
+    return candidate
+  }
 
   package func refusal(_ message: String) -> LocalCleanupResult {
     LocalCleanupResult(id: id, title: path ?? branch ?? "Local work", repositoryPath: repositoryPath, succeeded: false, message: message)

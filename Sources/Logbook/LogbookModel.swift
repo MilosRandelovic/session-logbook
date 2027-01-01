@@ -170,6 +170,8 @@ struct CleanupPresentation: Identifiable {
   @ObservationIgnored private let configuration: ConfigurationStore
   @ObservationIgnored private let findRepositories: @Sendable (_ folder: URL) throws -> [String]
   private(set) var configurationError: String?
+  /// What the file said when it could last be read.
+  private(set) var configured = LogbookConfiguration()
   /// Why the last change from the sidebar was not saved. Separate from `configurationError`, which every refresh decides again, so the reason
   /// stays until the user dismisses it.
   var refusedChange: String?
@@ -357,7 +359,8 @@ struct CleanupPresentation: Identifiable {
     isRefreshing = true
     defer { isRefreshing = false }
     do {
-      try await ownedBackgroundTask { [store, configuration] in try configuration.synchronize(store) }
+      configured =
+        try await ownedBackgroundTask { [store, configuration] in try configuration.synchronize(store) } ?? LogbookConfiguration()
       configurationError = nil
     } catch is CancellationError { return } catch { configurationError = error.localizedDescription }
     do {
@@ -613,7 +616,7 @@ struct CleanupPresentation: Identifiable {
             discardLocalChanges: discardLocalChanges, verifiedMerges: cachedEvidence)
         }
         guard !Task.isCancelled, cleanupPresentation?.id == presentation.id else { return }
-        cleanupCandidates = candidates
+        cleanupCandidates = protecting(candidates)
         isPreparingCleanup = false
         let pending = candidates.filter(\.needsMergeVerification)
         guard !pending.isEmpty else { return }
@@ -637,7 +640,7 @@ struct CleanupPresentation: Identifiable {
         }
         guard !Task.isCancelled, cleanupPresentation?.id == presentation.id, !isExecutingCleanup else { return }
         cleanupMergeEvidence = evidence
-        cleanupCandidates = refreshed
+        cleanupCandidates = protecting(refreshed)
         cleanupVerificationIssues = Dictionary(
           uniqueKeysWithValues: pending.compactMap { candidate in
             let issues = candidate.owners.compactMap { report.issues[$0.id] }.joined(separator: "\n")
@@ -807,15 +810,29 @@ struct CleanupPresentation: Identifiable {
     }
   }
 
-  private func writeConfiguration(finding folders: [URL] = [], _ edits: @escaping ConfigurationChange) async throws {
-    try await ownedBackgroundTask { [store, configuration, findRepositories] in
-      do {
-        // Found before the update, which works the change out again when the file changed meanwhile and would repeat the walk.
-        let found = try folders.map { (folder: $0, repositories: try findRepositories($0)) }
-        try configuration.update(for: store) { try edits($0, found) }
-      } catch { throw RefusedChange(reason: error.localizedDescription) }
-      try configuration.synchronize(store)
+  func settings(of repository: RepositoryEntry) -> LogbookConfiguration.Settings {
+    configured.settings(ofRepositoryAt: repository.path, in: workspaces.first { $0.id == repository.workspaceID })
+  }
+
+  /// Clean Up knows the default branch by itself, and the others only from the configuration.
+  private func protecting(_ candidates: [LocalCleanupCandidate]) -> [LocalCleanupCandidate] {
+    candidates.map { candidate in
+      let repository = repositories.first { canonicalWorkspacePath($0.path) == canonicalWorkspacePath(candidate.repositoryPath) }
+      guard candidate.kind == .branch, let repository, settings(of: repository).isProtected(candidate.branch) else { return candidate }
+      return candidate.blocked("The configuration protects this branch.")
     }
+  }
+
+  private func writeConfiguration(finding folders: [URL] = [], _ edits: @escaping ConfigurationChange) async throws {
+    configured =
+      try await ownedBackgroundTask { [store, configuration, findRepositories] in
+        do {
+          // Found before the update, which works the change out again when the file changed meanwhile and would repeat the walk.
+          let found = try folders.map { (folder: $0, repositories: try findRepositories($0)) }
+          try configuration.update(for: store) { try edits($0, found) }
+        } catch { throw RefusedChange(reason: error.localizedDescription) }
+        return try configuration.synchronize(store)
+      } ?? LogbookConfiguration()
     configurationError = nil
   }
 
