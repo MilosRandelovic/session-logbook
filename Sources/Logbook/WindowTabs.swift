@@ -109,7 +109,7 @@ private struct RepositoryTabButton: View {
           .contentShape(Rectangle())
       }.buttonStyle(.plain).keyboardShortcut(isSelected ? KeyboardShortcut("w") : nil).help("Close tab").accessibilityLabel(
         "Close \(repository.name)")
-    }.frame(minWidth: 72, idealWidth: 72, maxWidth: 184).frame(height: TabShape.height).background(TabShape(isSelected: isSelected)).help(
+    }.frame(minWidth: 128, idealWidth: 128, maxWidth: 184).frame(height: TabShape.height).background(TabShape(isSelected: isSelected)).help(
       repository.path.abbreviatedPath)
   }
 }
