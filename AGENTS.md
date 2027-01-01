@@ -124,7 +124,7 @@ Logbook is a native macOS SwiftUI app plus a bundled stdio MCP server. It record
 
 ### MCP wire isolation
 
-- Wire regression fixtures prove the canonical contract's complete, incomplete, no-workspace and changed-grant read outcomes in both text and structured payloads, because a successful response alone must not imply complete discovery.
+- Wire regression fixtures prove the canonical contract's complete, incomplete, no-workspace and changed-scan-basis read outcomes in both text and structured payloads, because a successful response alone must not imply complete discovery.
 - The wire fixture verifies its effective Foundation-home identity in a native XCTest child before reading fixture inputs, then exec replaces that child with MCP. The outer bounded capture owns and joins the same PID, including on cancellation; each invocation owns a temporary home independent of the test runner's home.
 
 ### Hook observation and deadlines
@@ -160,7 +160,7 @@ Logbook is a native macOS SwiftUI app plus a bundled stdio MCP server. It record
 
 ### Reviewed claim completion
 
-Ready to close verifies the linked GitHub PR head against an authorized repository and byte-exact branch before offering a claim. Recheck GitHub and local evidence at submission, compare the durable claim and workspace grants under the SQLite write transaction, and skip any changed or archived claim. GitHub requests are read-only, use a fixed API host and reject redirects. An explicitly mapped owner uses its selected MCP profile’s fixed header helper. Pass only the bearer credential to the GitHub transport, redact helper failures and keep the existing Keychain token path for unmapped owners. Keep claim completion independent of local Git cleanup. Ready to close cleanup previews use the reviewed local branch tip and the selected claims’ targets. A background recheck can keep unchanged results visible because submission revalidates them.
+Ready to close verifies the linked GitHub PR head against an authorized repository and byte-exact branch before offering a claim. Recheck GitHub and local evidence at submission, compare the durable claim and the scan basis under the SQLite write transaction, and skip any changed or archived claim. GitHub requests are read-only, use a fixed API host and reject redirects. An explicitly mapped owner uses its selected MCP profile’s fixed header helper. Pass only the bearer credential to the GitHub transport, redact helper failures and keep the existing Keychain token path for unmapped owners. Keep claim completion independent of local Git cleanup. Ready to close cleanup previews use the reviewed local branch tip and the selected claims’ targets. A background recheck can keep unchanged results visible because submission revalidates them.
 
 ### Snapshot and workspace association
 

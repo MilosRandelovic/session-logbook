@@ -551,7 +551,7 @@ public final class LogbookStore: Sendable {
     }
   }
 
-  /// Compare the rows and workspace grants under the same write lock as the selected completions.
+  /// Compares the rows and the scan basis under the same write lock as the selected completions.
   package func completeReviewedClaims(_ reviewed: [ReviewedClaim], workspaces: [WorkspaceRoot]) throws -> Set<String> {
     try withDatabase { database in
       try withImmediateTransaction(database) {

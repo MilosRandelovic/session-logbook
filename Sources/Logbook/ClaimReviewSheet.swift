@@ -3,12 +3,12 @@ import SwiftUI
 
 struct ClaimCheckKey: Equatable {
   let workspace: String?
-  let roots: [String: [String]]
+  let scanBasis: [String: [String]]
   let revision: Int
   let claims: [WorkItem]
 
   static func == (lhs: Self, rhs: Self) -> Bool {
-    lhs.workspace == rhs.workspace && lhs.roots == rhs.roots && lhs.revision == rhs.revision
+    lhs.workspace == rhs.workspace && lhs.scanBasis == rhs.scanBasis && lhs.revision == rhs.revision
       && lhs.claims.elementsEqual(rhs.claims) { $0.matchesReviewedClaim($1) }
   }
 }
