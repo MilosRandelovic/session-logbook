@@ -96,7 +96,7 @@ package struct WorkspaceSettingsView: View {
   }
 
   private func chooseWorkspace() {
-    guard let folder = chooseFolders(title: "Add Workspace", prompt: "Add Workspace", allowsSeveral: false).first else { return }
+    guard let folder = chooseFolders(title: "Add Workspace", prompt: "Add Workspace", allowsSeveral: false)?.first else { return }
     Task { await model.addWorkspace(folder) }
   }
 }
@@ -124,7 +124,7 @@ private struct WorkspaceForm: View {
       SettingRow("Folder") {
         CommittedField("Folder", text: workspace.root) { set(.root($0)) }
         Button("Choose…") {
-          if let folder = chooseFolders(title: "Workspace Folder", prompt: "Choose", allowsSeveral: false).first {
+          if let folder = chooseFolders(title: "Workspace Folder", prompt: "Choose", allowsSeveral: false)?.first {
             set(.root(folder.path.abbreviatedPath))
           }
         }

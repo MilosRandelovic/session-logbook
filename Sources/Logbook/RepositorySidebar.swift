@@ -225,7 +225,7 @@ struct RepositorySidebar: View {
   private func chooseRepositories() {
     let folders = chooseFolders(
       title: "Add Repositories", message: "Logbook lists each repository in the workspace whose folder it is in.", prompt: "Add")
-    if !folders.isEmpty { model.addRepositories(folders) }
+    if let folders { model.addRepositories(folders) }
   }
 }
 
