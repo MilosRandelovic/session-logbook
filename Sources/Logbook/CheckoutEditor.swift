@@ -252,8 +252,10 @@ import Observation
 
   /// Has the Edit menu undo what was done last in the checkouts that are shown, and in no other.
   func show(_ path: String, of workspaces: [WorkspaceRoot], in viewer: UUID, undoManager: UndoManager?) {
-    self.undoManager?.removeAllActions(withTarget: self)
-    self.undoManager = undoManager
+    if self.undoManager !== undoManager {
+      self.undoManager?.removeAllActions(withTarget: self)
+      (self.undoManager, registeredStep) = (undoManager, nil)
+    }
     viewers.removeAll { $0.id == viewer }
     viewers.append((viewer, path, workspaces))
     registerLastStep()
@@ -274,14 +276,15 @@ import Observation
   }
 
   /// The Edit menu only ever has the last step, and gets the one before it once that is undone. It would take several that it gets at once for
-  /// a single one, and forget a step that couldn’t be undone.
+  /// a single one, and forget a step that couldn’t be undone. One that is there already keeps its place among what was typed since.
   private func registerLastStep() {
-    guard let undoManager else { return }
+    guard let undoManager, lastShown?.step.id != registeredStep else { return }
     undoManager.removeAllActions(withTarget: self)
     registeredStep = lastShown?.step.id
     guard let (path, workspaces, step) = lastShown else { return }
     undoManager.registerUndo(withTarget: self) { editor in
-      _ = MainActor.assumeIsolated {
+      MainActor.assumeIsolated {
+        editor.registeredStep = nil
         // It can’t register anything before this is over, except as something to redo.
         Task { if editor.undo(in: path, of: workspaces) == nil { editor.registerLastStep() } }
       }

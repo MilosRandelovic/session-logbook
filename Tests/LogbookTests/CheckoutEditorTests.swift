@@ -272,6 +272,24 @@ import XCTest
     // The bar takes the next one back.
     await undo()
     XCTAssertEqual(undoManager.undoActionName, "Stage")
+  func testTheEditMenuGoesBackInTheOrderOfWhatWasDone() async throws {
+    editor.show(work, of: model.workspaces, in: viewer, undoManager: undoManager)
+    await perform(.discard([try file("notes.txt")]))
+    try await waitUntil { self.undoManager.groupingLevel == 0 }
+    undoManager.registerUndo(withTarget: self) { _ in }
+    undoManager.setActionName("Typing")
+    await perform(.fetch)
+    editor.show(work, of: model.workspaces, in: viewer, undoManager: undoManager)
+    XCTAssertEqual(undoManager.undoActionName, "Typing", "It is newer than what was discarded")
+    try await waitUntil { self.undoManager.groupingLevel == 0 }
+    undoManager.undo()
+    XCTAssertEqual(undoManager.undoActionName, "Discard")
+    let other = UndoManager()
+    editor.show(work, of: model.workspaces, in: viewer, undoManager: other)
+    XCTAssertFalse(undoManager.canUndo)
+    XCTAssertEqual(other.undoActionName, "Discard")
+  }
+
     XCTAssertEqual(try status(), [" M README.md", "A  notes.txt"])
     try await pressUndo(leaving: 0)
     XCTAssertEqual(try status(), [" M README.md", "?? notes.txt"])
