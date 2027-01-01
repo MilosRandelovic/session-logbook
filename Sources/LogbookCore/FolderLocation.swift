@@ -1,10 +1,12 @@
+import Darwin
 import Foundation
 
 /// Where a folder is that someone wants to see or that a claim names.
 public enum FolderLocation: Equatable, Sendable {
   /// In none of the workspaces, or not there at all.
   case outside
-  /// In a workspace, but not in a repository. That includes a worktree whose main checkout is gone, which Git can’t read.
+  /// In a workspace, but not in a repository. That includes a worktree whose main checkout was in a workspace and is gone,
+  /// because Git can’t read it.
   case workspace
   /// In the repository or worktree at this path, which has no links in it. `main` is the checkout a linked worktree belongs to, as far as
   /// that is in a workspace.
@@ -19,7 +21,7 @@ public enum FolderLocation: Equatable, Sendable {
       return
     }
     // A workspace can’t list its own folder, even when that is a repository.
-    guard let checkout = folders.dropFirst().last(where: Self.isCheckout) else {
+    guard let checkout = folders.dropFirst().last(where: { Self.kindOfGit(in: $0) != nil }) else {
       self = .workspace
       return
     }
@@ -29,7 +31,7 @@ public enum FolderLocation: Equatable, Sendable {
       self = .checkout(checkoutPath)
       return
     }
-    guard let mainFolders = Self.folders(to: main), let last = mainFolders.last, Self.isCheckout(last) else {
+    guard let mainFolders = Self.folders(to: main), let last = mainFolders.last, Self.kindOfGit(in: last) == S_IFDIR else {
       self = .workspace
       return
     }
@@ -41,7 +43,10 @@ public enum FolderLocation: Equatable, Sendable {
     folder.authorizedRoot.flatMap { try? OwnedDirectory.open(path: $0).descendantAncestry(to: folder.path) }
   }
 
-  private static func isCheckout(_ folder: OwnedDirectory) -> Bool { (try? folder.information(named: ".git")) != nil }
+  /// A folder in a main checkout, and a file in a worktree or a submodule. Nil where there is no checkout.
+  private static func kindOfGit(in folder: OwnedDirectory) -> mode_t? {
+    (try? folder.information(named: ".git")).map { $0.st_mode & S_IFMT }
+  }
 
   /// Git gives a linked worktree a file in place of a folder, which names `.git/worktrees/<name>` of the main checkout.
   private static func mainCheckout(ofWorktree worktree: OwnedDirectory) -> String? {

@@ -36,10 +36,9 @@ final class FolderLocationTests: XCTestCase {
       ("work/app/inner/Sources", .checkout(app + "/inner")), ("work/plain", .workspace), ("work", .workspace), ("other/app", .outside),
       ("work/worktree", .checkout(workspace.path + "/worktree", main: app)),
       ("work/relative", .checkout(workspace.path + "/relative", main: app)), ("work/foreign", .checkout(workspace.path + "/foreign")),
-      ("work/itself", .checkout(workspace.path + "/itself", main: workspace.path + "/itself")),
-      ("work/of-workspace", .checkout(workspace.path + "/of-workspace")), ("work/submodule", .checkout(workspace.path + "/submodule")),
-      ("work/of-moved", .workspace), ("work/of-emptied", .workspace), ("work/escape", .outside), ("work/missing", .outside),
-      ("work/../other/app", .outside),
+      ("work/itself", .workspace), ("work/of-workspace", .checkout(workspace.path + "/of-workspace")),
+      ("work/submodule", .checkout(workspace.path + "/submodule")), ("work/of-moved", .workspace), ("work/of-emptied", .workspace),
+      ("work/escape", .outside), ("work/missing", .outside), ("work/../other/app", .outside),
     ] as [(String, FolderLocation)] {
       XCTAssertEqual(FolderLocation(root.appendingPathComponent(folder).path, workspaces: workspaces), expected, folder)
     }
