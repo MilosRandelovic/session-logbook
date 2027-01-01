@@ -115,6 +115,7 @@ final class LockedValues<Value: Sendable>: @unchecked Sendable {
   private let lock = NSLock()
   private var stored: [Value] = []
   func append(_ value: Value) { lock.withLock { stored.append(value) } }
+  func removeAll() { lock.withLock { stored.removeAll() } }
   var values: [Value] { lock.withLock { stored } }
 }
 

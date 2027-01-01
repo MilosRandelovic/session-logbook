@@ -289,7 +289,9 @@ public struct GitDiscovery: Sendable {
     let branchNames = Set(branches.map { Data($0.name.utf8) })
     let defaultReference = discoverDefaultBranch(at: repository, branchNames: branchNames, diagnostics: diagnostics)
     let defaultBranch = defaultReference?.name
-    let mergedBranches = discoverMergedBranches(at: repository, into: defaultReference?.localReference, diagnostics: diagnostics)
+    // A clone of another branch knows the remote’s default branch without having one of its own.
+    let localDefault = defaultReference.flatMap { branchNames.contains(Data($0.name.utf8)) ? $0.localReference : nil }
+    let mergedBranches = discoverMergedBranches(at: repository, into: localDefault, diagnostics: diagnostics)
     let repositoryAdministration = openCommonDirectory(at: repository, diagnostics: diagnostics)
     // Until the default branch is pulled, a merge on the remote shows only there, so a checked out branch counts as merged into either.
     let hasOtherBranch = worktrees.contains { $0.branch.map { Data($0.utf8) } != defaultBranch.map { Data($0.utf8) } && !$0.isBare }

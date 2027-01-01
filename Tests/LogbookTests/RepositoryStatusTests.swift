@@ -133,10 +133,27 @@ final class RepositoryStatusTests: XCTestCase {
     XCTAssertEqual(status.mainCheckout?.path, repository.path)
     XCTAssertEqual(status.worktrees.map(\.branch), ["feature/earlier", "feature/later", "feature/following"])
     XCTAssertEqual(status.worktrees.map(\.changes?.count), [1, 0, 0])
-    XCTAssertEqual(status.worktrees.map(\.aheadOfDefault), [0, 2, nil])
-    XCTAssertEqual(status.worktrees.map(\.upstream), [nil, nil, .init(name: "origin/main", ahead: 1)])
+    XCTAssertEqual(status.worktrees.map(\.aheadOfDefault), [0, 2, 1])
+    XCTAssertEqual(status.worktrees.map(\.upstream), [nil, nil, nil], "A branch that follows the default branch isn’t published")
     XCTAssertEqual(status.worktrees.map(\.isMerged), [false, false, false])
     XCTAssertEqual(status.worktrees.map(\.lastCommitSubject), ["Initial commit", "two", "one"])
+  }
+
+  func testReadsARepositoryWithoutTheDefaultBranchOfItsRemote() throws {
+    var fixture = try StatusFixture()
+    defer { fixture.remove() }
+    let repository = try fixture.addRepository("app")
+    try runGit(["checkout", "-b", "feature"], at: repository)
+    try fixture.commit("work", in: repository)
+    try runGit(["push", "--set-upstream", "origin", "feature"], at: repository)
+    try runGit(["branch", "-D", "main"], at: repository)
+    let scan = fixture.scan()
+    XCTAssertEqual(scan.diagnostics, [])
+    XCTAssertEqual(scan.repositories.first?.defaultBranch, "main")
+    XCTAssertEqual(scan.repositories.first?.mainCheckout?.isMerged, false)
+    try runGit(["push", "origin", "feature:main"], at: repository)
+    try runGit(["fetch", "origin"], at: repository)
+    XCTAssertEqual(try fixture.status().mainCheckout?.isMerged, true)
   }
 
   func testOnlyABranchThatHadItsOwnCommitsIsMerged() throws {
@@ -371,6 +388,15 @@ final class RepositoryStatusTests: XCTestCase {
     _ = reader.status(of: worktree, authorization: .inside, branch: record("feature", "origin/feature"), changes: nil)
     _ = reader.status(of: worktree, authorization: .inside, branch: nil, changes: nil)
     XCTAssertEqual(queries.values, [])
+    for upstream in ["main", "origin/main"] {
+      let following = reader.status(of: worktree, authorization: .inside, branch: record("feature", upstream), changes: nil)
+      XCTAssertNil(following.upstream, upstream)
+    }
+    XCTAssertEqual(queries.values.count, 2)
+    XCTAssertEqual(
+      reader.status(of: worktree, authorization: .inside, branch: record("main", "origin/main"), changes: nil).upstream?.name, "origin/main"
+    )
+    queries.removeAll()
     let status = reader.status(of: worktree, authorization: .inside, branch: record("feature", nil), changes: nil)
     XCTAssertEqual(queries.values, [["rev-list", "--count", "refs/remotes/origin/main..refs/heads/feature"]])
     XCTAssertNil(status.aheadOfDefault, "A count Git couldn’t give is unknown, not zero")
