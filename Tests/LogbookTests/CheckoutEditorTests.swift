@@ -555,6 +555,15 @@ import XCTest
     XCTAssertEqual(try subjects(), ["Better", "Initial commit"])
   }
 
+  func testARebaseGoesOnWithACommandAndNotWithACommit() {
+    let status = CheckoutStatus(path: "/a", branch: "a", head: "h")
+    for (kind, canCommit) in [(UnfinishedMerge.Kind.rebase, false), (.merge, true), (.squash, true)] {
+      let contents = ChangesBrowser.Contents(
+        files: [.init(path: "a", kind: .modified, isStaged: true)], unfinished: .init(kind: kind, source: nil, message: ""))
+      XCTAssertEqual(contents.canCommit(in: status), canCommit, "\(kind)")
+    }
+  }
+
   func testACommitOfAnUpstreamThatIsGoneCanBeAmended() {
     let canAmend = { (upstream: CheckoutStatus.Upstream?, ahead: Int?) in
       CheckoutStatus(path: "/a", branch: "side", head: "1", upstream: upstream, aheadOfDefault: ahead).canAmend

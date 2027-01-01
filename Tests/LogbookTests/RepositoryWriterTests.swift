@@ -135,6 +135,19 @@ final class RepositoryWriterTests: XCTestCase {
     XCTAssertEqual(try fixture.status(), ["A  README.md"])
   }
 
+  func testStagingIsUndoneInARepositoryWithLongerHashes() throws {
+    let path = fixture.root.path + "/longer"
+    try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: false)
+    try runGit(["init", "-q", "--object-format=sha256"], at: URL(fileURLWithPath: path))
+    try Data("new\n".utf8).write(to: URL(fileURLWithPath: path + "/new"))
+    let files = { [self] in try fixture.reader.changes(at: path, in: fixture.place.workspaces) }
+    let before = try files()
+    let change = try fixture.writer.stage(before, at: path, in: fixture.place.workspaces)
+    XCTAssertEqual(try files().map(\.isStaged), [true])
+    try fixture.writer.undo(change, at: path, in: fixture.place.workspaces)
+    XCTAssertEqual(try files(), before)
+  }
+
   func testAFileInPlaceOfAFolderCanBeStagedAndUndone() throws {
     try fixture.write("in a folder\n", to: "place/file")
     try fixture.commit("Before")
@@ -502,6 +515,40 @@ final class RepositoryWriterTests: XCTestCase {
     try fixture.undo(change)
     XCTAssertEqual(try fixture.status(), [" D old", "?? moved", "?? new"])
     XCTAssertEqual(fixture.text("moved"), lines(1...9))
+  }
+
+  func testLinesWithOtherEndsInTheFolderThanInGitComeBackAsTheyWere() throws {
+    let windows = { (text: String) in text.replacing("\n", with: "\r\n") }
+    try fixture.write("* text eol=crlf\n", to: ".gitattributes")
+    try fixture.write(windows(lines(1...30)), to: "file")
+    try fixture.commit("Before")
+    XCTAssertEqual(fixture.staged("file"), lines(1...30))
+    let changed = windows(lines(1...30, changing: [3: "three", 25: "twenty-five"]))
+    try fixture.write(changed, to: "file")
+    let stagedLines = try fixture.moveLines(["3", "three"], in: "file")
+    XCTAssertEqual(fixture.staged("file"), lines(1...30, changing: [3: "three"]))
+    XCTAssertEqual(fixture.text("file"), changed)
+    try fixture.undo(stagedLines)
+    let discarded = try fixture.moveLines(["3", "three"], in: "file", discarding: true)
+    XCTAssertEqual(fixture.text("file"), windows(lines(1...30, changing: [25: "twenty-five"])))
+    try fixture.undo(discarded)
+    XCTAssertEqual(fixture.text("file"), changed)
+  }
+
+  func testNothingIsTouchedThroughALinkInPlaceOfAFolder() throws {
+    try fixture.write("one\n", to: "folder/file")
+    try fixture.commit("Before")
+    try fixture.write("two\n", to: "folder/file")
+    let file = try fixture.change("folder/file")
+    let discarded = try fixture.discard("folder/file")
+    let outside = fixture.root.appendingPathComponent("outside")
+    try FileManager.default.moveItem(at: fixture.url("folder"), to: outside)
+    try FileManager.default.createSymbolicLink(at: fixture.url("folder"), withDestinationURL: outside)
+    XCTAssertThrowsError(try fixture.undo(discarded))
+    XCTAssertEqual(try String(contentsOf: outside.appendingPathComponent("file"), encoding: .utf8), "one\n")
+    try Data("two\n".utf8).write(to: outside.appendingPathComponent("file"))
+    XCTAssertThrowsError(try fixture.writer.discard([file], at: fixture.place.path, in: fixture.place.workspaces))
+    XCTAssertEqual(try String(contentsOf: outside.appendingPathComponent("file"), encoding: .utf8), "two\n")
   }
 
   func testLinesAreDiscardedAndComeBack() throws {

@@ -384,6 +384,13 @@ final class CheckoutToolsTests: XCTestCase {
     let branch = try XCTUnwrap(model.cleanupCandidates.first { $0.kind == .branch })
     XCTAssertTrue(branch.blockers.contains("work is protected in config.yml."))
     XCTAssertFalse(model.cleanupCandidates.contains { $0.kind == .worktree && $0.blockers.contains("work is protected in config.yml.") })
+    model.dismissCleanup()
+
+    editor[app].confirmation = nil
+    try await waitUntil { self.window.panel.attachedSheet == nil }
+    editor[app].merge = .anyBranch
+    let sheet = try await waitForSheet()
+    try await waitUntil { self.window.element("merge-protection", in: sheet) != nil }
   }
 
   func testWithoutAReadableConfigurationAnyBranchCanBeProtected() async throws {

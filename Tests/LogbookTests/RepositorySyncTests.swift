@@ -100,6 +100,14 @@ final class RepositorySyncTests: XCTestCase {
     XCTAssertEqual(try subjects("origin/main").first, "Theirs", "It is there to be merged")
   }
 
+  func testPullingFromABranchOfThisRepositorySaysSo() throws {
+    try git("checkout", "--quiet", "-b", "side", "--track", "main")
+    try fixture.write("mine\n", to: "mine")
+    try fixture.commit("Mine")
+    try git("branch", "--quiet", "--force", "main", git("commit-tree", "-p", "main", "-m", "Other", "main^{tree}"))
+    XCTAssertEqual(try pull(), .diverged(from: .init(name: "main", isRemote: false)))
+  }
+
   func testPullingNeedsABranchOnTheRemote() throws {
     try theirs("new\n", branch: "feature")
     try git("fetch", "--quiet")
@@ -549,6 +557,22 @@ final class RepositorySyncTests: XCTestCase {
     XCTAssertEqual(try conflict("file"), .edited)
     assertRefuses("has changed since", try undo(change))
     XCTAssertEqual(text("file"), "by hand\n")
+  }
+
+  func testAFileStaysWhereChoosingASideFails() throws {
+    try fixture.write("base\n", to: "file")
+    try fixture.commit("Base")
+    try git("checkout", "--quiet", "-b", "side")
+    try fixture.write("theirs\n", to: "file")
+    try fixture.commit("Theirs")
+    try git("checkout", "--quiet", "main")
+    try fixture.write("ours\n", to: "file")
+    try fixture.commit("Ours")
+    guard case .conflicts = try merge("side") else { return XCTFail("It has to conflict") }
+    try fixture.write("half solved\n", to: "file")
+    try fixture.write("", to: ".git/index.lock")
+    assertRefuses("Another program is changing", try writer.choose(.ours, for: file("file"), at: place.path, in: place.workspaces))
+    XCTAssertEqual(text("file"), "half solved\n")
   }
 
   func testAWholeFileIsChosenWhereLinesCannotBe() throws {
