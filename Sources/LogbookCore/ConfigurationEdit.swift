@@ -83,7 +83,8 @@ extension LogbookConfiguration {
   static func editing(_ text: String, with edit: ConfigurationEdit) throws -> (text: String, configuration: LogbookConfiguration) {
     let current = try LogbookConfiguration(text: text)
     let expected = try current.applying(edit)
-    var editor = ConfigurationTextEditor(text: try isBlank(text) ? text + emptyText : text)
+    let comments = text.isEmpty || text.hasSuffix("\n") ? text : text + "\n"
+    var editor = ConfigurationTextEditor(text: try isBlank(text) ? comments + emptyText : text)
     try editor.apply(edit, configuration: current)
     let result = editor.text
     let written = try LogbookConfiguration(text: result)

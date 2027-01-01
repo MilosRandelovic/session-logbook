@@ -35,6 +35,14 @@ import XCTest
     XCTAssertEqual(model.workspaces.count, 1, "A folder that is already a workspace is selected, not added again")
     let unlisted = await makeModel(found: ["listed", "other"]).unlistedRepositories(in: workspace)
     XCTAssertEqual(unlisted, ["other"])
+
+    let link = directory.appendingPathComponent("link")
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: directory.appendingPathComponent("code"))
+    try write("version: 1\nworkspaces:\n  - name: linked\n    root: \(link.path)\n")
+    let linked = makeModel()
+    linked.load()
+    await linked.addWorkspace(directory.appendingPathComponent("code"))
+    XCTAssertEqual(linked.workspaces.map(\.name), ["linked"], "The folder a linked root leads to is already a workspace")
   }
 
   func testRenamingKeepsTheSelectionAndARefusedChangeSaysWhyAndKeepsTheFile() throws {

@@ -143,6 +143,11 @@ private struct WorkspaceForm: View {
         }
       }
       SettingRow("Protected") { BranchTokens(branches: workspace.protectedBranches) { set(.protectedBranches($0)) } }
+      SettingRow("") {
+        Text(
+          "The remote, new worktrees, protected branches and checks are saved, but Logbook doesn’t use them yet. A branch listed as protected is not yet protected from Clean Up."
+        ).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      }
       HStack {
         Text(workspace.repositories.count == 1 ? "1 repository" : "\(workspace.repositories.count) repositories").font(.headline)
         Spacer()
@@ -269,7 +274,7 @@ private struct RepositoryRow: View {
   private var summary: String {
     [
       model.isMissing(repository, in: workspace) ? "Not on this Mac" : nil,
-      repository.remote.map { $0 == .none ? "No remote" : "Own remote" },
+      repository.remote.map { $0 == .noRemote ? "No remote" : "Own remote" },
       repository.protectedBranches.map { _ in "Own protected branches" }, repository.checks.isEmpty ? nil : "Checks",
     ].compactMap { $0 }.joined(separator: " · ")
   }
@@ -292,7 +297,7 @@ private struct RepositoryRow: View {
             ForEach(others) { other in
               Button(other.name) { model.perform(.moveRepository(repository.name, from: workspace.name, to: other.name)) }
             }
-          }
+          }.help("Only the entry moves. The folder stays where it is.")
         }
         Button("Remove from \(workspace.name)", role: .destructive) {
           model.perform(.removeRepository(repository.name, from: workspace.name))
@@ -364,7 +369,7 @@ private struct RepositoryRow: View {
   private var remoteSource: Binding<Source> {
     Binding {
       switch repository.remote {
-      case .none?: .none
+      case .noRemote?: .none
       case .address?: .own
       case nil: isEnteringRemote ? .own : .workspace
       }
@@ -372,7 +377,7 @@ private struct RepositoryRow: View {
       isEnteringRemote = false
       switch source {
       case .workspace: _ = set(.remote(nil))
-      case .none: _ = set(.remote(LogbookConfiguration.Remote.none))
+      case .none: _ = set(.remote(.noRemote))
       case .own:
         // Its own address starts as the one it has now. Without one there is nothing to save until the user types it.
         if let remote = workspace.remote(for: repository) {

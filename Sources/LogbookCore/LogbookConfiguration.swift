@@ -3,7 +3,7 @@ import Foundation
 /// The workspaces and repositories the user wrote down, before any of it is looked up on this Mac.
 public struct LogbookConfiguration: Equatable, Sendable {
   public enum Remote: Equatable, Sendable {
-    case none
+    case noRemote
     case address(String)
   }
 
@@ -48,7 +48,7 @@ public struct LogbookConfiguration: Equatable, Sendable {
 
     public func remote(for repository: Repository) -> String? {
       switch repository.remote {
-      case .none?: nil
+      case .noRemote?: nil
       case .address(let address)?: address
       case nil: remote?.replacingOccurrences(of: Self.namePlaceholder, with: repository.name)
       }
@@ -92,7 +92,7 @@ extension LogbookConfiguration {
     let fields = try Fields(node, name: "A workspace", allowed: ["name", "root", "defaults", "repositories"])
     let name = try fields.text("name", required: true) ?? ""
     let root = try fields.text("root", required: true) ?? ""
-    guard root.hasPrefix("/") || root.hasPrefix("~/"), expandedPath(root) != "/" else {
+    guard root == "~" || root.hasPrefix("/") || root.hasPrefix("~/"), expandedPath(root) != "/" else {
       throw ConfigurationError(line: fields.line("root"), message: "“root” must be a folder that starts with / or ~/.")
     }
     var workspace = Workspace(name: name, root: root)
@@ -128,7 +128,7 @@ extension LogbookConfiguration {
     } else {
       let fields = try Fields(node, name: "A repository", allowed: ["name", "remote", "protected", "checks"])
       repository = Repository(name: try fields.text("name", required: true) ?? "")
-      repository.remote = try fields.text("remote").map { $0 == noRemote ? .none : .address($0) }
+      repository.remote = try fields.text("remote").map { $0 == noRemote ? .noRemote : .address($0) }
       repository.protectedBranches = try fields.list("protected")
       repository.checks = try fields.list("checks") ?? []
     }

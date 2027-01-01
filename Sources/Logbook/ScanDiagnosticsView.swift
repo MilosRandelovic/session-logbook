@@ -74,7 +74,7 @@ struct ScanDiagnosticsView: View {
         }.padding(.trailing, 8).textSelection(.enabled)
       }.frame(maxHeight: 300)
       Text(
-        "Reload retries the selected locations. Unavailable folders need restoring or reselection; historical sessions may remain unverifiable."
+        "Reload retries the configured workspaces. If a folder is unavailable, restore it, or remove the workspace and add it again. Historical sessions may remain unverifiable."
       ).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       HStack {
         Spacer()

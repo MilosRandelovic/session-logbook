@@ -60,7 +60,7 @@ final class ConfigurationTests: XCTestCase {
     let personal = configuration.workspaces[1]
     XCTAssertEqual(personal.remote(for: personal.repositories[0]), "git@github.com-personal:me/ai-tooling.git")
     XCTAssertEqual(personal.remote(for: personal.repositories[1]), "git@github.com:me/bioskop-ios.git")
-    XCTAssertNil(personal.remote(for: .init(name: "notes", remote: LogbookConfiguration.Remote.none)))
+    XCTAssertNil(personal.remote(for: .init(name: "notes", remote: .noRemote)))
   }
 
   func testRefusesWhatItCannotReadByLine() {
@@ -83,6 +83,8 @@ final class ConfigurationTests: XCTestCase {
       ("version: 1\r\nworkspaces:\r\n", 1, "Unix line endings"), ("version: \"\\u0031\"\n", 1, "escape isn’t supported"),
       ("version: 1\nworkspaces: [a]\n", 2, "“name: value” lines"), ("version: [1]\n", 1, "needs one value"),
       (workspace + "    defaults:\n      protected:\n        - name: x\n", 7, "must be a list of text"),
+      ("version: 1\nworkspaces:\n  - name: a\tb\n    root: ~/a\n", 3, "Remove the tab"),
+      (workspace + "    repositories:\n      - x\t\n", 6, "Remove the tab"),
     ]
     for (text, line, message) in cases {
       XCTAssertThrowsError(try LogbookConfiguration(text: text), text) { error in
@@ -96,6 +98,7 @@ final class ConfigurationTests: XCTestCase {
   func testEditsTouchOnlyTheirOwnLines() throws {
     let cases: [(ConfigurationEdit, [String], [String])] = [
       (.setWorkspace("personal", .root("/srv/mine")), ["    root: ~/dev/personal  # the big one"], ["    root: /srv/mine  # the big one"]),
+      (.setWorkspace("personal", .root("~")), ["    root: ~/dev/personal  # the big one"], ["    root: \"~\"  # the big one"]),
       (.setWorkspace("personal", .name("home")), ["  - name: personal"], ["  - name: home"]),
       (.setWorkspace("personal", .worktrees(".trees")), [], ["      worktrees: .trees"]),
       (.setWorkspace("personal", .remote(nil)), ["      remote: git@github.com-personal:me/{name}.git"], []),
@@ -106,7 +109,7 @@ final class ConfigurationTests: XCTestCase {
       (.addRepositories(["true", "new"], to: "personal"), [], ["      - \"true\"", "      - new"]),
       (.removeRepository("ai-tooling", from: "personal"), ["      - ai-tooling"], []),
       (
-        .setRepository("scratch", in: "personal", .remote(LogbookConfiguration.Remote.none)), ["      - scratch"],
+        .setRepository("scratch", in: "personal", .remote(.noRemote)), ["      - scratch"],
         ["      - name: scratch", "        remote: none"]
       ), (.setRepository("bioskop-ios", in: "personal", .checks(["make test", "make lint"])), [], ["          - make lint"]),
       (.setRepository("bioskop-ios", in: "personal", .checks([])), ["        checks:", "          - make test"], []),
@@ -233,6 +236,7 @@ final class ConfigurationTests: XCTestCase {
     let added = ConfigurationEdit.addWorkspace(.init(name: "a", root: "~/a", repositories: [.init(name: "x")]))
     XCTAssertEqual(try edit("", added), "version: 1\n\nworkspaces:\n  - name: a\n    root: ~/a\n    repositories:\n      - x\n")
     XCTAssertTrue(try edit("# Mine\n", added).hasPrefix("# Mine\nversion: 1\n"))
+    XCTAssertTrue(try edit("# Mine", added).hasPrefix("# Mine\nversion: 1\n"))
   }
 }
 

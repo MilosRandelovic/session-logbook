@@ -3,7 +3,9 @@ import LogbookCore
 
 extension LogbookConfiguration.Workspace {
   func usesFolder(_ folder: URL) -> Bool {
-    URL(fileURLWithPath: NSString(string: root).expandingTildeInPath).standardizedFileURL == folder.standardizedFileURL
+    let folders = [URL(fileURLWithPath: NSString(string: root).expandingTildeInPath), folder]
+    let paths = folders.map { $0.standardizedFileURL.resolvingSymlinksInPath().path }
+    return paths[0] == paths[1]
   }
 
   init(folder: URL, besides others: [LogbookConfiguration.Workspace], findRepositories: (_ folder: URL) throws -> [String]) throws {

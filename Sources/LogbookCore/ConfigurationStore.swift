@@ -5,7 +5,8 @@ public extension ConfigurationError {
     line: nil, message: "The configuration file was changed elsewhere. Logbook has loaded it again; make your change once more.")
 }
 
-/// The configuration file on disk. The app and every server process read the same one, and only the app writes it.
+/// The configuration file on disk. The app and every server process read the same one. Only the app writes it by convention, and the user may
+/// edit it too.
 public final class ConfigurationStore: Sendable {
   public struct Document: Equatable, Sendable {
     public let text: String

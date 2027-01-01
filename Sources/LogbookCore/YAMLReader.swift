@@ -238,6 +238,7 @@ struct YAMLReader {
       let character = characters[index]
       if character == "#", characters[index - 1] == " " { break }
       if insideList, character == "," || character == "]" { break }
+      guard character != "\t" else { throw failure(line, "Remove the tab from this value, or put quotes around it.") }
       if insideList, "[{}".contains(character) { throw failure(line, "Put quotes around this value.") }
       if character == ":", index + 1 == characters.count || characters[index + 1] == " " {
         throw failure(line, "Put quotes around a value that contains a colon and a space.")
