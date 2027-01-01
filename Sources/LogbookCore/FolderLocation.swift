@@ -1,10 +1,10 @@
 import Foundation
 
-/// Where a folder is that someone wants to see.
+/// Where a folder is that someone wants to see or that a claim names.
 public enum FolderLocation: Equatable, Sendable {
   /// In none of the workspaces, or not there at all.
   case outside
-  /// In a workspace, but not in a repository.
+  /// In a workspace, but not in a repository. That includes a worktree whose main checkout is gone, which Git can’t read.
   case workspace
   /// In the repository or worktree at this path, which has no links in it. `main` is the checkout a linked worktree belongs to, as far as
   /// that is in a workspace.
@@ -14,28 +14,34 @@ public enum FolderLocation: Equatable, Sendable {
   /// workspaces.
   public init(_ folder: URL, workspaces: [WorkspaceRoot]) {
     let grants = stableGrants(workspaces)
-    guard let folders = Self.folders(to: folder, grants: grants) else {
+    guard let folders = Self.folders(to: workspacePathResolution(folder.path, grants: grants)) else {
       self = .outside
       return
     }
-    guard let checkout = Self.innermostCheckout(in: folders) else {
+    // A workspace can’t list its own folder, even when that is a repository.
+    guard let checkout = folders.dropFirst().last(where: Self.isCheckout) else {
       self = .workspace
       return
     }
-    let main = Self.mainCheckout(ofWorktree: checkout).flatMap { Self.folders(to: $0, grants: grants) }.flatMap(Self.innermostCheckout)
-    self = .checkout(canonicalWorkspacePath(checkout.url.path), main: main.map { canonicalWorkspacePath($0.url.path) })
+    let path = canonicalWorkspacePath(checkout.url.path)
+    let main = Self.mainCheckout(ofWorktree: checkout).map { workspacePathResolution($0.path, grants: grants) }
+    guard let main, main.authorization == .inside || main.authorization == .unresolved else {
+      self = .checkout(path)
+      return
+    }
+    guard let mainFolders = Self.folders(to: main), let last = mainFolders.last, Self.isCheckout(last) else {
+      self = .workspace
+      return
+    }
+    self = .checkout(path, main: mainFolders.count > 1 ? canonicalWorkspacePath(last.url.path) : nil)
   }
 
-  /// Those from a workspace to this one. Nil for a folder that is in no workspace.
-  private static func folders(to folder: URL, grants: [WorkspacePathGrant]) -> [OwnedDirectory]? {
-    let resolution = workspacePathResolution(folder.path, grants: grants)
-    return resolution.authorizedRoot.flatMap { try? OwnedDirectory.open(path: $0).descendantAncestry(to: resolution.path) }
+  /// Those from a workspace to this one. Nil for a folder that is in no workspace, is gone or can’t be opened.
+  private static func folders(to folder: WorkspacePathResolution) -> [OwnedDirectory]? {
+    folder.authorizedRoot.flatMap { try? OwnedDirectory.open(path: $0).descendantAncestry(to: folder.path) }
   }
 
-  /// A workspace can’t list its own folder, even when that is a repository.
-  private static func innermostCheckout(in folders: [OwnedDirectory]) -> OwnedDirectory? {
-    folders.dropFirst().last { (try? $0.information(named: ".git")) != nil }
-  }
+  private static func isCheckout(_ folder: OwnedDirectory) -> Bool { (try? folder.information(named: ".git")) != nil }
 
   /// Git gives a linked worktree a file in place of a folder, which names `.git/worktrees/<name>` of the main checkout.
   private static func mainCheckout(ofWorktree worktree: OwnedDirectory) -> URL? {
