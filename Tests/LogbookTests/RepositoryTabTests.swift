@@ -333,9 +333,15 @@ final class SessionActivityTests: XCTestCase {
     try await window.press("session-\(session.id)")
     try await window.waitFor("Where It Works")
     XCTAssertTrue(window.outline.contains("1 file"), window.outline)
+    XCTAssertNotNil(window.element("message-session"))
     try await window.press("show-checkout")
     try await waitUntil { self.window.isSelected("worktree-\(self.work)") }
     XCTAssertNil(window.element("Where It Works"))
+    try await window.press("clean-up")
+    try await waitUntil { self.window.panel.attachedSheet != nil }
+    XCTAssertEqual(model.cleanupPresentation?.scope, .entry(repository: app, branch: "work", worktreePath: work))
+    model.dismissCleanup()
+    try await waitUntil { self.window.panel.attachedSheet == nil }
   }
 
   func testASessionSaysWhenItsWorktreeIsGoneAndLinksItsPullRequest() async throws {

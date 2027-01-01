@@ -83,16 +83,32 @@ struct ChangesView: View {
 
   private var difference: some View {
     VStack(spacing: 0) {
-      if let checkout, checkout.isActive(at: date), let harness = checkout.harness(at: date) {
-        HStack(spacing: 8) {
-          HarnessMark(harness: harness, size: 20).accessibilityHidden(true)
-          Text("\(Text(harness.displayHarnessName).fontWeight(.semibold)) is working here")
-          Spacer()
-        }.padding(.horizontal, 14).frame(height: 40)
-        Divider()
-      }
+      if let checkout, checkout.isActive(at: date) { WorkingBar(checkout: checkout, date: date) }
       if let file = browser.file { DifferenceView(file: file, difference: browser.difference) } else { Color.clear }
     }
+  }
+}
+
+/// Who works in a checkout, and a way to write to them.
+struct WorkingBar: View {
+  let checkout: CheckoutEntry
+  let date: Date
+  @Environment(\.openWindow) private var openWindow
+
+  var body: some View {
+    HStack(spacing: 8) {
+      if let harness = checkout.harness(at: date) {
+        HarnessMark(harness: harness, size: 20).accessibilityHidden(true)
+        Text("\(Text(harness.displayHarnessName).fontWeight(.semibold)) is working here")
+      }
+      Spacer()
+      // A session that never registered has no mailbox.
+      if let claim = checkout.workingClaim(at: date) {
+        Button("Message…", systemImage: "bubble.left") { openWindow.composeMessage(toHarness: claim.harness, sessionID: claim.sessionID) }
+          .buttonStyle(.link).accessibilityIdentifier("message-worker")
+      }
+    }.padding(.horizontal, 14).frame(height: 40)
+    Divider()
   }
 }
 

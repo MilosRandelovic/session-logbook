@@ -46,7 +46,10 @@ struct RepositoryTabView: View {
     VStack(spacing: 0) {
       switch tab.detail(in: repository) {
       case .place(let place):
-        DetailHeader(title: place.title, subtitle: repository.location(of: place)) { BadgeRow(badges: repository.badges(for: place)) }
+        DetailHeader(title: place.title, subtitle: repository.location(of: place)) {
+          BadgeRow(badges: repository.badges(for: place))
+          if let checkout = place.checkout { CleanUpButton(model: model, checkout: checkout, repository: repository) }
+        }
         Divider()
         PlaceView(
           model: model, browser: tab.browser, preferences: preferences, repository: repository, place: place,

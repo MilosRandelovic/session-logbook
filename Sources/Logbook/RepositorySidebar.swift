@@ -169,9 +169,7 @@ struct RepositorySidebar: View {
           Divider()
           PathActions(path: worktree.id)
           Divider()
-          Button("Clean Up…") {
-            model.showCleanup(.entry(repository: repository.path, branch: worktree.status.branch, worktreePath: worktree.id))
-          }
+          Button("Clean Up…") { model.showCleanup(of: worktree, in: repository) }
         }
       }
     }

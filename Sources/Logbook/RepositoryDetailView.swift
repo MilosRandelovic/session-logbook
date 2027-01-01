@@ -17,7 +17,10 @@ struct RepositoryDetailView: View {
         title: repository.name, subtitle: checkout?.branchName ?? repository.summary,
         symbol: checkout == nil ? nil : "arrow.triangle.branch"
       ) {
-        if let checkout { BadgeRow(badges: RepositoryBadge.badges(for: checkout, in: repository)) }
+        if let checkout {
+          BadgeRow(badges: RepositoryBadge.badges(for: checkout, in: repository))
+          CleanUpButton(model: model, checkout: checkout, repository: repository)
+        }
         Button("Open in Tab", action: open).buttonStyle(.borderedProminent).accessibilityIdentifier("open-in-tab")
       }
       Divider()
@@ -37,6 +40,25 @@ struct RepositoryDetailView: View {
     case 1: "Main checkout and 1 worktree"
     case let count: "Main checkout and \(count) worktrees"
     }
+  }
+}
+
+/// Offers to remove a worktree that is no longer needed. The main checkout stays.
+struct CleanUpButton: View {
+  let model: LogbookModel
+  let checkout: CheckoutEntry
+  let repository: RepositoryEntry
+
+  var body: some View {
+    if checkout.id != repository.path {
+      Button("Clean Up…", systemImage: "trash") { model.showCleanup(of: checkout, in: repository) }.accessibilityIdentifier("clean-up")
+    }
+  }
+}
+
+extension LogbookModel {
+  func showCleanup(of worktree: CheckoutEntry, in repository: RepositoryEntry) {
+    showCleanup(.entry(repository: repository.path, branch: worktree.status.branch, worktreePath: worktree.id))
   }
 }
 

@@ -175,6 +175,26 @@ import XCTest
     XCTAssertEqual(tabs.selection, .repository(entry("app").id))
   }
 
+  func testTheDetailsOfAWorktreeOfferToMessageItsSessionAndToCleanItUp() async throws {
+    open()
+    try await window.press("worktree-\(work)")
+    try await window.waitFor("message-worker")
+    try await window.press("clean-up")
+    try await waitUntil { self.window.panel.attachedSheet != nil }
+    XCTAssertEqual(model.cleanupPresentation?.scope, .entry(repository: app, branch: "work", worktreePath: work))
+    model.dismissCleanup()
+    try await waitUntil { self.window.panel.attachedSheet == nil }
+  }
+
+  func testOnlyASessionWithAClaimCanBeWrittenTo() async throws {
+    let now = fixtureRuntime.now()
+    let detected = DetectedHarnessActivity(sessionID: "found", harness: "grok", workingDirectory: app, activityAt: now)
+    let checkout = CheckoutEntry(status: CheckoutStatus(path: app, branch: "main", head: "h"), detected: detected)
+    window = HostedView(WorkingBar(checkout: checkout, date: now))
+    try await waitUntil { self.window.outline.contains("Grok") }
+    XCTAssertNil(window.element("message-worker"))
+  }
+
   func testSaysWhyARepositoryHasNothingToShow() async throws {
     try FileManager.default.removeItem(at: root.appendingPathComponent("library"))
     await model.rescan()
