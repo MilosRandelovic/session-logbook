@@ -135,6 +135,20 @@ final class RepositoryStatusTests: XCTestCase {
     XCTAssertEqual(try fixture.status().mainCheckout?.changes, .init(count: 2, conflictCount: 1))
   }
 
+  func testNamesTheUncommittedFileThatWasWrittenLast() throws {
+    var fixture = try StatusFixture()
+    defer { fixture.remove() }
+    let repository = try fixture.addRepository("app")
+    XCTAssertNil(try fixture.status().checkouts[0].latestChange)
+    let written = fixtureRuntime.now().addingTimeInterval(-3_600)
+    for (name, age) in [("a", 60.0), ("b", 0), ("c", 120)] {
+      let file = repository.appendingPathComponent(name)
+      try Data(name.utf8).write(to: file)
+      try FileManager.default.setAttributes([.modificationDate: written.addingTimeInterval(-age)], ofItemAtPath: file.path)
+    }
+    XCTAssertEqual(try fixture.status().checkouts[0].latestChange, .init(path: "b", modifiedAt: written))
+  }
+
   func testWorktreesFollowTheListedCheckoutAndCountWhatTheDefaultBranchLacks() throws {
     var fixture = try StatusFixture()
     defer { fixture.remove() }

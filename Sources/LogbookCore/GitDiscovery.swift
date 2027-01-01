@@ -355,7 +355,11 @@ public struct GitDiscovery: Sendable {
         let workingTreeState = checkout.flatMap { inspectWorkingTree(at: $0.directory, evaluatedAt: evaluatedAt, diagnostics: diagnostics) }
         let isDirty = workingTreeState?.isDirty ?? false
         let status = worktree.flatMap { worktree in
-          authorization.map { statusReader.status(of: worktree, authorization: $0, branch: branch, changes: workingTreeState?.changes) }
+          authorization.map {
+            statusReader.status(
+              of: worktree, authorization: $0, branch: branch, changes: workingTreeState?.changes,
+              latestChange: workingTreeState?.latestChange)
+          }
         }
         let metadata = DiscoveredWork(
           workspaceID: workspace.id, repositoryPath: repositoryPath, repositoryName: repositoryName, branch: branch.name,
@@ -376,7 +380,7 @@ public struct GitDiscovery: Sendable {
               workspaceID: workspace.id, repositoryPath: repositoryPath, repositoryName: repositoryName, branch: branch.name,
               worktreePath: isOutside ? worktree?.path : checkout.map { macOSRootAlias($0.directory.url.path) }, upstream: branch.upstream,
               lastCommitSubject: branch.subject, lastCommitAt: branch.timestamp.map(Date.init(timeIntervalSince1970:)),
-              workingTreeActivityAt: workingTreeState?.latestModificationAt, isDirty: isDirty, isOutsideWorkspace: isOutside),
+              workingTreeActivityAt: workingTreeState?.latestChange?.modifiedAt, isDirty: isDirty, isOutsideWorkspace: isOutside),
             checkout: checkout, metadata: metadata, status: status, dirtyObservations: workingTreeState?.observations ?? [],
             hasValidDirtyAncestry: workingTreeState?.hasValidAncestry ?? true, dirtyDirectories: workingTreeState?.directories ?? []))
       }
@@ -417,11 +421,12 @@ public struct GitDiscovery: Sendable {
             worktreePath: isOutside ? worktree.path : worktreeDirectory.map { macOSRootAlias($0.url.path) },
             lastCommitSubject: "Detached worktree",
             lastCommitAt: commitTimestamp.flatMap(TimeInterval.init).map(Date.init(timeIntervalSince1970:)),
-            workingTreeActivityAt: workingTreeState?.latestModificationAt, isDirty: workingTreeState?.isDirty ?? false,
+            workingTreeActivityAt: workingTreeState?.latestChange?.modifiedAt, isDirty: workingTreeState?.isDirty ?? false,
             isOutsideWorkspace: isOutside, isDetachedCheckout: true), checkout: checkout, metadata: nil,
-          status: statusReader.status(of: worktree, authorization: authorization, branch: nil, changes: workingTreeState?.changes),
-          dirtyObservations: workingTreeState?.observations ?? [], hasValidDirtyAncestry: workingTreeState?.hasValidAncestry ?? true,
-          dirtyDirectories: workingTreeState?.directories ?? []))
+          status: statusReader.status(
+            of: worktree, authorization: authorization, branch: nil, changes: workingTreeState?.changes,
+            latestChange: workingTreeState?.latestChange), dirtyObservations: workingTreeState?.observations ?? [],
+          hasValidDirtyAncestry: workingTreeState?.hasValidAncestry ?? true, dirtyDirectories: workingTreeState?.directories ?? []))
     }
     return InspectedRepository(
       isComplete: inventory != nil, defaultBranch: defaultBranch,
@@ -586,7 +591,7 @@ public struct GitDiscovery: Sendable {
     }
     var records = output.split(separator: "\0", omittingEmptySubsequences: false).map(String.init)
     if records.last == "" { records.removeLast() }
-    var modificationDates: [Date] = []
+    var latestChange: CheckoutStatus.LatestChange?
     var observations: [OwnedModificationObservation] = []
     var directories: [Data: OwnedDirectory] = [:]
     var hasValidAncestry = true
@@ -628,7 +633,7 @@ public struct GitDiscovery: Sendable {
         {
           let date = observation.date
           if date.timeIntervalSince1970.isFinite && date <= evaluatedAt {
-            modificationDates.append(date)
+            if latestChange.map({ $0.modifiedAt < date }) ?? true { latestChange = .init(path: path, modifiedAt: date) }
             observations.append(observation)
           }
         } else {
@@ -654,7 +659,7 @@ public struct GitDiscovery: Sendable {
       return nil
     }
     return WorkingTreeState(
-      changes: CheckoutStatus.Changes(count: changeCount, conflictCount: conflictCount), latestModificationAt: modificationDates.max(),
+      changes: CheckoutStatus.Changes(count: changeCount, conflictCount: conflictCount), latestChange: latestChange,
       observations: observations, hasValidAncestry: hasValidAncestry, directories: Array(directories.values))
   }
 
@@ -852,7 +857,7 @@ private struct WorktreeProof: Sendable {
 
 private struct WorkingTreeState {
   let changes: CheckoutStatus.Changes
-  let latestModificationAt: Date?
+  let latestChange: CheckoutStatus.LatestChange?
   let observations: [OwnedModificationObservation]
   let hasValidAncestry: Bool
   let directories: [OwnedDirectory]

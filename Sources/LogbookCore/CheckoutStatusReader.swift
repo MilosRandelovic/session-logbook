@@ -22,7 +22,8 @@ struct CheckoutStatusReader {
   let git: (_ arguments: [String]) -> String?
 
   func status(
-    of worktree: WorktreeRecord, authorization: WorkspacePathAuthorization, branch: BranchRecord?, changes: CheckoutStatus.Changes?
+    of worktree: WorktreeRecord, authorization: WorkspacePathAuthorization, branch: BranchRecord?, changes: CheckoutStatus.Changes?,
+    latestChange: CheckoutStatus.LatestChange? = nil
   ) -> CheckoutStatus {
     let location: CheckoutStatus.Location =
       switch authorization {
@@ -35,7 +36,7 @@ struct CheckoutStatusReader {
     return CheckoutStatus(
       path: resolvedPath == canonicalPath(listedPath) ? listedPath : resolvedPath, location: location, branch: worktree.branch,
       head: worktree.head, upstream: branch.flatMap { hasOwnUpstream($0) ? $0.upstreamStatus : nil },
-      aheadOfDefault: branch.flatMap(aheadOfDefault), isMerged: branch.map(isMerged) ?? false, changes: changes,
+      aheadOfDefault: branch.flatMap(aheadOfDefault), isMerged: branch.map(isMerged) ?? false, changes: changes, latestChange: latestChange,
       lastCommitSubject: branch?.subject, lastCommitAt: branch?.timestamp.map(Date.init(timeIntervalSince1970:)))
   }
 

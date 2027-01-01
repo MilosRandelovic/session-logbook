@@ -67,6 +67,16 @@ public struct CheckoutStatus: Identifiable, Equatable, Sendable {
     }
   }
 
+  public struct LatestChange: Equatable, Sendable {
+    public let path: String
+    public let modifiedAt: Date
+
+    public init(path: String, modifiedAt: Date) {
+      self.path = path
+      self.modifiedAt = modifiedAt
+    }
+  }
+
   public enum Location: Equatable, Sendable {
     case inWorkspace
     /// Git names the folder, but no workspace grants it, so nothing in it was looked at.
@@ -88,6 +98,8 @@ public struct CheckoutStatus: Identifiable, Equatable, Sendable {
   public let isMerged: Bool
   /// Nil when the folder wasn’t or couldn’t be looked at, which is different from having no changes.
   public let changes: Changes?
+  /// The uncommitted file that was written last. Nil when there is none, or when it is gone.
+  public let latestChange: LatestChange?
   public let lastCommitSubject: String?
   public let lastCommitAt: Date?
 
@@ -96,7 +108,8 @@ public struct CheckoutStatus: Identifiable, Equatable, Sendable {
 
   public init(
     path: String, location: Location = .inWorkspace, branch: String?, head: String, upstream: Upstream? = nil, aheadOfDefault: Int? = nil,
-    isMerged: Bool = false, changes: Changes? = nil, lastCommitSubject: String? = nil, lastCommitAt: Date? = nil
+    isMerged: Bool = false, changes: Changes? = nil, latestChange: LatestChange? = nil, lastCommitSubject: String? = nil,
+    lastCommitAt: Date? = nil
   ) {
     self.path = path
     self.location = location
@@ -106,6 +119,7 @@ public struct CheckoutStatus: Identifiable, Equatable, Sendable {
     self.aheadOfDefault = aheadOfDefault
     self.isMerged = isMerged
     self.changes = changes
+    self.latestChange = latestChange
     self.lastCommitSubject = lastCommitSubject
     self.lastCommitAt = lastCommitAt
   }
