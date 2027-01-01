@@ -73,18 +73,20 @@ Every checkout comes with its `branch`, the number of its uncommitted files in `
 
 ## Reviews and checks
 
+A review is what the user writes about a branch in the app, and checks are commands that the configuration file lists for a repository. Neither is the review or the checks of a pull request, whose state a claim has in `checkStatus`.
+
 | Tool | Consumer-visible result |
 | --- | --- |
 | `request_review` | Acknowledges that the app shows the request beside the claim, with an optional `note` of what to look at; asking again opens it again |
 | `read_review` | Returns the request and every comment that was sent, in the order of files and lines |
-| `answer_review_comment` | Acknowledges an answer, with the `commit` that solves the comment when there is one; another answer replaces it |
+| `answer_review_comment` | Acknowledges an answer, with the `commit` that solves the comment when there is one; `text` is required unless `solved` is true, and another answer replaces this one |
 | `read_checks` | Returns how the configured checks went that the user ran last in a checkout, with the end of their output |
 
 A review belongs to a repository and a branch, and is about the commits that the default branch does not have. Comments stay with the user until they send them. The session that the claim belongs to then finds them in `read_review`, and so does a later claim on the same repository and branch. When that session's inbox is open, one message with the comments arrives there too; a long review is cut in the message, never in `read_review`. A review without comments sends a message that says so. `reviewedAt` is the time at which the user finished a request.
 
 Changing a review needs an open claim. `line` counts in the new version of the file, or in the old one when `isRemovedLine` is true, and both are as they were when the comment was written; `code` is what the line said. Comments, requests and results of checks are removed 90 days after they last changed.
 
-`read_checks` has `head`, the commit that was checked out, and `changedFiles`, how many files had uncommitted changes, both read when the checks started, so that a client can tell whether the result is about what it has now. The `state` of a check is `passed`, `failed`, `stopped` when the user ended it, or `unfinished`. A check can stay `unfinished` when the app was quit while it ran, until the user looks at the checks of that checkout again. `problem` says why a check failed without an exit code, which includes one that went on for longer than an hour. Agents can't run the checks with this server.
+`read_checks` has `head`, the commit that was checked out, and `changedFiles`, how many files had uncommitted changes, both read when the checks started, so that a client can tell whether the result is about what it has now. The `state` of a check is `passed`, `failed`, `stopped` when the user ended it, or `unfinished`. A check can stay `unfinished` when the app was quit while it ran, until the user looks at the checks of that checkout again. `exitCode` is there when the command ended by itself. `isOutputCut` is true when `output` is only the end of what it printed. `problem` says why a check failed without an exit code, which includes one that went on for longer than an hour. Agents can't run the checks with this server.
 
 ## Consumers
 
