@@ -247,6 +247,69 @@ final class RepositoryListTests: XCTestCase {
   }
 }
 
+final class RepositoryDescriptionTests: XCTestCase {
+  func testSaysWhoWorksInAWorktreeOrWhatIsLeftOfIt() {
+    let cases: [(CheckoutEntry, String)] = [
+      (checkout(claims: [claim(harness: "claude-code")]), "Claude Code, working"), (checkout(detected: session("codex")), "Codex, working"),
+      (checkout(claims: [claim(status: .waiting)]), "Codex, waiting"),
+      (checkout(claims: [claim(status: .waiting)], detected: session()), "Codex, working"),
+      (checkout(claims: [claim(updated: -3 * 86_400)]), "Codex, quiet since 3 days ago"),
+      (checkout(claims: [claim(status: .waiting, updated: -3 * 86_400)]), "Codex, quiet since 3 days ago"),
+      (checkout(merged: true), "Ready to clean up"),
+      (checkout(merged: true, changes: .init(count: 1), committed: -120), "No session, 2 min ago"),
+      (checkout(merged: true, changes: nil, committed: -120), "No session, 2 min ago"),
+      (checkout(committed: -3 * 3_600), "No session, 3 h ago"),
+      (CheckoutEntry(status: CheckoutStatus(path: "/work/app", branch: "main", head: commitHash)), "No session"),
+      (
+        CheckoutEntry(status: CheckoutStatus(path: "/else", location: .outsideWorkspaces, branch: "main", head: commitHash)),
+        "Outside the workspaces"
+      ),
+      (
+        CheckoutEntry(status: CheckoutStatus(path: "/gone", location: .unreachable, branch: "main", head: commitHash)), "Its folder is gone"
+      ),
+    ]
+    for (entry, expected) in cases { XCTAssertEqual(entry.summary(at: now), expected) }
+    XCTAssertEqual(checkout(branch: nil).branchName, "Detached at aaaaaaa")
+  }
+
+  func testGivesADateAsAnAgeForAWeek() {
+    let ages: [(TimeInterval, String)] = [
+      (0, "just now"), (59, "just now"), (60, "1 min ago"), (3_599, "59 min ago"), (3_600, "1 h ago"), (86_399, "23 h ago"),
+      (86_400, "1 day ago"), (2 * 86_400, "2 days ago"), (604_799, "6 days ago"),
+    ]
+    for (age, expected) in ages { XCTAssertEqual(now.addingTimeInterval(-age).briefly(at: now), expected) }
+    let old = now.addingTimeInterval(-604_800)
+    XCTAssertEqual(old.briefly(at: now), old.formatted(date: .abbreviated, time: .omitted))
+    let later = now.addingTimeInterval(60)
+    XCTAssertEqual(later.briefly(at: now), later.formatted(date: .abbreviated, time: .shortened))
+  }
+
+  func testSaysWhyARepositoryHasNoBranchToShow() {
+    let status: (RepositoryStatus.Condition) -> RepositoryEntry = {
+      RepositoryEntry(
+        workspaceID: "personal", path: "/work/app", status: RepositoryStatus(workspaceID: "personal", path: "/work/app", condition: $0))
+    }
+    XCTAssertEqual(repository().summary, "main")
+    XCTAssertEqual(RepositoryEntry(workspaceID: "personal", path: "/work/app").summary, "Not read yet")
+    XCTAssertEqual(status(.absent).summary, "Not on this Mac")
+    XCTAssertEqual(status(.unreadable).summary, "Couldn’t be read")
+    XCTAssertEqual(status(.read).summary, "No checkout")
+  }
+
+  func testABranchThatOnlyFollowsTheDefaultBranchHasNoUpstreamOfItsOwn() {
+    let branch: (_ name: String, _ upstream: String?) -> Branch = { name, upstream in
+      Branch(name: name, head: commitHash, upstream: upstream.map { .init(name: $0, behind: 5) }, lastCommitSubject: "")
+    }
+    let entry = repository()
+    for upstream in [nil, "main", "origin/main"] { XCTAssertNil(entry.ownUpstream(of: branch("work", upstream))) }
+    XCTAssertEqual(entry.ownUpstream(of: branch("work", "origin/work"))?.name, "origin/work")
+    XCTAssertEqual(entry.ownUpstream(of: branch("main", "origin/main"))?.behind, 5)
+    let unread = RepositoryEntry(workspaceID: "personal", path: "/work/app")
+    XCTAssertEqual(
+      unread.ownUpstream(of: branch("work", "origin/main"))?.name, "origin/main", "Without a default branch there is nothing to compare")
+  }
+}
+
 /// Changes to the list of repositories, which are changes to the configuration file.
 @MainActor final class RepositoryListingTests: XCTestCase {
   private var model: LogbookModel!

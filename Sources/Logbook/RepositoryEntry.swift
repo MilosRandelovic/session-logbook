@@ -10,6 +10,7 @@ struct CheckoutEntry: Identifiable, Equatable, Sendable {
   let detected: DetectedHarnessActivity?
 
   var id: String { status.path }
+  var branchName: String { status.branch ?? "Detached at \(status.head.prefix(7))" }
   /// The agent to name for this checkout.
   var harness: String? { claims.first?.harness ?? detected?.harness }
 
@@ -27,6 +28,41 @@ struct CheckoutEntry: Identifiable, Equatable, Sendable {
   func isActive(at date: Date) -> Bool { claims.contains { $0.status == .active && !$0.isStale(at: date) } || hasRecentSession(at: date) }
 }
 
+extension CheckoutEntry {
+  /// Who works here and how it is going, in a few words.
+  func summary(at date: Date) -> String {
+    switch status.location {
+    case .outsideWorkspaces: return "Outside the workspaces"
+    case .unreachable: return "Its folder is gone"
+    case .inWorkspace: break
+    }
+    if isActive(at: date), let harness { return "\(harness.displayHarnessName), working" }
+    if let claim = claims.first {
+      let state = claim.isStale(at: date) ? "quiet since \(claim.lastActivityAt.briefly(at: date))" : claim.status.rawValue
+      return "\(claim.harness.displayHarnessName), \(state)"
+    }
+    if status.isMerged, status.changes?.count == 0 { return "Ready to clean up" }
+    return status.lastCommitAt.map { "No session, \($0.briefly(at: date))" } ?? "No session"
+  }
+}
+
+extension Date {
+  /// How long ago while that is today’s work, then the day.
+  func briefly(at now: Date) -> String {
+    let age = now.timeIntervalSince(self)
+    switch age {
+    case ..<0: return formatted(date: .abbreviated, time: .shortened)
+    case ..<60: return "just now"
+    case ..<3_600: return "\(Int(age / 60)) min ago"
+    case ..<86_400: return "\(Int(age / 3_600)) h ago"
+    case ..<604_800:
+      let days = Int(age / 86_400)
+      return days == 1 ? "1 day ago" : "\(days) days ago"
+    default: return formatted(date: .abbreviated, time: .omitted)
+    }
+  }
+}
+
 /// One repository the configuration lists.
 struct RepositoryEntry: Identifiable, Equatable, Sendable {
   let workspaceID: String
@@ -37,6 +73,15 @@ struct RepositoryEntry: Identifiable, Equatable, Sendable {
 
   var id: String { workspaceID + ":" + path }
   var name: String { URL(fileURLWithPath: path).lastPathComponent }
+  /// The checked out branch, or why there is none to show.
+  var summary: String {
+    guard let status else { return "Not read yet" }
+    switch status.condition {
+    case .absent: return "Not on this Mac"
+    case .unreadable: return "Couldn’t be read"
+    case .read: return main?.branchName ?? "No checkout"
+    }
+  }
   var main: CheckoutEntry? { checkouts.first { $0.status.path == path } }
   var worktrees: [CheckoutEntry] { checkouts.filter { $0.status.path != path } }
 
@@ -75,18 +120,19 @@ enum RepositoryBadge: Equatable, Hashable {
     if let changes = status.changes, changes.conflictCount > 0 { badges.append(.conflicts(changes.conflictCount)) }
     if let changes = status.changes, changes.count > 0 { badges.append(.changes(changes.count)) }
     if status.isMerged { return badges + [.merged] }
-    if let upstream = status.upstream {
-      if upstream.isGone { badges.append(.upstreamGone(upstream.name)) }
-      if upstream.ahead > 0 { badges.append(.ahead(upstream.ahead, of: upstream.name)) }
-      if upstream.behind > 0 { badges.append(.behind(upstream.behind, of: upstream.name)) }
-      return badges
-    }
+    if let upstream = status.upstream { return badges + Self.badges(for: upstream) }
     if let ahead = status.aheadOfDefault, ahead > 0, let name = repository.status?.defaultBranch { badges.append(.ahead(ahead, of: name)) }
     // Said once, on the repository itself: a worktree without an upstream shows what it is ahead by.
     if checkout.id == repository.path, status.branch != nil, let remotes = repository.status?.remotes {
       badges.append(remotes.isEmpty ? .noRemote : .unpublished)
     }
     return badges
+  }
+
+  static func badges(for upstream: CheckoutStatus.Upstream) -> [Self] {
+    if upstream.isGone { return [.upstreamGone(upstream.name)] }
+    return (upstream.ahead > 0 ? [.ahead(upstream.ahead, of: upstream.name)] : [])
+      + (upstream.behind > 0 ? [.behind(upstream.behind, of: upstream.name)] : [])
   }
 
   var explanation: String {

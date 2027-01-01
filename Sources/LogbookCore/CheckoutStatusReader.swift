@@ -34,7 +34,7 @@ struct CheckoutStatusReader {
     let resolvedPath = location == .inWorkspace ? canonicalPath(worktree.path) : macOSRootAlias(worktree.path)
     return CheckoutStatus(
       path: resolvedPath == canonicalPath(listedPath) ? listedPath : resolvedPath, location: location, branch: worktree.branch,
-      head: worktree.head, upstream: branch.flatMap { ownUpstream(of: $0) == nil ? nil : $0.upstreamStatus },
+      head: worktree.head, upstream: branch.flatMap { hasOwnUpstream($0) ? $0.upstreamStatus : nil },
       aheadOfDefault: branch.flatMap(aheadOfDefault), isMerged: branch.map(isMerged) ?? false, changes: changes,
       lastCommitSubject: branch?.subject, lastCommitAt: branch?.timestamp.map(Date.init(timeIntervalSince1970:)))
   }
@@ -43,14 +43,12 @@ struct CheckoutStatusReader {
     defaultBranch.map { ActivityReconciler.sameIdentity(branch.name, as: $0.name) } == true
   }
 
-  /// A new branch often follows the default branch it was made from. That says where its work will go, not that the branch is on a remote.
-  private func ownUpstream(of branch: BranchRecord) -> String? {
-    guard let defaultBranch, !isDefault(branch) else { return branch.upstream }
-    return [defaultBranch.name, "origin/" + defaultBranch.name].contains(branch.upstream) ? nil : branch.upstream
+  private func hasOwnUpstream(_ branch: BranchRecord) -> Bool {
+    RepositoryStatus.hasOwnUpstream(branch.name, following: branch.upstream, defaultBranch: defaultBranch?.name)
   }
 
   private func aheadOfDefault(_ branch: BranchRecord) -> Int? {
-    guard let defaultBranch, ownUpstream(of: branch) == nil, !isDefault(branch) else { return nil }
+    guard let defaultBranch, !hasOwnUpstream(branch), !isDefault(branch) else { return nil }
     return git(["rev-list", "--count", "\(defaultBranch.reference)..refs/heads/\(branch.name)"]).flatMap { Int(GitOutput.line(from: $0)) }
   }
 
@@ -58,7 +56,7 @@ struct CheckoutStatusReader {
   /// the remote, or a commit in its history here.
   private func isMerged(_ branch: BranchRecord) -> Bool {
     guard !isDefault(branch), integratedBranches.contains(Data(branch.name.utf8)) else { return false }
-    if ownUpstream(of: branch) != nil { return true }
+    if hasOwnUpstream(branch) { return true }
     guard let history = git(["reflog", "show", "--format=%gs", "refs/heads/" + branch.name, "--"]) else { return false }
     return history.split(separator: "\n").contains { entry in
       ["commit", "cherry-pick", "revert", "am"].contains { entry.utf8.starts(with: $0.utf8) }

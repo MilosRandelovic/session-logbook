@@ -945,9 +945,11 @@ struct CleanupPresentation: Identifiable {
 
 }
 
-func ownedBackgroundTask<Result: Sendable>(_ operation: @escaping @Sendable () async throws -> Result) async throws -> Result {
+func ownedBackgroundTask<Result: Sendable>(priority: TaskPriority = .utility, _ operation: @escaping @Sendable () async throws -> Result)
+  async throws -> Result
+{
   try Task.checkCancellation()
-  let child = Task.detached(priority: .utility) {
+  let child = Task.detached(priority: priority) {
     try Task.checkCancellation()
     let result = try await operation()
     try Task.checkCancellation()

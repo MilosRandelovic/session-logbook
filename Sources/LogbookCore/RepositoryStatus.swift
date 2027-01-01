@@ -117,3 +117,13 @@ public struct CheckoutStatus: Identifiable, Equatable, Sendable {
       lastCommitSubject: lastCommitSubject, lastCommitAt: lastCommitAt)
   }
 }
+
+extension RepositoryStatus {
+  /// Whether a branch is on a remote itself. A new one often follows the default branch it was made from, which says where its work will go and
+  /// not that it was published.
+  public static func hasOwnUpstream(_ branch: String, following upstream: String?, defaultBranch: String?) -> Bool {
+    guard let upstream else { return false }
+    guard let defaultBranch, !ActivityReconciler.sameIdentity(branch, as: defaultBranch) else { return true }
+    return ![defaultBranch, "origin/" + defaultBranch].contains(upstream)
+  }
+}
