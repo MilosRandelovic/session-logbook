@@ -474,10 +474,11 @@ extension ChangesBrowser.Source {
     case .commit(let commit, let path), .comparison(let commit, _, let path):
       return file.kind == .deleted ? nil : FileInspection(file: .init(path: file.path, commit: commit), checkout: path)
     case .workingTree(let path):
-      // What isn’t staged is compared with what is, which says how the last commit has it.
-      let staged = files.first { $0.isStaged && $0.path.utf8.elementsEqual(file.path.utf8) } ?? file
-      return [file, staged].allSatisfy { [.modified, .renamed].contains($0.kind) }
-        ? FileInspection(file: .init(path: file.path), checkout: path, committedPath: file.previousPath ?? staged.previousPath) : nil
+      // A file can be listed twice, as it is staged and as it is now. Only what is staged says what the last commit calls it, and only what
+      // isn’t says that it is gone.
+      let entries = [file] + files.filter { $0.path.utf8.elementsEqual(file.path.utf8) }
+      guard entries.allSatisfy({ [.modified, .renamed].contains($0.kind) }) else { return nil }
+      return FileInspection(file: .init(path: file.path), checkout: path, committedPath: entries.lazy.compactMap(\.previousPath).first)
     case .stash: return nil
     }
   }

@@ -78,6 +78,10 @@ final class CodeColoringTests: XCTestCase {
     XCTAssertEqual(inspection(.modified, renamed), FileInspection(file: .init(path: "new"), checkout: "/r", committedPath: "old"))
     XCTAssertNil(inspection(.deleted, renamed), "It isn’t there any more")
     XCTAssertNil(inspection(.modified, ChangedFile(path: "new", kind: .added, isStaged: true)), "No commit has it")
+    let modified = ChangedFile(path: "new", kind: .modified, isStaged: true)
+    XCTAssertNil(
+      ChangesBrowser.Source.workingTree("/r").inspection(of: modified, among: [modified, ChangedFile(path: "new", kind: .deleted)]),
+      "It was deleted after it was staged")
     let other = ChangedFile(path: "other", previousPath: "old", kind: .renamed, isStaged: true)
     XCTAssertEqual(inspection(.modified, other), FileInspection(file: .init(path: "new"), checkout: "/r"))
   }
