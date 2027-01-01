@@ -9,6 +9,9 @@ Notable changes to Logbook are recorded here. It was called Session Logbook up t
 - The window has two tabs. The new **Repositories** tab lists every repository of the configuration file with its branch, uncommitted changes, commits to pull and push and the agent working in it, with its worktrees beneath it, and shows the files, history and branches of the one you select. **Activity** has the themes and sessions, and **Open** on a claim shows where it works. Its list of repositories is gone, as the new tab takes its place.
 - A repository opens in a tab of its own with a double-click. It has the checkouts, sessions, branches, stashes and tags of the repository in its sidebar, and shows the commits of a branch and everything they change compared with the default branch.
 - **File Status** stages, unstages and discards files, hunks and single lines, and commits or amends the last commit, with your own Git configuration and hooks. ⌘Z undoes each of these.
+- A checkout can be fetched, pulled, pushed, published and brought up to date with the default branch. **Merge** shows which files would conflict before it starts, and conflicts are solved in the window.
+- New branches get a worktree of their own, in the folder that the configuration names for it. Changes can be stashed, and stashes applied and deleted.
+- Clean Up keeps the branches that the configuration protects, and committing on one or pushing it asks first.
 - ⌘K searches repositories, worktrees, branches with unfinished work, sessions and commands, and opens what it finds in a tab.
 - The `logbook` command opens the repository or worktree of the current folder, or of another one, as a tab, and offers to add a repository that isn't listed.
 - There is one main window. After closing it, **Window → Logbook** or the command brings it back with the tabs it had.

@@ -394,7 +394,7 @@ final class SessionActivityTests: XCTestCase {
     try await window.press("show-checkout")
     try await waitUntil { self.window.isSelected("worktree-\(self.work)") }
     XCTAssertNil(window.element("Where It Works"))
-    try await window.press("clean-up")
+    try await window.press("tool-clean-up")
     try await waitUntil { self.window.panel.attachedSheet != nil }
     XCTAssertEqual(model.cleanupPresentation?.scope, .entry(repository: app, branch: "work", worktreePath: work))
     model.dismissCleanup()

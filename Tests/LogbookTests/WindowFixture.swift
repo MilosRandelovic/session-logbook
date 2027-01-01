@@ -172,13 +172,16 @@ import XCTest
     press(key)
     try await waitUntil(file: file, line: line) { isDone() }
   }
-  func type(_ text: String) { for character in text { send(String(character), keyCode: 0) } }
+  func type(_ text: String) { type(text, into: panel) }
+  func type(_ text: String, into window: NSWindow) { for character in text { send(String(character), keyCode: 0, to: window) } }
 
-  private func send(_ characters: String, keyCode: UInt16) {
+  private func send(_ characters: String, keyCode: UInt16, to window: NSWindow? = nil) {
+    let window = window ?? panel
     let event = NSEvent.keyEvent(
-      with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
-      context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode)
-    if let event { panel.sendEvent(event) }
+      with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+      windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false,
+      keyCode: keyCode)
+    if let event { window.sendEvent(event) }
   }
 
   private func menu(of name: String) -> NSMenu? {
@@ -205,6 +208,14 @@ import XCTest
     let selector = #selector(NSAccessibilityProtocol.isAccessibilitySelected)
     guard let element = element(name), element.responds(to: selector) else { return false }
     // SwiftUI's virtual nodes can't be cast to the protocol.
+    return unsafeBitCast(element.method(for: selector), to: (@convention(c) (NSObject, Selector) -> Bool).self)(element, selector)
+  }
+
+  func isEnabled(_ name: String) -> Bool { isEnabled(name, in: panel) }
+  /// A button that can be pressed. False while it isn’t there.
+  func isEnabled(_ name: String, in window: NSWindow) -> Bool {
+    let selector = #selector(NSAccessibilityProtocol.isAccessibilityEnabled)
+    guard let element = element(name, in: window), element.responds(to: selector) else { return false }
     return unsafeBitCast(element.method(for: selector), to: (@convention(c) (NSObject, Selector) -> Bool).self)(element, selector)
   }
 

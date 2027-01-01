@@ -121,6 +121,12 @@ package enum WindowTab: Hashable {
     return (repository.main ?? repository.checkouts.first).map { .checkout($0.id) }
   }
 
+  /// What a stash or another branch goes into: the checkout that was shown last, or the main one.
+  func checkout(in repository: RepositoryEntry) -> CheckoutEntry? {
+    let shown = browser.shownSubject(in: [repository])?.place
+    return repository.checkouts.first { $0.id == shown } ?? repository.main
+  }
+
   /// Nil when the repository couldn’t be read.
   func detail(in repository: RepositoryEntry) -> Detail? {
     pickedDetail(in: repository) ?? (repository.main ?? repository.checkouts.first).map { .place(.checkout($0)) }

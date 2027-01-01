@@ -1,0 +1,426 @@
+import XCTest
+
+@testable import Logbook
+@testable import LogbookCore
+
+/// What the toolbar and its forms work out before they ask Git for anything.
+final class CheckoutToolsTests: XCTestCase {
+  private typealias Upstream = CheckoutStatus.Upstream
+  private let settings = LogbookConfiguration.Settings()
+
+  private func checkout(
+    _ path: String, _ branch: String?, upstream: Upstream? = nil, ahead: Int? = nil, location: CheckoutStatus.Location = .inWorkspace
+  ) -> CheckoutEntry {
+    CheckoutEntry(
+      status: CheckoutStatus(
+        path: path, location: location, branch: branch, head: String(repeating: "a", count: 40), upstream: upstream, aheadOfDefault: ahead))
+  }
+
+  private func repository(_ checkouts: [CheckoutEntry], remotes: [String]? = ["origin"], defaultBranch: String? = "main") -> RepositoryEntry
+  {
+    RepositoryEntry(
+      workspaceID: "w", path: "/r/app",
+      status: RepositoryStatus(
+        workspaceID: "w", path: "/r/app", defaultBranch: defaultBranch, remotes: remotes, checkouts: checkouts.map(\.status)),
+      checkouts: checkouts)
+  }
+
+  private func tools(_ checkout: CheckoutEntry, remotes: [String]? = ["origin"]) -> [[CheckoutTools.Tool]] {
+    let tools = CheckoutTools(of: checkout, in: repository([checkout], remotes: remotes))
+    return [tools.exchange, tools.arrangement]
+  }
+
+  func testOffersWhatACheckoutCanDo() {
+    let own = Upstream(name: "origin/main", ahead: 2, behind: 1)
+    XCTAssertEqual(tools(checkout("/r/app", "main", upstream: own)), [[.commit, .pull, .push(2), .fetch], [.branch, .merge, .stash]])
+    XCTAssertEqual(tools(checkout("/r/work", "work", ahead: 5)), [[.commit, .update, .publish(5)], [.merge, .stash, .cleanUp]])
+    let gone = Upstream(name: "origin/work", ahead: 0, behind: 0, isGone: true)
+    XCTAssertEqual(tools(checkout("/r/work", "work", upstream: gone))[0], [.commit, .update, .publish(0)])
+    XCTAssertEqual(tools(checkout("/r/app", "main"))[0], [.commit, .publish(0), .fetch], "It can’t be updated from itself")
+    XCTAssertEqual(tools(checkout("/r/app", "main"), remotes: []), [[.commit], [.branch, .merge, .stash]])
+    XCTAssertEqual(tools(checkout("/r/app", "main"), remotes: nil)[0], [.commit], "Git couldn’t say")
+    XCTAssertEqual(tools(checkout("/r/work", nil)), [[.commit, .fetch], [.stash, .cleanUp]])
+    XCTAssertEqual(tools(checkout("/r/work", "work", location: .unreachable)), [[], [.cleanUp]])
+    let empty = CheckoutEntry(status: CheckoutStatus(path: "/r/app", branch: "main", head: String(repeating: "0", count: 40)))
+    XCTAssertEqual(tools(empty), [[.commit, .fetch], []])
+  }
+
+  // MARK: New branches
+
+  private func branch(_ name: String, isRemote: Bool = false, upstream: Upstream? = nil, at time: TimeInterval = 0, isMerged: Bool = false)
+    -> Branch
+  {
+    Branch(
+      name: name, isRemote: isRemote, head: "h", upstream: upstream, lastCommitSubject: "", lastCommitAt: Date(timeIntervalSince1970: time),
+      isMerged: isMerged)
+  }
+
+  func testAWorktreeIsNamedAfterTheLastPartOfItsBranch() {
+    let repository = repository([checkout("/r/app", "main"), checkout("/r/app/.worktrees/drift", "fix/drift")])
+    var new = NewBranch(name: " feature/log ", start: .init(name: "main"))
+    let action = {
+      new.action(in: repository, branches: [self.branch("taken"), self.branch("origin/new", isRemote: true)], settings: self.settings)
+    }
+    XCTAssertEqual(action(), .createBranch("feature/log", from: .init(name: "main"), .worktree(folder: ".worktrees", name: "log")))
+    new.name = "feature/drift"
+    XCTAssertEqual(
+      action(), .createBranch("feature/drift", from: .init(name: "main"), .worktree(folder: ".worktrees", name: "feature-drift")))
+    new.place = .here
+    XCTAssertEqual(action(), .createBranch("feature/drift", from: .init(name: "main"), .here))
+    new.name = "origin/new"
+    XCTAssertNotNil(action(), "A remote branch doesn’t take the name")
+    for name in ["", " ", "taken"] {
+      new.name = name
+      XCTAssertNil(action(), name)
+    }
+    XCTAssertNil(NewBranch(name: "new").action(in: repository, branches: [], settings: settings), "It starts nowhere")
+  }
+
+  func testSaysWhereABranchWillBe() {
+    let (main, work) = (checkout("/r/app", "main"), checkout("/r/work", "work"))
+    let repository = repository([main, work])
+    var (new, settings) = (NewBranch(), settings)
+    let text = { new.explanation(in: repository, checkout: $0, settings: settings) }
+    XCTAssertEqual(text(main), "The worktree will be in .worktrees.")
+    new.name = "feature/drift"
+    (settings.worktrees, settings.workspace) = ("~/trees", "personal")
+    XCTAssertEqual(text(main), "The worktree will be in ~/trees/drift, as config.yml says for personal.")
+    new.place = .here
+    XCTAssertEqual(text(main), "The main checkout changes to the new branch. Uncommitted changes stay as they are.")
+    XCTAssertEqual(text(work), "This worktree changes to the new branch. Uncommitted changes stay as they are.")
+    new.place = .nowhere
+    XCTAssertEqual(text(work), "The branch is made, and every checkout stays as it is.")
+  }
+
+  func testABranchStartsAtTheDefaultOne() {
+    let work = checkout("/r/app", "work")
+    let start = { (branches: [Branch], name: String?) in
+      NewBranch.start(in: self.repository([work], defaultBranch: name), branches: branches, checkout: work)
+    }
+    let (main, copy, own) = (branch("main"), branch("origin/main", isRemote: true), branch("work"))
+    XCTAssertEqual(start([own, copy, main], "main"), main.reference)
+    XCTAssertEqual(start([own, copy], "main"), copy.reference)
+    XCTAssertEqual(start([branch("a"), own], nil), own.reference)
+    XCTAssertEqual(start([branch("a")], nil), .init(name: "a"))
+    XCTAssertNil(start([], "main"))
+  }
+
+  func testARemoteBranchIsCheckedOutUnderItsOwnName() {
+    let repository = repository([checkout("/r/app", "main")], remotes: ["origin", "origin/fork"])
+    let name = { (branch: Branch, others: [Branch]) in branch.nameForCheckout(among: others, in: repository) }
+    XCTAssertEqual(name(branch("origin/feature/x", isRemote: true), []), "feature/x")
+    XCTAssertEqual(name(branch("origin/fork/x", isRemote: true), []), "x", "The remote with the longer name has it")
+    XCTAssertNil(name(branch("origin/x", isRemote: true), [branch("x")]), "The local one is there for that")
+    XCTAssertNil(name(branch("gone/x", isRemote: true), []))
+    XCTAssertEqual(name(branch("x"), []), "x")
+    XCTAssertNil(name(branch("main"), []), "It is checked out")
+  }
+
+  // MARK: Merging
+
+  func testTheSheetBeginsWithTheBranchThatIsMostLikelyWanted() {
+    let (main, work) = (checkout("/r/app", "main"), checkout("/r/work", "work"))
+    let repository = repository([main, work])
+    let copy = branch("origin/main", isRemote: true)
+    let first = { (request: CheckoutEditor.MergeRequest, branches: [Branch], checkout: CheckoutEntry) in
+      request.branch(among: branches, for: checkout, in: repository)
+    }
+    let current = branch("main", upstream: Upstream(name: "origin/main", ahead: 3, behind: 0))
+    let old = branch("main", upstream: Upstream(name: "origin/main", ahead: 3, behind: 1))
+    XCTAssertEqual(first(.defaultBranch, [current, copy], work), current.reference)
+    XCTAssertEqual(first(.defaultBranch, [old, copy], work), copy.reference, "It has commits that this Mac’s lacks")
+    XCTAssertEqual(first(.defaultBranch, [branch("main"), copy], work), copy.reference)
+    XCTAssertEqual(first(.defaultBranch, [branch("main")], work), .init(name: "main"))
+    XCTAssertEqual(first(.branch(.init(name: "x")), [branch("x")], work), .init(name: "x"))
+    XCTAssertNil(first(.branch(.init(name: "gone")), [branch("x")], work))
+    let others = [branch("work", at: 9), branch("older", at: 1), branch("newer", at: 5), branch("done", at: 7, isMerged: true), copy]
+    XCTAssertEqual(first(.anyBranch, others + [branch("main", at: 8)], main), .init(name: "work"))
+    XCTAssertEqual(first(.anyBranch, others, work), .init(name: "newer"))
+  }
+
+  func testAMergeStartsOnlyWhereItCanEnd() {
+    let clean = MergePreview(commitCount: 2, fileCount: 3)
+    let conflicted = MergePreview(commitCount: 2, fileCount: 3, conflicts: [.init(path: "a", placeCount: 1)])
+    XCTAssertEqual(MergeMethod.allCases.map { $0.canStart(clean) }, [true, true, true])
+    XCTAssertEqual(MergeMethod.allCases.map { $0.canStart(conflicted) }, [true, false, true])
+    XCTAssertEqual(MergeMethod.allCases.map { $0.canStart(.init(commitCount: 0, fileCount: 0)) }, [false, false, false])
+  }
+
+  func testAsksBeforeWhatCannotBeUndoneOrIsProtected() {
+    let commit = CheckoutAction.commit("m", amending: false)
+    XCTAssertNil(commit.question(onProtected: nil))
+    XCTAssertEqual(commit.question(onProtected: "main")?.title, "main is protected in config.yml.")
+    XCTAssertEqual(CheckoutAction.push(to: "origin/main", publishing: false).question(onProtected: "main")?.confirm, "Push Anyway")
+    XCTAssertNil(CheckoutAction.pull.question(onProtected: "main"))
+    let cancel = CheckoutAction.cancel(.init(kind: .cherryPick, source: nil, message: "")).question(onProtected: nil)
+    XCTAssertEqual(cancel?.confirm, "Cancel Cherry-Pick")
+    XCTAssertEqual(cancel?.isDestructive, true)
+  }
+
+  func testSaysWhatIsUnfinishedAndWhoseLinesAreWhose() {
+    let main = checkout("/r/app", "work")
+    let describe = { (kind: UnfinishedMerge.Kind, count: Int) in
+      UnfinishedMerge(kind: kind, source: "main", message: "").summary(conflictCount: count)
+    }
+    XCTAssertEqual(describe(.merge, 1), "Merging main into this branch. 1 file still has conflicts.")
+    XCTAssertEqual(describe(.revert, 2), "Reverting main. 2 files still have conflicts.")
+    XCTAssertEqual(describe(.cherryPick, 0), "Applying main to this branch. Commit it to finish.")
+    XCTAssertEqual(describe(.squash, 0), "Another branch is staged as one change. Commit it to finish.")
+    XCTAssertTrue(describe(.rebase, 0).contains("git rebase --continue"))
+    let sides = { (unfinished: UnfinishedMerge?, isMain: Bool) in
+      let sides = ConflictSides(unfinished, in: main, isMain: isMain)
+      return [sides.ours, sides.theirs]
+    }
+    XCTAssertEqual(sides(.init(kind: .merge, source: "main", message: ""), false), ["work, this worktree", "main, being merged"])
+    XCTAssertEqual(sides(.init(kind: .rebase, source: nil, message: ""), true), ["What the commits go onto", "The commit that is moved"])
+    XCTAssertEqual(sides(.init(kind: .cherryPick, source: "1234567", message: ""), true), ["work, here", "1234567, being applied"])
+    XCTAssertEqual(sides(.init(kind: .revert, source: "1234567", message: ""), true), ["work, here", "Before 1234567"])
+    XCTAssertEqual(sides(nil, true), ["work, here", "What is being applied"])
+  }
+}
+
+/// The toolbar and its forms in the window, over the worktree of `app`, whose remote is a repository next to it.
+@MainActor final class CheckoutToolbarTests: RepositoryWindowTestCase {
+  private var editor: CheckoutEditor { tabs.editor }
+  private var tab: RepositoryTab { get throws { try XCTUnwrap(tabs.repositories.first) } }
+  private var remote: URL { root.appendingPathComponent("remote.git") }
+
+  override func setUp() async throws {
+    try await super.setUp()
+    try FileManager.default.createDirectory(at: remote, withIntermediateDirectories: true)
+    try runGit(["init", "-q", "--bare", "-b", "main"], at: remote)
+    try git("remote", "add", "origin", remote.path)
+    try git("push", "-q", "-u", "origin", "main")
+    try git("remote", "set-head", "origin", "main")
+    try FileManager.default.removeItem(atPath: work + "/notes.txt")
+  }
+
+  @discardableResult private func git(_ arguments: String..., at path: String? = nil) throws -> String {
+    String(decoding: try fixtureGit(arguments, at: URL(fileURLWithPath: path ?? app)), as: UTF8.self).trimmingCharacters(
+      in: .whitespacesAndNewlines)
+  }
+
+  private func commit(_ text: String, to name: String, _ message: String, at path: String) throws {
+    try Data(text.utf8).write(to: URL(fileURLWithPath: path + "/" + name))
+    try git("add", "--all", at: path)
+    try git("commit", "-q", "-m", message, at: path)
+  }
+
+  /// The README differs between `main` and `work` in the same line.
+  private func makeConflict() throws {
+    try commit("theirs\n", to: "README.md", "Theirs", at: app)
+    try commit("new\n", to: "new.txt", "New", at: app)
+    try commit("mine\n", to: "README.md", "Mine", at: work)
+  }
+
+  /// Shows a checkout of `app` in a tab of its own.
+  private func show(_ checkout: String, _ section: RepositoryBrowser.Section = .history) async throws {
+    await model.rescan()
+    open()
+    tabs.browser.section = section
+    tabs.open(try XCTUnwrap(model.repositories.first { $0.path == app }), at: checkout)
+    try await window.waitFor("tool-commit")
+  }
+
+  private func waitForSheet() async throws -> NSWindow {
+    try await waitUntil { self.window.panel.attachedSheet != nil }
+    return try XCTUnwrap(window.panel.attachedSheet)
+  }
+
+  private func press(_ name: String, in sheet: NSWindow) async throws {
+    try await waitUntil { self.window.isEnabled(name, in: sheet) }
+    _ = window.element(name, in: sheet)?.perform(#selector(NSAccessibilityProtocol.accessibilityPerformPress))
+  }
+
+  private func finishWork(in path: String) async throws { try await waitUntil { !self.editor[path].isWorking } }
+
+  func testPushesPullsAndPublishes() async throws {
+    try commit("more\n", to: "more.txt", "More", at: app)
+    try commit("work\n", to: "work.txt", "Work", at: work)
+    try await show(app)
+    try await window.press("tool-push")
+    try await window.waitFor("Pushed to origin/main")
+    XCTAssertEqual(try git("rev-parse", "main", at: remote.path), try git("rev-parse", "main"))
+    try git("push", "-q", "--force", "origin", "work:main")
+    try await finishWork(in: app)
+    try await window.press("tool-pull")
+    // `work` lacks the commit that was pushed just now, so the two have to be merged.
+    let sheet = try await waitForSheet()
+    try await press("merge", in: sheet)
+    try await window.waitFor("Merged origin/main")
+    try await waitUntil { self.window.panel.attachedSheet == nil }
+
+    try tab.show(.checkout(work), in: try XCTUnwrap(model.repositories.first { $0.path == app }))
+    try await window.press("tool-publish")
+    try await window.waitFor("Published work")
+    XCTAssertEqual(try git("rev-parse", "--abbrev-ref", "work@{upstream}"), "origin/work")
+    try await window.waitFor("tool-pull")
+  }
+
+  func testAPullThatHasToMergeBeginsWithTheUpstreamOfTheBranch() async throws {
+    try git("push", "-q", "-u", "origin", "work", at: work)
+    try commit("theirs\n", to: "theirs.txt", "Theirs", at: work)
+    try git("push", "-q", at: work)
+    try git("reset", "-q", "--hard", "HEAD~1", at: work)
+    try commit("mine\n", to: "mine.txt", "Mine", at: work)
+    await model.rescan()
+    let editor = CheckoutEditor(reader: RepositoryReader(runtime: fixtureRuntime), writer: RepositoryWriter(runtime: fixtureRuntime))
+    await editor.perform(.pull, in: work, of: model.workspaces)?.value
+    XCTAssertEqual(editor[work].merge, .branch(.init(name: "origin/work", isRemote: true)))
+  }
+
+  func testAPushThatFailsSaysWhyInEveryView() async throws {
+    try commit("more\n", to: "more.txt", "More", at: app)
+    try await show(app)
+    try FileManager.default.removeItem(at: remote)
+    try await window.press("tool-push")
+    try await window.waitFor("edit-failure")
+    XCTAssertTrue(window.isEnabled("tool-push"))
+  }
+
+  func testAMergeIsPreparedSolvedAndCommitted() async throws {
+    try makeConflict()
+    try await show(work, .comparison)
+    try await window.waitFor("Merging main now would conflict in 1 file: README.md")
+    try await window.press("show-conflict")
+    let sheet = try await waitForSheet()
+    try await waitUntil { self.window.element("1 of 2 files would conflict", in: sheet) != nil }
+    try await press("merge", in: sheet)
+    try await window.waitFor("Merging main into this branch. 1 file still has conflicts.")
+    XCTAssertEqual(editor[work].message, "Merge branch 'main' into work")
+    XCTAssertFalse(window.isEnabled("commit"))
+    XCTAssertNil(window.element("toggle-staged-new.txt"), "The merge isn’t complete without it")
+    XCTAssertNil(window.element("amend"))
+    try await window.press("theirs-0")
+    try await window.waitFor("Merging main into this branch. Commit it to finish.")
+    try await window.waitFor("1 of 1 solved")
+    try await waitUntil { self.window.isEnabled("commit") }
+    try await window.press("commit")
+    try await waitUntil { self.window.element("unfinished") == nil }
+    XCTAssertEqual(try git("log", "-1", "--format=%s", at: work), "Merge branch 'main' into work")
+    XCTAssertEqual(try git("show", "HEAD:README.md", at: work), "theirs")
+    XCTAssertEqual(editor[work].steps, [], "Nothing before a merge can be undone after it")
+    try Data("later\n".utf8).write(to: URL(fileURLWithPath: work + "/README.md"))
+    await model.rescan()
+    try await window.press("toggle-file-README.md")
+    try await window.waitFor("toggle-staged-README.md")
+  }
+
+  func testAMergeThatChangesNothingIsCommittedToo() async throws {
+    try commit("theirs\n", to: "README.md", "Theirs", at: app)
+    try commit("mine\n", to: "README.md", "Mine", at: work)
+    XCTAssertThrowsError(try git("merge", "-q", "main", at: work))
+    try await show(work, .changes)
+    try await window.press("ours-0")
+    try await waitUntil { self.window.isEnabled("commit") }
+    try await window.press("commit")
+    try await waitUntil { self.window.element("unfinished") == nil }
+    XCTAssertEqual(try git("rev-list", "--count", "--merges", "HEAD", at: work), "1")
+  }
+
+  func testCancellingAMergeIsAskedAbout() async throws {
+    try makeConflict()
+    XCTAssertThrowsError(try git("merge", "-q", "main", at: work))
+    try await show(work, .changes)
+    try await window.press("cancel-unfinished")
+    try await waitUntil { self.editor[self.work].confirmation != nil }
+    let action = try XCTUnwrap(editor[work].confirmation?.action)
+    XCTAssertFalse(try git("status", "--porcelain", at: work).isEmpty)
+    await editor.perform(action, in: work, of: model.workspaces)?.value
+    try await waitUntil { self.window.element("unfinished") == nil }
+    XCTAssertEqual(try git("status", "--porcelain", at: work), "")
+  }
+
+  func testAProtectedBranchIsAskedAboutAndKept() async throws {
+    let workspace = try XCTUnwrap(model.workspaces.first)
+    let text = """
+      version: 1
+      workspaces:
+        - name: \(workspace.name)
+          root: \(root.path)
+          defaults:
+            protected: [main, work]
+          repositories:
+            - app
+      """
+    try Data(text.utf8).write(to: store.fixtureConfiguration.fileURL)
+    await model.refresh()
+    let repository = try XCTUnwrap(model.repositories.first { $0.path == app })
+    XCTAssertEqual(model.settings(of: repository).protectedBranches, ["main", "work"])
+    try commit("more\n", to: "more.txt", "More", at: app)
+    try await show(app)
+    let before = try git("rev-parse", "main", at: remote.path)
+    try await window.press("tool-push")
+    try await waitUntil { self.editor[self.app].confirmation?.question.title == "main is protected in config.yml." }
+    XCTAssertFalse(editor[app].isWorking)
+    XCTAssertEqual(try git("rev-parse", "main", at: remote.path), before)
+
+    model.showCleanup(.entry(repository: app, branch: "work", worktreePath: work))
+    try await waitUntil { !self.model.cleanupCandidates.isEmpty }
+    let branch = try XCTUnwrap(model.cleanupCandidates.first { $0.kind == .branch })
+    XCTAssertTrue(branch.blockers.contains("The configuration protects this branch."))
+    XCTAssertFalse(
+      model.cleanupCandidates.contains { $0.kind == .worktree && $0.blockers.contains("The configuration protects this branch.") })
+  }
+
+  func testChangesArePutAsideAndAppliedFromTheList() async throws {
+    try await show(work)
+    XCTAssertFalse(window.isEnabled("tool-stash"), "There is nothing to put aside")
+    try Data("new\n".utf8).write(to: URL(fileURLWithPath: work + "/idea.txt"))
+    await model.rescan()
+    try await waitUntil { self.window.isEnabled("tool-stash") }
+    try await window.press("tool-stash")
+    try await waitUntil { self.window.popover(with: "stash-message") != nil }
+    try await press("stash", in: try XCTUnwrap(window.popover(with: "stash")))
+    try await window.waitFor("Put the changes aside")
+    XCTAssertEqual(try git("status", "--porcelain", at: work), "")
+    let item = try await listedStash()
+    try await window.press(item)
+    try await window.press("apply-stash")
+    try await window.waitFor("toggle-file-idea.txt")
+    XCTAssertEqual(try tab.browser.section, .changes, "That is where the changes are")
+    try await finishWork(in: work)
+    try await window.press(item)
+    try await window.press("delete-stash")
+    try await window.waitFor("undo")
+    XCTAssertEqual(try git("stash", "list"), "")
+    try await window.press("undo")
+    try await waitUntil { (try? self.git("stash", "list").isEmpty) == false }
+  }
+
+  private func listedStash() async throws -> String {
+    try await waitUntil { (try? self.git("stash", "list", "--format=stash-%H")).map { self.window.element($0) != nil } ?? false }
+    return try git("stash", "list", "--format=stash-%H")
+  }
+
+  func testABranchGetsAWorktreeOfItsOwn() async throws {
+    try await show(work)
+    try await window.press("new-branch-checkouts")
+    let sheet = try await waitForSheet()
+    try await waitUntil { self.window.element("new-branch-name", in: sheet) != nil }
+    XCTAssertFalse(window.isEnabled("create-branch", in: sheet), "It has no name yet")
+    window.type("feature/drift", into: sheet)
+    try await press("create-branch", in: sheet)
+    try await window.waitFor("Created feature/drift")
+    XCTAssertEqual(try git("branch", "--show-current", at: app + "/.worktrees/drift"), "feature/drift")
+    XCTAssertEqual(try git("status", "--porcelain"), "")
+    try await window.waitFor("worktree-" + canonicalWorkspacePath(app + "/.worktrees/drift"))
+  }
+
+  func testABranchFromTheListIsCheckedOutAndMerged() async throws {
+    try git("branch", "ready", "main")
+    try commit("more\n", to: "more.txt", "More", at: work)
+    try git("branch", "-f", "ready", "work")
+    try await show(work)
+    try await window.choose("Merge into work…", from: "branch-local:main")
+    let sheet = try await waitForSheet()
+    try await waitUntil { self.window.element("Everything on it is here already.", in: sheet) != nil }
+    XCTAssertFalse(window.isEnabled("merge", in: sheet))
+    editor[work].merge = nil
+    try await waitUntil { self.window.panel.attachedSheet == nil }
+    try await window.choose("Check Out in Main Checkout", from: "branch-local:ready")
+    try await window.waitFor("Checked out ready")
+    XCTAssertEqual(try git("branch", "--show-current"), "ready")
+    XCTAssertTrue(window.isSelected("checkout-main"), "That is where it can be seen")
+  }
+}

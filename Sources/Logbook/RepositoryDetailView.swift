@@ -19,11 +19,8 @@ struct RepositoryDetailView: View {
         title: repository.name, subtitle: checkout?.branchName ?? repository.summary,
         symbol: checkout == nil ? nil : "arrow.triangle.branch"
       ) {
-        if let checkout {
-          BadgeRow(badges: RepositoryBadge.badges(for: checkout, in: repository))
-          CleanUpButton(model: model, checkout: checkout, repository: repository)
-        }
-        Button("Open in Tab", action: open).buttonStyle(.borderedProminent).accessibilityIdentifier("open-in-tab")
+        if let checkout { CheckoutToolbar(model: model, browser: browser, editor: editor, repository: repository, checkout: checkout) }
+        Button("Open in Tab", action: open).buttonStyle(.borderedProminent).fixedSize().accessibilityIdentifier("open-in-tab")
       }
       Divider()
       if let checkout {
@@ -38,19 +35,6 @@ struct RepositoryDetailView: View {
 
   private var checkoutCount: String {
     repository.worktrees.isEmpty ? "" : "Main checkout and " + repository.worktrees.count.counted("worktree")
-  }
-}
-
-/// Offers to remove a worktree that is no longer needed. The main checkout stays.
-struct CleanUpButton: View {
-  let model: LogbookModel
-  let checkout: CheckoutEntry
-  let repository: RepositoryEntry
-
-  var body: some View {
-    if checkout.id != repository.path {
-      Button("Clean Up…", systemImage: "trash") { model.showCleanup(of: checkout, in: repository) }.accessibilityIdentifier("clean-up")
-    }
   }
 }
 
@@ -104,7 +88,41 @@ struct PlaceView: View {
       }.padding(.horizontal, 16).frame(height: 44)
       Divider()
       if let upstream = repository.upstream(of: place), upstream.behind > 0 { newerCommits(upstream) }
-      content
+      if let contents, let unfinished = contents.unfinished, let checkout = place.checkout {
+        UnfinishedBar(unfinished: unfinished, conflictCount: contents.conflictCount, isBusy: editor[checkout.id].isWorking) {
+          editor.request(.cancel(unfinished), in: checkout.id, of: model.workspaces)
+        }
+      }
+      if shown == .comparison { expectedConflicts }
+      content.feedback(of: place.checkout ?? repository.main, in: repository, model: model, browser: browser, editor: editor)
+      if let contents, let checkout = place.checkout, contents.canCommit {
+        Divider()
+        CommitArea(
+          editor: editor, checkout: checkout, contents: contents,
+          protectedBranch: model.settings(of: repository).protectedBranch(of: checkout), workspaces: model.workspaces)
+      }
+    }
+  }
+
+  /// What File Status shows, while it is shown.
+  private var contents: ChangesBrowser.Contents? {
+    guard shown == .changes, let checkout = place.checkout else { return nil }
+    return browser.uncommitted.contents.value(for: .workingTree(checkout.id))
+  }
+
+  @ViewBuilder private var expectedConflicts: some View {
+    if let checkout = place.checkout, let defaultBranch, let source = comparisonSource,
+      let conflicts = browser.compared.contents.value(for: source)?.comparison?.conflicts, !conflicts.isEmpty
+    {
+      let names = conflicts.sorted().map { $0.pathComponents.last ?? $0 }
+      HStack(spacing: 8) {
+        Image(systemName: "exclamationmark.triangle")
+        Text(
+          "Merging \(defaultBranch) now would conflict in \(names.count.counted("file")): \(names.prefix(3).joined(separator: ", "))\(names.count > 3 ? "…" : "")"
+        ).lineLimit(1).truncationMode(.tail).accessibilityIdentifier("expected-conflicts")
+        Spacer()
+        Button("Show Conflict") { editor[checkout.id].merge = .defaultBranch }.controlSize(.small).accessibilityIdentifier("show-conflict")
+      }.font(.callout).foregroundStyle(.orange).padding(.horizontal, 16).frame(height: 36).background(Color.orange.opacity(0.12))
     }
   }
 
@@ -126,8 +144,9 @@ struct PlaceView: View {
     case .changes:
       if let checkout = place.checkout, checkout.status.location == .inWorkspace {
         ChangesView(
-          browser: browser.uncommitted, source: .workingTree(checkout.id), checkout: checkout, editor: editor, workspaces: model.workspaces,
-          revision: model.scanRevision, date: date, preferences: preferences)
+          browser: browser.uncommitted, source: .workingTree(checkout.id), checkout: checkout,
+          isMainCheckout: checkout.id == repository.path, editor: editor, workspaces: model.workspaces, revision: model.scanRevision,
+          date: date, preferences: preferences)
       } else {
         ContentUnavailableView(
           place.checkout?.summary(at: date) ?? "", systemImage: "folder.badge.questionmark",

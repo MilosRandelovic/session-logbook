@@ -153,9 +153,10 @@ struct DetailHeader<Controls: View>: View {
           if let symbol { Image(systemName: symbol).imageScale(.small) }
           Text(subtitle).lineLimit(1).truncationMode(.middle)
         }.font(.callout).foregroundStyle(.secondary)
-      }.accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+      }.frame(minWidth: 130, alignment: .leading).accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
       Spacer(minLength: 12)
-      controls.fixedSize()
+      // They get their room first, and a toolbar leaves out its titles before the one on the left is cut.
+      HStack(spacing: 10) { controls }.layoutPriority(1)
     }.padding(.horizontal, 16).frame(height: 58)
   }
 }

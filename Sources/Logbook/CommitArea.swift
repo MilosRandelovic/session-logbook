@@ -5,33 +5,51 @@ import SwiftUI
 struct CommitArea: View {
   let editor: CheckoutEditor
   let checkout: CheckoutEntry
-  let files: [ChangedFile]
+  let contents: ChangesBrowser.Contents
+  /// The checked out branch, when the configuration protects it.
+  let protectedBranch: String?
   let workspaces: [WorkspaceRoot]
 
   private var state: CheckoutEditor.Checkout { editor[checkout.id] }
-  private var stagedCount: Int { files.count(where: \.isStaged) }
-  /// A commit that is on a remote stays as it is, because others can have it.
-  private var canAmend: Bool { checkout.status.hasCommits && checkout.status.upstream?.ahead != 0 }
+  private var stagedCount: Int { contents.files.count(where: \.isStaged) }
+  /// Git only amends when nothing else is going on. A commit that is on a remote stays as it is, because others can have it.
+  private var canAmend: Bool { !isMerging && checkout.status.hasCommits && checkout.status.upstream?.ahead != 0 }
+  private var isMerging: Bool { contents.isMergedByGit }
+  /// A merge has something to commit even when no file is different.
+  private var hasSomething: Bool { stagedCount > 0 || state.isAmending || isMerging }
 
   var body: some View {
     VStack(spacing: 10) {
       message
       HStack(spacing: 14) {
-        Text("\(stagedCount) of \(Set(files.map(\.path)).count.counted("file")) staged").foregroundStyle(.secondary)
-          .accessibilityIdentifier("staged-count")
+        Text(progress).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).accessibilityIdentifier("staged-count")
         Spacer()
         if state.isWorking { ProgressView().controlSize(.small) }
-        Toggle(
-          "Amend Last Commit",
-          isOn: Binding(get: { state.isAmending }, set: { editor.amend($0, last: checkout.status.head, in: checkout.id, of: workspaces) })
-        ).toggleStyle(.checkbox).disabled(!canAmend && !state.isAmending).help(
-          canAmend ? "Put what is staged into the last commit" : "The last commit is on the remote already, so others can have it"
-        ).accessibilityIdentifier("amend")
-        Button("Commit") { editor.perform(.commit, in: checkout.id, of: workspaces) }.buttonStyle(.borderedProminent).keyboardShortcut(
-          .return, modifiers: .command
-        ).disabled(!state.hasMessage || state.isWorking || (stagedCount == 0 && !state.isAmending)).accessibilityIdentifier("commit")
+        if !isMerging {
+          Toggle(
+            "Amend Last Commit",
+            isOn: Binding(get: { state.isAmending }, set: { editor.amend($0, last: checkout.status.head, in: checkout.id, of: workspaces) })
+          ).toggleStyle(.checkbox).disabled(!canAmend && !state.isAmending).help(
+            canAmend ? "Put what is staged into the last commit" : "The last commit is on the remote already, so others can have it"
+          ).accessibilityIdentifier("amend")
+        }
+        Button(contents.unfinished?.commitTitle ?? "Commit") {
+          editor.commit(onProtected: protectedBranch, in: checkout.id, of: workspaces)
+        }.buttonStyle(.borderedProminent).keyboardShortcut(.return, modifiers: .command).disabled(
+          !state.hasMessage || state.isWorking || contents.conflictCount > 0 || !hasSomething
+        ).accessibilityIdentifier("commit")
       }
-    }.padding(.horizontal, 14).padding(.vertical, 12)
+    }.padding(.horizontal, 14).padding(.vertical, 12).onChange(of: contents.unfinished?.message, initial: true) { _, message in
+      if let message { editor.suggest(message, in: checkout.id) }
+    }
+  }
+
+  private var progress: String {
+    let conflicts = contents.files.filter { $0.kind == .conflicted }
+    guard conflicts.isEmpty else {
+      return "Solve \(conflicts.count == 1 ? conflicts[0].name : conflicts.count.counted("file")) to \(isMerging ? "finish" : "commit")"
+    }
+    return "\(stagedCount) of \(Set(contents.files.map(\.path)).count.counted("file")) staged"
   }
 
   private var message: some View {
@@ -45,6 +63,15 @@ struct CommitArea: View {
     }.background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 7)).overlay {
       RoundedRectangle(cornerRadius: 7).stroke(Color(nsColor: .separatorColor))
     }.accessibilityLabel("Commit message").accessibilityIdentifier("commit-message")
+  }
+}
+
+private extension UnfinishedMerge {
+  var commitTitle: String {
+    switch kind {
+    case .merge: "Commit Merge"
+    case .cherryPick, .revert, .rebase, .squash: "Commit"
+    }
   }
 }
 

@@ -2,19 +2,9 @@ import Foundation
 import LogbookCore
 import Observation
 
-/// What the user does to the files of each checkout: staging, discarding, committing, and taking that back. The tabs share it, so a message
+/// Carries out what the user does to each checkout, and keeps what was begun there and what can be undone. The tabs share it, so a message
 /// that was begun in one is there in another.
 @MainActor @Observable final class CheckoutEditor {
-  enum Action: Equatable, Sendable {
-    case stage([ChangedFile])
-    case unstage([ChangedFile])
-    case discard([ChangedFile])
-    /// Stages some lines of a hunk, or unstages them when the file is a staged one.
-    case moveLines(Set<Int>, of: FileDifference.Hunk, in: ChangedFile)
-    case discardLines(Set<Int>, of: FileDifference.Hunk, in: ChangedFile)
-    case commit
-  }
-
   struct Step: Identifiable, Equatable {
     let id: Int
     /// As the Edit menu calls it.
@@ -30,11 +20,28 @@ import Observation
     let step: Step.ID?
   }
 
+  enum MergeRequest: Equatable {
+    case defaultBranch
+    /// The one that most likely is wanted, when there is no reason for another.
+    case anyBranch
+    case branch(Branch.Reference)
+  }
+
+  struct Confirmation: Equatable {
+    let action: CheckoutAction
+    let question: CheckoutAction.Question
+  }
+
   /// What is going on in one checkout.
   struct Checkout: Equatable {
     var message = ""
+    /// What the user is asked about merging.
+    var merge: MergeRequest?
+    /// What the user has to confirm first.
+    var confirmation: Confirmation?
     fileprivate(set) var isAmending = false
-    fileprivate(set) var isWorking = false
+    /// What is being done, by its name.
+    fileprivate(set) var work: String?
     fileprivate(set) var steps: [Step] = []
     fileprivate(set) var failure: String?
     /// The last thing that was done, when it can’t be seen in the lists.
@@ -42,6 +49,7 @@ import Observation
     /// Grows with each change, so that what shows the checkout reads it again.
     fileprivate(set) var revision = 0
 
+    var isWorking: Bool { work != nil }
     var hasMessage: Bool { !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
   }
 
@@ -64,43 +72,55 @@ import Observation
     set { checkouts[path] = newValue }
   }
 
-  /// Does one thing at a time in a checkout. It goes on when the window closes, because half a commit is of no use.
-  @discardableResult func perform(_ action: Action, in path: String, of workspaces: [WorkspaceRoot]) -> Task<Void, Never>? {
-    let (message, isAmending) = (self[path].message, self[path].isAmending)
-    return work(in: path) { [writer] in
-      switch action {
-      case .stage(let files): try writer.stage(files, at: path, in: workspaces)
-      case .unstage(let files): try writer.unstage(files, at: path, in: workspaces)
-      case .discard(let files): try writer.discard(files, at: path, in: workspaces)
-      case .moveLines(let lines, let hunk, let file): try writer.moveLines(lines, of: hunk, in: file, at: path, in: workspaces)
-      case .discardLines(let lines, let hunk, let file): try writer.discardLines(lines, of: hunk, in: file, at: path, in: workspaces)
-      case .commit: try writer.commit(message, amending: isAmending, at: path, in: workspaces)
-      }
-    } then: { change in
-      let step = change.map { Step(id: self.nextStep, name: action.name, change: $0, message: action == .commit ? message : nil) }
-      self.nextStep += 1
+  /// Commits what is staged with the message that was written.
+  @discardableResult func commit(onProtected branch: String? = nil, in path: String, of workspaces: [WorkspaceRoot]) -> Task<Void, Never>? {
+    request(.commit(self[path].message, amending: self[path].isAmending), onProtected: branch, in: path, of: workspaces)
+  }
+
+  /// Does it, unless it is something to ask about first. `branch` is the one that is checked out, when the configuration protects it.
+  @discardableResult func request(
+    _ action: CheckoutAction, onProtected branch: String? = nil, in path: String, of workspaces: [WorkspaceRoot]
+  ) -> Task<Void, Never>? {
+    guard let question = action.question(onProtected: branch) else { return perform(action, in: path, of: workspaces) }
+    self[path].confirmation = Confirmation(action: action, question: question)
+    return nil
+  }
+
+  /// Does one thing at a time in a checkout. It goes on when the window closes, because half a commit is of no use. `succeeded` is called with
+  /// what it has led to.
+  @discardableResult func perform(
+    _ action: CheckoutAction, in path: String, of workspaces: [WorkspaceRoot],
+    succeeded: @escaping @MainActor (_ outcome: CheckoutAction.Outcome) -> Void = { _ in }
+  ) -> Task<Void, Never>? {
+    work(action.name, in: path) { [writer] in
+      try action.carryOut(with: writer, at: path, in: workspaces)
+    } then: { outcome in
+      let message: String? = if case .commit(let message, _) = action { message } else { nil }
+      if outcome.endsSteps { self.forgetSteps(in: path) }
+      let step = outcome.change.map { Step(id: self.nextStep, name: action.name, change: $0, message: message) }
       if let step {
+        self.nextStep += 1
         self[path].steps.append(step)
         self.register(step, in: path)
-      } else {
-        // Nothing before a merge can be undone after it.
-        self.forgetSteps(in: path)
       }
-      if action == .commit { (self[path].message, self[path].isAmending) = ("", false) }
-      self[path].announcement = action.announcement(message: message, isAmending: isAmending).map { .init(text: $0, step: step?.id) }
+      if message != nil { (self[path].message, self[path].isAmending) = ("", false) }
+      if let message = outcome.message { self.suggest(message, in: path) }
+      self[path].announcement = outcome.text.map { .init(text: $0, step: step?.id) }
+      if let merge = outcome.merge { self[path].merge = merge }
       if action.changesCounts { self.changed() }
+      succeeded(outcome)
     }
   }
 
   /// Takes back what was done last. It stays there to try again when that fails.
   @discardableResult func undo(in path: String, of workspaces: [WorkspaceRoot]) -> Task<Void, Never>? {
     guard let step = self[path].steps.last else { return nil }
-    return work(in: path) { [writer] in
+    return work("Undo", in: path) { [writer] in
       try writer.undo(step.change, at: path, in: workspaces)
     } then: {
       self[path].steps.removeAll { $0.id == step.id }
       self[path].announcement = nil
-      if let message = step.message, !self[path].hasMessage { self[path].message = message }
+      if let message = step.message { self.suggest(message, in: path) }
       self.changed()
     }
   }
@@ -110,12 +130,15 @@ import Observation
     Void, Never
   >? {
     self[path].isAmending = isAmending
-    guard isAmending, !self[path].hasMessage else { return nil }
+    guard isAmending else { return nil }
     return Task { [reader] in
       let details = try? await ownedBackgroundTask(priority: .userInitiated) { try reader.details(of: commit, at: path, in: workspaces) }
-      if let details, self[path].isAmending, !self[path].hasMessage { self[path].message = details.message }
+      if let details, self[path].isAmending { suggest(details.message, in: path) }
     }
   }
+
+  /// A message to start from. One that was begun stays.
+  func suggest(_ message: String, in path: String) { if !self[path].hasMessage { self[path].message = message } }
 
   func dismissFailure(in path: String) { self[path].failure = nil }
 
@@ -145,46 +168,16 @@ import Observation
   }
 
   private func work<Value: Sendable>(
-    in path: String, _ body: @escaping @Sendable () throws -> Value, then finish: @escaping @MainActor (_ value: Value) -> Void
+    _ name: String, in path: String, _ body: @escaping @Sendable () throws -> Value,
+    then finish: @escaping @MainActor (_ value: Value) -> Void
   ) -> Task<Void, Never>? {
     guard !self[path].isWorking else { return nil }
-    self[path].isWorking = true
+    self[path].work = name
     self[path].failure = nil
     return Task {
       do { finish(try await ownedBackgroundTask(priority: .userInitiated, body)) } catch { self[path].failure = error.localizedDescription }
-      self[path].isWorking = false
+      self[path].work = nil
       self[path].revision += 1
-    }
-  }
-}
-
-private extension CheckoutEditor.Action {
-  var name: String {
-    switch self {
-    case .stage: "Stage"
-    case .unstage: "Unstage"
-    case .moveLines(_, _, let file): file.isStaged ? "Unstage" : "Stage"
-    case .discard, .discardLines: "Discard"
-    case .commit: "Commit"
-    }
-  }
-
-  /// Staging moves a file from one list to the other, which is no news to the rest of the window.
-  var changesCounts: Bool {
-    switch self {
-    case .stage, .unstage, .moveLines: false
-    case .discard, .discardLines, .commit: true
-    }
-  }
-
-  func announcement(message: String, isAmending: Bool) -> String? {
-    switch self {
-    case .stage, .unstage, .moveLines: nil
-    case .discard(let files): "Discarded " + (files.count == 1 ? files[0].name : files.count.counted("file"))
-    case .discardLines(let lines, let hunk, let file):
-      "Discarded \(lines.filter { hunk.lines.indices.contains($0) && hunk.lines[$0].kind != .context }.count.counted("line")) in \(file.name)"
-    case .commit:
-      isAmending ? "Changed the last commit" : "Committed “\(message.split(whereSeparator: \.isNewline).first.map(String.init) ?? "")”"
     }
   }
 }

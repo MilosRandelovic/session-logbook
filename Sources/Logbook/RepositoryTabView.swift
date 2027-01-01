@@ -9,6 +9,7 @@ struct RepositoryTabView: View {
   let repository: RepositoryEntry
   private let preferences: UserDefaults
   @AppStorage private var storedSections: Data
+  @State private var newBranch: NewBranchRequest?
 
   private struct Key: Equatable {
     let revision: Int
@@ -35,12 +36,30 @@ struct RepositoryTabView: View {
 
   var body: some View {
     SidebarLayout(preferences: preferences) {
-      RepositoryTabSidebar(model: model, tab: tab, repository: repository, toggled: toggledSections)
+      RepositoryTabSidebar(
+        model: model, tab: tab, repository: repository, toggled: toggledSections, startBranch: { newBranch = NewBranchRequest(start: $0) },
+        branchActions: branchActions)
     } detail: {
       detail.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.detailBackground)
     }.task(id: Key(revision: model.scanRevision, defaultBranch: repository.status?.defaultBranch)) {
       await tab.browser.loadReferences(of: repository, in: model.workspaces)
-    }.cleanupSheet(for: model)
+    }.cleanupSheet(for: model).sheet(item: $newBranch) { request in
+      if let checkout = tab.checkout(in: repository) {
+        NewBranchForm(
+          browser: tab.browser, editor: editor, repository: repository, checkout: checkout, settings: model.settings(of: repository),
+          model: model, start: request.start
+        ) { newBranch = nil }
+      }
+    }
+  }
+
+  @ViewBuilder private func branchActions(_ branch: Branch) -> some View {
+    if let checkout = tab.checkout(in: repository) {
+      BranchActions(
+        model: model, editor: editor, repository: repository, branch: branch,
+        branches: tab.browser.branches.value(for: RepositoryBrowser.repositorySubject(of: repository)) ?? [], checkout: checkout,
+        show: { tab.show(.checkout($0), in: repository) }, startBranch: { newBranch = NewBranchRequest(start: $0) })
+    }
   }
 
   @ViewBuilder private var detail: some View {
@@ -49,8 +68,13 @@ struct RepositoryTabView: View {
       switch tab.detail(in: repository) {
       case .place(let place):
         DetailHeader(title: place.title, subtitle: repository.location(of: place)) {
-          BadgeRow(badges: repository.badges(for: place))
-          if let checkout = place.checkout { CleanUpButton(model: model, checkout: checkout, repository: repository) }
+          switch place {
+          case .checkout(let checkout):
+            CheckoutToolbar(model: model, browser: tab.browser, editor: editor, repository: repository, checkout: checkout)
+          case .branch(let branch):
+            BadgeRow(badges: repository.badges(for: place))
+            Menu("Actions") { branchActions(branch) }.fixedSize().accessibilityIdentifier("branch-actions")
+          }
         }
         Divider()
         PlaceView(
@@ -62,9 +86,10 @@ struct RepositoryTabView: View {
         DetailHeader(
           title: stash.message, subtitle: "Stashed \(stash.branch.map { "on \($0), " } ?? "")\(stash.createdAt.briefly(at: date))",
           symbol: "tray.and.arrow.down"
-        ) {}
+        ) { stashActions(stash) }
         Divider()
         changes(repository.readablePath(preferring: repository.path).map { .stash(stash, at: $0) }, heading: "Stashed files", at: date)
+          .feedback(of: tab.checkout(in: repository), in: repository, model: model, browser: tab.browser, editor: editor)
       case .tag(let tag):
         DetailHeader(
           title: tag.name, subtitle: [tag.subject, tag.createdAt?.briefly(at: date)].compactMap { $0 }.joined(separator: ", "),
@@ -77,6 +102,24 @@ struct RepositoryTabView: View {
         Divider()
         UnreadRepositoryView(repository: repository)
       }
+    }
+  }
+
+  @ViewBuilder private func stashActions(_ stash: Stash) -> some View {
+    if let checkout = tab.checkout(in: repository) {
+      let perform = { (action: CheckoutAction) in
+        editor.perform(action, in: checkout.id, of: model.workspaces) { _ in
+          tab.browser.section = .changes
+          tab.show(.checkout(checkout.id), in: repository)
+        }
+        return
+      }
+      Group {
+        Button("Delete") { perform(.delete(stash)) }.accessibilityIdentifier("delete-stash")
+        Button("Apply and Delete") { perform(.apply(stash, deleting: true)) }.accessibilityIdentifier("apply-and-delete-stash")
+        Button("Apply to \(checkout.branchName)") { perform(.apply(stash, deleting: false)) }.buttonStyle(.borderedProminent)
+          .accessibilityIdentifier("apply-stash")
+      }.disabled(editor[checkout.id].isWorking).fixedSize()
     }
   }
 
@@ -100,11 +143,14 @@ extension RepositoryEntry {
 }
 
 /// The sections of an opened repository, with a search over all of them.
-private struct RepositoryTabSidebar: View {
+private struct RepositoryTabSidebar<BranchMenu: View>: View {
   let model: LogbookModel
   @Bindable var tab: RepositoryTab
   let repository: RepositoryEntry
   @Binding var toggled: Set<String>
+  /// Asks about a new branch, which starts at this one.
+  let startBranch: (_ start: Branch.Reference?) -> Void
+  @ViewBuilder let branchActions: (_ branch: Branch) -> BranchMenu
   @FocusState private var isListFocused: Bool
 
   var body: some View {
@@ -163,7 +209,13 @@ private struct RepositoryTabSidebar: View {
       }.font(.callout).padding(.horizontal, 6).frame(height: 30).contentShape(Rectangle())
     }.buttonStyle(.plain).disabled(outline.isSearching).padding(.top, 4).accessibilityLabel(section.title).accessibilityValue(
       "\(section.rows.count), \(isExpanded ? "expanded" : "collapsed")"
-    ).accessibilityIdentifier("section-\(section.id)")
+    ).accessibilityIdentifier("section-\(section.id)").overlay(alignment: .trailing) {
+      if section.id == "checkouts" || section.id == "branches" {
+        Button("New Branch", systemImage: "plus") { startBranch(nil) }.labelStyle(.iconOnly).buttonStyle(.borderless).help(
+          "Make a new branch, in a worktree of its own or here"
+        ).padding(.trailing, 8).padding(.top, 4).accessibilityIdentifier("new-branch-\(section.id)")
+      }
+    }
     if isExpanded { ForEach(section.rows) { row in rowView(row, isSelected: row.id == selection).id(row.id) } }
   }
 
@@ -200,7 +252,7 @@ private struct RepositoryTabSidebar: View {
         } else {
           BadgeRow(badges: RepositoryBadge.badges(for: branch, in: repository))
         }
-      }
+      }.contextMenu { branchActions(branch) }
     case .stash(let stash): line(row, symbol: "tray.and.arrow.down", identifier: "stash-\(stash.id)", isSelected, select) {}
     case .tag(let tag): line(row, symbol: "tag", identifier: "tag-\(tag.name)", isSelected, select) {}
     }

@@ -31,6 +31,8 @@ import Observation
   let branches = Loader<Subject, [Branch]>()
   let stashes = Loader<Subject, [Stash]>()
   let tags = Loader<Subject, [Tag]>()
+  /// What the merge that the user is asked about would do.
+  let merge = Loader<MergeSubject, MergePreview>()
   /// The files of the row picked in the history, of File Status, and of the comparison with the default branch.
   let picked: ChangesBrowser
   let uncommitted: ChangesBrowser
@@ -93,6 +95,12 @@ import Observation
 }
 
 extension RepositoryBrowser {
+  func loadMerge(_ subject: MergeSubject?, in workspaces: [WorkspaceRoot]) async {
+    guard let subject else { return merge.clear() }
+    let reader = reader
+    await merge.load(subject) { try reader.preview(merging: subject.source, into: subject.target, at: subject.path, in: workspaces) }
+  }
+
   /// The branches, stashes and tags, each as soon as it is there.
   func loadReferences(of repository: RepositoryEntry, in workspaces: [WorkspaceRoot]) async {
     async let branches: Void = loadBranches(of: repository, in: workspaces)
@@ -139,6 +147,26 @@ extension RepositoryBrowser {
     /// Only for a comparison with the default branch.
     var comparison: Comparison?
     let files: [ChangedFile]
+    /// What waits to be finished in a folder.
+    var unfinished: UnfinishedMerge?
+    /// The files in which conflicts were solved.
+    var solved: Set<String> = []
+
+    /// Those that couldn’t be merged, the ones that are still to be solved first.
+    var conflicts: [ChangedFile] {
+      files.filter { $0.kind == .conflicted } + files.filter { $0.kind != .conflicted && $0.isStaged && solved.contains($0.path) }
+    }
+    var staged: [ChangedFile] { files.filter { $0.isStaged && !solved.contains($0.path) } }
+    var unstaged: [ChangedFile] { files.filter { !$0.isStaged && $0.kind != .conflicted } }
+    var conflictCount: Int { files.count { $0.kind == .conflicted } }
+    /// Git staged everything that it could merge, and the merge isn’t complete without it.
+    var isMergedByGit: Bool { unfinished.map { $0.kind != .squash } ?? false }
+    /// A rebase goes on with a command, which makes its commit.
+    var canCommit: Bool { unfinished?.kind != .rebase && (!files.isEmpty || isMergedByGit) }
+    /// A conflict is solved instead.
+    func canToggle(_ file: ChangedFile) -> Bool {
+      file.kind != .conflicted && !(file.isStaged && (isMergedByGit || solved.contains(file.path)))
+    }
   }
 
   struct FileSubject: Equatable, Sendable {
@@ -148,6 +176,7 @@ extension RepositoryBrowser {
 
   let contents = Loader<Source, Contents>()
   let difference = Loader<FileSubject, FileDifference>()
+  let conflict = Loader<FileSubject, FileConflict>()
   var pickedFile: ChangedFile.ID?
   private let reader: RepositoryReader
 
@@ -157,9 +186,15 @@ extension RepositoryBrowser {
   /// Where the branch that is compared left the default branch.
   var base: String? { loaded?.comparison?.base }
 
+  /// In the order of the list.
+  var files: [ChangedFile] {
+    guard let loaded else { return [] }
+    return if case .workingTree = contents.subject { loaded.conflicts + loaded.staged + loaded.unstaged } else { loaded.files }
+  }
+
   /// The picked file, or the first one while nothing is picked or the picked one is gone.
   var file: ChangedFile? {
-    let files = loaded?.files ?? []
+    let files = files
     return files.first { $0.id == pickedFile } ?? files.first
   }
 
@@ -175,7 +210,12 @@ extension RepositoryBrowser {
       case .commit(let commit, let path):
         let details = try reader.details(of: commit, at: path, in: workspaces)
         return Contents(commit: details, files: details.files)
-      case .workingTree(let path): return Contents(files: try reader.changes(at: path, in: workspaces))
+      case .workingTree(let path):
+        let (files, unfinished) = (try reader.changes(at: path, in: workspaces), try reader.unfinishedMerge(at: path, in: workspaces))
+        // Git remembers what was solved for longer than it matters.
+        let isSolving = unfinished != nil || files.contains { $0.kind == .conflicted }
+        let solved = isSolving ? try reader.solvedConflicts(at: path, in: workspaces) : []
+        return Contents(files: files, unfinished: unfinished, solved: solved)
       case .comparison(let head, let defaultBranch, let path):
         let comparison = try reader.comparison(
           of: head, with: defaultBranch, at: path, in: workspaces, limit: RepositoryBrowser.historyPage)
@@ -186,9 +226,15 @@ extension RepositoryBrowser {
   }
 
   func loadDifference(in workspaces: [WorkspaceRoot]) async {
-    guard let source = contents.subject, let file else { return difference.clear() }
-    let (reader, base) = (reader, base)
-    await difference.load(FileSubject(source: source, file: file.id)) {
+    guard let source = contents.subject, let file else {
+      conflict.clear()
+      return difference.clear()
+    }
+    let (reader, base, subject) = (reader, base, FileSubject(source: source, file: file.id))
+    if case .workingTree(let path) = source, file.kind == .conflicted {
+      return await conflict.load(subject) { try reader.conflict(in: file, at: path, in: workspaces) }
+    }
+    await difference.load(subject) {
       switch source {
       case .commit(let commit, let path): try reader.difference(of: file, fromCommit: commit, at: path, in: workspaces)
       case .workingTree(let path): try reader.difference(of: file, at: path, in: workspaces)

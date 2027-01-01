@@ -143,7 +143,7 @@ private struct WorkspaceForm: View {
       SettingRow("Protected") { BranchTokens(branches: workspace.protectedBranches) { set(.protectedBranches($0)) } }
       SettingRow("") {
         Text(
-          "The remote, new worktrees, protected branches and checks are saved, but Logbook doesn’t use them yet. A branch listed as protected is not yet protected from Clean Up."
+          "Clean Up keeps protected branches, and Logbook asks before it commits on one or pushes it. The remote and the checks are saved, but not used yet."
         ).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       }
       HStack {

@@ -13,6 +13,9 @@ A **workspace** is a folder and the repositories listed under it. A **theme** is
 - A tab for any repository you open, with its sessions, checkouts, branches, stashes and tags beside their files and history
 - A search with ⌘K for repositories, worktrees, sessions and branches with unfinished work, which opens what you pick in a tab
 - A `logbook` command that opens the repository or worktree you are in
+- Staging by file, hunk or line, and committing, pulling, pushing, merging and stashing, with undo for what you discard or commit
+- Conflicts shown before a merge starts, and solved side by side
+- New branches in worktrees of their own
 - One history graph for all checkouts of a repository, with their uncommitted changes at the top, and the files and differences of each commit
 - First-class **Themes** and **Sessions** views of the work in them
 - Cross-repository pull-request and check-status summaries for each theme
@@ -99,7 +102,7 @@ workspaces:
         checks: [make test]
 ```
 
-A repository is named by its folder below `root`, and its own `remote` and `protected` replace the workspace's defaults; `checks` is set per repository only. In the workspace's `remote`, `{name}` stands for the repository's name. Logbook looks at the listed repositories and their worktrees only; it does not search folders for others. It does not act on `remote`, `worktrees`, `protected` or `checks` yet.
+A repository is named by its folder below `root`, and its own `remote` and `protected` replace the workspace's defaults; `checks` is set per repository only. In the workspace's `remote`, `{name}` stands for the repository's name. Logbook looks at the listed repositories and their worktrees only; it does not search folders for others. `worktrees` is the folder for [new worktrees](#branches-and-worktrees), inside each repository or starting with `/` or `~/`; without it that is `.worktrees`. Clean Up keeps the branches in `protected`, and committing on one or pushing it asks first. Logbook does not act on `remote` or `checks` yet.
 
 **Logbook → Settings → Workspaces** edits the same file as a form, and **Edit as Code** shows its text. A change in the form touches only the lines it is about, so your order and comments stay. A comment belongs to the workspace or repository directly below it, or to the one above when it is indented under that one, and it moves and is removed with it. Renaming a repository entry needs **Edit as Code**. Adding a workspace, there or with the button beside **Workspaces**, lists the repositories found up to four levels below the folder you choose. A folder that is itself a repository isn't offered, so choose the folder above it. Edits made in another editor are picked up while Logbook runs.
 
@@ -129,12 +132,12 @@ An entry becomes **Drifted** when work has continued after its last deliberate l
 
 The **Repositories** tab lists the repositories of the configuration file by workspace, each with its linked worktrees beneath it. The button with two sliders opens the view options, which choose the repositories by worktrees, workspace, checked out branch, agent and remote, and sort them. Filters in use appear below the search field until you remove them.
 
-- **↓** counts commits on the branch's upstream that are not in your checkout, and **↑** counts commits that are only here. A branch is published when it follows a branch of its own on a remote. One that isn't counts what the default branch doesn't have. Logbook doesn't fetch, so the numbers are as old as the last fetch.
+- **↓** counts commits on the branch's upstream that are not in your checkout, and **↑** counts commits that are only here. A branch is published when it follows a branch of its own on a remote. One that isn't counts what the default branch doesn't have. Logbook fetches only when you ask it to, so the numbers are as old as the last fetch, pull or push.
 - **✎** counts uncommitted changes, and **⚠** files with conflicts.
 - **Merged** means that the default branch, here or as last fetched from `origin`, has every commit of the branch. A branch that was only just created isn't called merged: it has to be published, or to have had a commit of its own.
 - **Active** means that a session's claim says it is working there and isn't stale, or that an agent's session was active there within the last hour.
 
-Select a repository or a worktree for its details: **File Status** shows its uncommitted files and **History** the commits of all checkouts of the repository in one graph. The main checkout also has **Branches**, with the local and remote branches, and a worktree has **Against main**, which is named after the default branch. It shows every file the branch changed since it left the default branch, as far as it is committed, its commits, and how many it is ahead and behind. While a session with a claim works in a checkout, **Message…** above its files writes to it. Double-click a row, or press Return or **Open in Tab**, to [open the repository in a tab](#opened-repositories). The arrow keys move through the repositories, the commits and the files, and through the sidebar of an opened repository. Right-click a repository or a worktree and choose **Clean Up…** to remove branches and worktrees that are no longer needed.
+Select a repository or a worktree for its details: **File Status** shows its uncommitted files and **History** the commits of all checkouts of the repository in one graph. The main checkout also has **Branches**, with the local and remote branches, and a worktree has **Against main**, which is named after the default branch. It shows every file the branch changed since it left the default branch, as far as it is committed, its commits, how many it is ahead and behind, and which files would conflict if the default branch were merged now. While a session with a claim works in a checkout, **Message…** above its files writes to it. Double-click a row, or press Return or **Open in Tab**, to [open the repository in a tab](#opened-repositories). The arrow keys move through the repositories, the commits and the files, and through the sidebar of an opened repository. Right-click a repository or a worktree and choose **Clean Up…** to remove branches and worktrees that are no longer needed.
 
 The **+** button adds a repository to the workspace whose folder it is in, or adds a workspace. A repository that a claim names but the file doesn't list appears under **Not in config**, with a button to add it. To take one off the list, right-click it and choose **Remove from Workspace**; its folder stays.
 
@@ -144,7 +147,23 @@ The **+** button adds a repository to the workspace whose folder it is in, or ad
 
 Write the message in the field at the bottom and press **Commit** or ⌘Return. Git makes the commit with your own configuration, so your hooks, filters and signing key apply, and what a hook says when it refuses a commit appears above the message. **Amend Last Commit** puts what is staged into the last commit instead, until that commit is on a remote.
 
-Nothing asks before it discards something. **Undo**, which appears at the bottom, and ⌘Z bring back what was discarded, and take back a commit or what was staged, one step at a time, for as long as Logbook is running. Logbook refuses to undo something that has changed since, so that it doesn't overwrite newer work. What was discarded waits in the repository's Git folder under `logbook-discarded` for two weeks.
+Nothing asks before it discards something, because it can be undone. **Undo**, which appears at the bottom, and ⌘Z bring back what was discarded, and take back a commit or what was staged, one step at a time, for as long as Logbook is running. Logbook refuses to undo something that has changed since, so that it doesn't overwrite newer work. What was discarded waits in the repository's Git folder under `logbook-discarded` for two weeks.
+
+### Pull, push and merge
+
+The buttons beside the name of a checkout exchange its commits. **Pull** takes what the branch's upstream has, **Push** sends your commits, and **Publish** does so for a branch that isn't on a remote yet. **Update** brings a branch that isn't published up to date with the default branch. **Fetch** only looks at what the remotes have. Logbook never forces a push. When both sides have new commits, **Pull** shows how the two would be merged before it does anything.
+
+**Merge** merges another branch into the one that is checked out, rebases onto it, or stages its changes as one. The sheet first tries the merge without touching your files, and names the files that would conflict. A rebase that would conflict isn't started.
+
+Conflicts are listed first in **File Status**. Each shows both versions of every place to solve: take one, take both, or open the file in your editor and choose **Mark as Solved**. Once every file is solved, **Commit Merge** finishes. **Cancel Merge** asks first, because what you have solved by then is lost. Merges, cherry-picks and reverts that were begun elsewhere can be finished here too; a rebase can't, so finish it in the terminal.
+
+### Branches and worktrees
+
+**Branch**, and the **+** beside **Checkouts** and **Branches** in an opened repository, make a branch. It gets a worktree of its own unless you choose otherwise, named after the last part of the branch's name. Git is told to leave that folder out of the main checkout's changes, without changing `.gitignore`. Right-click a branch to check it out, in the main checkout or in a worktree, or to merge it.
+
+### Stashes
+
+**Stash** puts all uncommitted changes of a checkout aside, new files included. The stashes of a repository are in the sidebar of its tab, where each can be applied to the checkout you looked at last, and deleted. A deleted stash can be brought back with **Undo**.
 
 ### Search
 

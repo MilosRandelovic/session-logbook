@@ -364,6 +364,15 @@ final class HistoryTableTests: XCTestCase {
     XCTAssertEqual(app.place(of: branch("one", isRemote: true)), .branch(branch("one", isRemote: true)))
   }
 
+  func testOnlyWhatASquashStagedCanBeTakenOutAgain() {
+    let file = ChangedFile(path: "a", kind: .modified, isStaged: true)
+    for (kind, canToggle) in [(UnfinishedMerge.Kind.merge, false), (.cherryPick, false), (.revert, false), (.squash, true)] {
+      let contents = ChangesBrowser.Contents(files: [file], unfinished: .init(kind: kind, source: nil, message: ""))
+      XCTAssertEqual(contents.canToggle(file), canToggle, "\(kind)")
+      XCTAssertEqual(contents.isMergedByGit, !canToggle, "\(kind)")
+    }
+  }
+
   func testAPlaceHasTheViewsThatFitIt() {
     let app = repository([checkout("/work/app", branch: "main", head: "m"), checkout("/work/one", branch: "one", head: "o")])
     let unnamed = repository([checkout("/work/app", branch: "main", head: "m")], defaultBranch: nil)

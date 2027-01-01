@@ -30,7 +30,7 @@ import XCTest
     try await window.press(row("app"))
     try await window.waitFor("branch-local:work")
     XCTAssertNil(window.element("Against main"))
-    XCTAssertNil(window.element("clean-up"))
+    XCTAssertNil(window.element("tool-clean-up"))
     try await window.press(row("library"))
     try await waitUntil { self.window.element("branch-local:work") == nil && self.window.element("branch-local:main") != nil }
     browser.section = .changes
@@ -356,7 +356,7 @@ import XCTest
     open()
     try await window.press("worktree-\(work)")
     try await window.waitFor("message-worker")
-    try await window.press("clean-up")
+    try await window.press("tool-clean-up")
     try await waitUntil { self.window.panel.attachedSheet != nil }
     XCTAssertEqual(model.cleanupPresentation?.scope, .entry(repository: app, branch: "work", worktreePath: work))
     model.dismissCleanup()

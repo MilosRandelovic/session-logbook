@@ -1,0 +1,181 @@
+import LogbookCore
+
+/// Something the user does to a checkout, or through it to its repository.
+enum CheckoutAction: Equatable, Sendable {
+  case stage([ChangedFile])
+  case unstage([ChangedFile])
+  case discard([ChangedFile])
+  /// Stages some lines of a hunk, or unstages them when the file is a staged one.
+  case moveLines(Set<Int>, of: FileDifference.Hunk, in: ChangedFile)
+  case discardLines(Set<Int>, of: FileDifference.Hunk, in: ChangedFile)
+  case commit(String, amending: Bool)
+
+  case fetch
+  case pull
+  case push(to: String, publishing: Bool)
+  /// Finds out what is new on the remotes before the default branch is merged.
+  case update
+  case merge(Branch.Reference, by: MergeMethod)
+  case cancel(UnfinishedMerge)
+  case solve(FileConflict.Place, with: ConflictChoice, in: ChangedFile)
+  case choose(FileConflict.Side, for: ChangedFile)
+
+  case stash(String)
+  case apply(Stash, deleting: Bool)
+  case delete(Stash)
+  case createBranch(String, from: Branch.Reference, BranchDestination)
+  case checkOut(String, BranchDestination)
+}
+
+extension CheckoutAction {
+  /// What an action has led to.
+  struct Outcome: Sendable {
+    var change: UndoableChange?
+    /// Said when the lists don’t show it.
+    var text: String?
+    /// Nothing that was done before can be undone any more.
+    var endsSteps = false
+    /// For the next commit, unless one is begun.
+    var message: String?
+    /// The user has to say how something is to be merged.
+    var merge: CheckoutEditor.MergeRequest?
+    /// What comes next is in File Status.
+    var continuesInFiles = false
+  }
+
+  /// As the Edit menu calls it.
+  var name: String {
+    switch self {
+    case .stage: "Stage"
+    case .unstage: "Unstage"
+    case .moveLines(_, _, let file): file.isStaged ? "Unstage" : "Stage"
+    case .discard, .discardLines: "Discard"
+    case .commit: "Commit"
+    case .fetch: "Fetch"
+    case .pull: "Pull"
+    case .push(_, let publishing): publishing ? "Publish" : "Push"
+    case .update: "Update"
+    case .merge: "Merge"
+    case .cancel: "Cancel Merge"
+    case .solve, .choose: "Solve Conflict"
+    case .stash: "Stash"
+    case .apply: "Apply Stash"
+    case .delete: "Delete Stash"
+    case .createBranch: "Create Branch"
+    case .checkOut: "Check Out"
+    }
+  }
+
+  /// Staging moves a file from one list to the other, which is no news to the rest of the window.
+  var changesCounts: Bool {
+    switch self {
+    case .stage, .unstage, .moveLines: false
+    default: true
+    }
+  }
+
+  func carryOut(with writer: RepositoryWriter, at path: String, in workspaces: [WorkspaceRoot]) throws -> Outcome {
+    switch self {
+    case .stage(let files): return Outcome(change: try writer.stage(files, at: path, in: workspaces))
+    case .unstage(let files): return Outcome(change: try writer.unstage(files, at: path, in: workspaces))
+    case .moveLines(let lines, let hunk, let file):
+      return Outcome(change: try writer.moveLines(lines, of: hunk, in: file, at: path, in: workspaces))
+    case .discard(let files):
+      let change = try writer.discard(files, at: path, in: workspaces)
+      return Outcome(change: change, text: "Discarded " + (files.count == 1 ? files[0].name : files.count.counted("file")))
+    case .discardLines(let lines, let hunk, let file):
+      let count = lines.filter { hunk.lines.indices.contains($0) && hunk.lines[$0].kind != .context }.count
+      let change = try writer.discardLines(lines, of: hunk, in: file, at: path, in: workspaces)
+      return Outcome(change: change, text: "Discarded \(count.counted("line")) in \(file.name)")
+    case .commit(let message, let amending):
+      let change = try writer.commit(message, amending: amending, at: path, in: workspaces)
+      let subject = message.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+      // Nothing before a merge can be undone after it.
+      return Outcome(change: change, text: amending ? "Changed the last commit" : "Committed “\(subject)”", endsSteps: change == nil)
+
+    case .fetch:
+      try writer.fetch(at: path, in: workspaces)
+      return Outcome(text: "Fetched what is new")
+    case .pull:
+      switch try writer.pull(at: path, in: workspaces) {
+      case .upToDate: return Outcome(text: "Nothing new to pull")
+      case .moved(let change): return Outcome(change: change, text: "Pulled the newest commits", endsSteps: change == nil)
+      case .diverged(let upstream): return Outcome(merge: .branch(upstream))
+      }
+    case .push(let destination, let publishing):
+      try writer.push(publishing: publishing, at: path, in: workspaces)
+      return Outcome(text: publishing ? "Published \(destination)" : "Pushed to \(destination)", endsSteps: true)
+    case .update:
+      try writer.fetch(at: path, in: workspaces)
+      return Outcome(merge: .defaultBranch)
+    case .merge(let branch, let method):
+      switch try writer.merge(branch, by: method, at: path, in: workspaces) {
+      case .merged(let change): return Outcome(change: change, text: "\(method == .rebase ? "Rebased onto" : "Merged") \(branch.name)")
+      case .staged(let change, let message):
+        return Outcome(change: change, text: "Staged the changes of \(branch.name)", message: message, continuesInFiles: true)
+      case .conflicts: return Outcome(endsSteps: true, continuesInFiles: true)
+      }
+    case .cancel(let unfinished):
+      try writer.cancel(unfinished, at: path, in: workspaces)
+      return Outcome(text: "Back to before the \(unfinished.kind.noun)", endsSteps: true)
+    case .solve(let place, let choice, let file):
+      return Outcome(change: try writer.solve(place, with: choice, in: file, at: path, in: workspaces))
+    case .choose(let side, let file): return Outcome(change: try writer.choose(side, for: file, at: path, in: workspaces))
+
+    case .stash(let message): return Outcome(change: try writer.stash(message, at: path, in: workspaces), text: "Put the changes aside")
+    case .apply(let stash, let deleting):
+      let isApplied = try writer.apply(stash, deleting: deleting, at: path, in: workspaces) == .applied
+      return Outcome(
+        text: isApplied ? "Applied “\(stash.message)”" : "“\(stash.message)” has conflicts, and is kept", endsSteps: true,
+        continuesInFiles: true)
+    case .delete(let stash): return Outcome(change: try writer.delete(stash, at: path, in: workspaces), text: "Deleted “\(stash.message)”")
+    case .createBranch(let name, let start, let destination):
+      try writer.createBranch(name, from: start, checkedOut: destination, at: path, in: workspaces)
+      return Outcome(text: "Created \(name)", endsSteps: destination == .here)
+    case .checkOut(let name, let destination):
+      try writer.checkOut(name, destination, at: path, in: workspaces)
+      return Outcome(text: "Checked out \(name)", endsSteps: destination == .here)
+    }
+  }
+}
+
+extension CheckoutAction {
+  struct Question: Equatable, Sendable {
+    let title: String
+    let explanation: String
+    let confirm: String
+    let cancel: String
+    var isDestructive = false
+  }
+
+  /// Nil for something that doesn’t need to be asked about. What can be undone isn’t asked about.
+  func question(onProtected branch: String?) -> Question? {
+    let protected = branch.map { "\($0) is protected in config.yml." }
+    switch self {
+    case .commit:
+      return protected.map { Question(title: $0, explanation: "Commit to it all the same?", confirm: "Commit Anyway", cancel: "Cancel") }
+    case .push(let destination, _):
+      return protected.map {
+        Question(title: $0, explanation: "Push to \(destination) all the same?", confirm: "Push Anyway", cancel: "Cancel")
+      }
+    case .cancel(let unfinished):
+      let noun = unfinished.kind.noun
+      return Question(
+        title: "Cancel the \(noun)?",
+        explanation: "The files go back to how they were before it. What you solved since then is lost, and can’t be brought back.",
+        confirm: "Cancel \(noun.capitalized)", cancel: "Keep It", isDestructive: true)
+    default: return nil
+    }
+  }
+}
+
+extension UnfinishedMerge.Kind {
+  var noun: String {
+    switch self {
+    case .merge, .squash: "merge"
+    case .cherryPick: "cherry-pick"
+    case .revert: "revert"
+    case .rebase: "rebase"
+    }
+  }
+}

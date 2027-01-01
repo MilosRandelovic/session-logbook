@@ -63,8 +63,8 @@ struct HistoryView: View {
       }
     let changed: CheckoutEntry? = if case .uncommitted(let checkout, _) = row { checkout } else { nil }
     return ChangesView(
-      browser: browser.picked, source: source, checkout: changed, workspaces: workspaces, revision: revision, date: date,
-      preferences: preferences)
+      browser: browser.picked, source: source, checkout: changed, isMainCheckout: changed?.id == repository.path, workspaces: workspaces,
+      revision: revision, date: date, preferences: preferences)
   }
 }
 
