@@ -273,9 +273,9 @@ In **Settings → Session Messaging**, enable communication, then choose **Codex
 
 Use **Send test to session…** to test a registered recipient. Refresh sessions and receipts to see its acknowledgement. **File → Session Messages… → New Message…** lets you choose a connected session and send it a message. Refresh Session Messages to see acknowledgements and replies. A pull-only session receives your message when it next reads its inbox. A session with automatic delivery enabled gets the usual wake notice. The message is attributed to you and the separate automated notice identifies Logbook as its author.
 
-Codex uses the local Homebrew CLI and its app-server daemon. Enabling Codex starts the daemon. If it has stopped, run `codex app-server daemon start`. An unattended recipient needs its normal Codex tool policy to permit `open_inbox`, `read_messages` and `acknowledge_message` in the resumed chat. Configure these specific tools for the trusted project or integration. A CLI override on the setup turn may be lost on resume. Receipt in the intended chat is the end-to-end check.
+Codex uses the local Homebrew CLI and its app-server daemon. Enabling Codex starts the daemon. If it has stopped, run `codex app-server daemon start`. An unattended recipient needs its normal Codex tool policy to permit `open_inbox`, `read_messages` and `acknowledge_message` in the resumed chat, and `read_review` and `answer_review_comment` when it takes part in reviews. Configure these specific tools for the trusted project or integration. A CLI override on the setup turn may be lost on resume. Receipt in the intended chat is the end-to-end check.
 
-For a **standalone MCP server named `logbook`**, these are the narrow Codex permissions used by the idle-chat test. Put them in your Codex config, or in `.codex/config.toml` in a trusted project to limit their scope. The registration permission is only needed for unattended work registration.
+For a **standalone MCP server named `logbook`**, these are the narrow Codex permissions for idle chats. Put them in your Codex config, or in `.codex/config.toml` in a trusted project to limit their scope. The registration permission is only needed for unattended work registration, and the last two only for reviews.
 
 ```toml
 [mcp_servers.logbook.tools.register_work]
@@ -286,17 +286,23 @@ approval_mode = "approve"
 approval_mode = "approve"
 [mcp_servers.logbook.tools.acknowledge_message]
 approval_mode = "approve"
+[mcp_servers.logbook.tools.read_review]
+approval_mode = "approve"
+[mcp_servers.logbook.tools.answer_review_comment]
+approval_mode = "approve"
 ```
 
 For a plugin-owned server, use Codex’s [plugin-scoped MCP tool policy](https://developers.openai.com/plugins/build/plugins) with the installed plugin ID and server name. Managed policy still applies.
 
-Grok uses its native persistent monitor in a running session. When the Grok preference is enabled, the registration result asks Grok to start the bundled inbox monitor. Approve that monitor if Grok prompts. An idle session can then wake and acknowledge messages while Logbook is closed. If the monitor stops, register again or reopen the inbox to start it. For unattended receipts, allow the following tools in your Grok permission configuration. Merge the entries into the existing allow list.
+Grok uses its native persistent monitor in a running session. When the Grok preference is enabled, the registration result asks Grok to start the bundled inbox monitor. Approve that monitor if Grok prompts. An idle session can then wake and acknowledge messages while Logbook is closed. If the monitor stops, register again or reopen the inbox to start it. For unattended receipts, allow the following tools in your Grok permission configuration; the last two are for reviews. Merge the entries into the existing allow list.
 
 ```toml
 [permission]
 allow = [
   "MCPTool(logbook__read_messages)",
   "MCPTool(logbook__acknowledge_message)",
+  "MCPTool(logbook__read_review)",
+  "MCPTool(logbook__answer_review_comment)",
 ]
 ```
 
