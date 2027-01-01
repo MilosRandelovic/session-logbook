@@ -265,10 +265,10 @@ extension ChangedFile.Kind {
 }
 
 private extension ChangedFile {
-  /// Its folder, and that it is new.
-  var place: String {
+  /// The folder it is in, and that it is new.
+  var subtitle: String {
     let isNew = kind == .added || kind == .untracked
-    return [folder, isNew ? "new file" : ""].filter { !$0.isEmpty }.joined(separator: ", ")
+    return [folder, isNew ? "new \(isFolder ? "folder" : "file")" : ""].filter { !$0.isEmpty }.joined(separator: ", ")
   }
 }
 
@@ -281,7 +281,7 @@ private struct DifferenceView: View {
     VStack(spacing: 0) {
       HStack(spacing: 8) {
         Text(file.name).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
-        Text(file.place).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+        Text(file.subtitle).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
         Spacer()
         if let lines = file.lines { LineCounts(lines: lines) }
       }.padding(.horizontal, 14).frame(height: 38)
