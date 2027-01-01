@@ -11,7 +11,7 @@ final class CheckRunnerTests: XCTestCase {
   override func tearDown() { fixture.remove() }
 
   private func run(_ command: String, timeout: TimeInterval = 60) throws -> Int32 {
-    try CheckRunner(runtime: fixtureRuntime, shell: URL(fileURLWithPath: "/bin/sh"), timeout: timeout).run(
+    try CheckRunner(runtime: fixtureRuntime, shell: fixtureShell(besides: fixture.repository), timeout: timeout).run(
       command, at: fixture.repository.path, in: [fixture.workspace], output: output)
   }
 
@@ -34,7 +34,7 @@ final class CheckRunnerTests: XCTestCase {
   }
 
   func testRefusesAFolderOutsideTheWorkspaces() throws {
-    let runner = CheckRunner(runtime: fixtureRuntime, shell: URL(fileURLWithPath: "/bin/sh"))
+    let runner = CheckRunner(runtime: fixtureRuntime, shell: fixtureShell(besides: fixture.repository))
     XCTAssertThrowsError(try runner.run("true", at: fixture.repository.path, in: [], output: output))
   }
 
@@ -49,7 +49,7 @@ final class CheckRunnerTests: XCTestCase {
   func testStoppingEndsEverythingItStarted() async throws {
     let (fixture, output) = (try XCTUnwrap(fixture), output)
     let task = Task.detached {
-      try CheckRunner(runtime: fixtureRuntime, shell: URL(fileURLWithPath: "/bin/sh")).run(
+      try CheckRunner(runtime: fixtureRuntime, shell: fixtureShell(besides: fixture.repository)).run(
         "sleep 300 & echo $!; wait; echo late", at: fixture.repository.path, in: [fixture.workspace], output: output)
     }
     try await waitUntil { output.contents.text.hasSuffix("\n") }
@@ -67,7 +67,7 @@ final class CheckRunnerTests: XCTestCase {
   func testStoppingAlsoEndsWhatIgnoresIt() async throws {
     let (fixture, output) = (try XCTUnwrap(fixture), output)
     let task = Task.detached {
-      try CheckRunner(runtime: fixtureRuntime, shell: URL(fileURLWithPath: "/bin/sh")).run(
+      try CheckRunner(runtime: fixtureRuntime, shell: fixtureShell(besides: fixture.repository)).run(
         "sh -c 'trap \"\" TERM; echo $$; while :; do sleep 1; done' & wait", at: fixture.repository.path, in: [fixture.workspace],
         output: output)
     }

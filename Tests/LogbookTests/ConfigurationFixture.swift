@@ -55,6 +55,14 @@ extension LogbookStore {
   }
 }
 
+/// Stands in for the shell the user logs in with. A real one would read the profiles of whoever runs the tests.
+func fixtureShell(besides file: URL) -> URL {
+  let shell = file.deletingLastPathComponent().appendingPathComponent("fixture-shell")
+  let script = "#!/bin/sh\n[ \"$1\" = -l ] && shift\nexec /bin/sh \"$@\"\n"
+  FileManager.default.createFile(atPath: shell.path, contents: Data(script.utf8), attributes: [.posixPermissions: 0o755])
+  return shell
+}
+
 extension LogbookModel {
   convenience init(
     runtime: LogbookRuntime, store: LogbookStore, discovery: any WorkDiscovering, harnessActivityDiscovery: any HarnessActivityDiscovering,
@@ -64,7 +72,7 @@ extension LogbookModel {
     self.init(
       runtime: runtime, store: store, discovery: discovery, harnessActivityDiscovery: harnessActivityDiscovery,
       configuration: store.fixtureConfiguration, findRepositories: { try GitDiscovery(runtime: runtime).repositories(below: $0) },
-      checkRunner: CheckRunner(runtime: runtime, shell: URL(fileURLWithPath: "/bin/sh")), queueCodex: { _, _ in false },
+      checkRunner: CheckRunner(runtime: runtime, shell: fixtureShell(besides: store.databaseURL)), queueCodex: { _, _ in false },
       reviewService: reviewService)
   }
 
