@@ -237,6 +237,24 @@ final class RepositoryStatusTests: XCTestCase {
     XCTAssertEqual(fixture.scan().items.map(\.branch), ["open"])
   }
 
+  func testFindsTheDefaultBranchWhenTheRemoteNamesNoneOrOneThatIsGone() throws {
+    var fixture = try StatusFixture()
+    defer { fixture.remove() }
+    let repository = try fixture.addRepository("app")
+    let worktree = try fixture.addWorktree("done", branch: "done", to: repository)
+    try fixture.commit("work", in: worktree)
+    try runGit(["push", "origin", "done:main"], at: repository)
+    let head = "refs/remotes/origin/HEAD"
+    for name in ["done", "gone", nil] {
+      try runGit(["symbolic-ref"] + (name.map { [head, "refs/remotes/origin/" + $0] } ?? ["--delete", head]), at: repository)
+      let scan = fixture.scan()
+      XCTAssertEqual(scan.diagnostics, [], name ?? "none")
+      let isHere = name == "done"
+      XCTAssertEqual(scan.repositories.first?.defaultBranch, isHere ? "done" : "main", name ?? "none")
+      XCTAssertEqual(scan.repositories.first?.worktrees.first?.isMerged, !isHere, "Only the remote’s copy of main has the work")
+    }
+  }
+
   func testWithoutARemoteTheLocalDefaultBranchIsWhatCounts() throws {
     var fixture = try StatusFixture()
     defer { fixture.remove() }
@@ -403,11 +421,11 @@ final class RepositoryStatusTests: XCTestCase {
       try runGit(["checkout", "-b", "work-" + name], at: repository)
       try fixture.commit(name, in: repository)
       // Something to report for each of them.
-      try runGit(["update-ref", "-d", "refs/remotes/origin/main"], at: repository)
+      try runGit(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/heads/main"], at: repository)
     }
     let alone = fixture.scan()
     XCTAssertEqual(alone.repositories.map(\.path), fixture.listed.map { fixture.folder($0).path })
-    XCTAssertEqual(alone.issues.count, 2 * 4, "Two questions about the missing branch fail in each of the four")
+    XCTAssertEqual(alone.issues.count, 4, "The remote’s default branch can’t be told in any of the four")
 
     let overlap = RepositoryOverlap()
     let others = DispatchSemaphore(value: 0)

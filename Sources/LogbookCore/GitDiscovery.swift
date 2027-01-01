@@ -496,19 +496,25 @@ public struct GitDiscovery: Sendable {
   private func discoverDefaultBranch(at repositoryURL: OwnedDirectory, branchNames: Set<Data>, diagnostics: ScanDiagnostics)
     -> DefaultBranch?
   {
+    let defaultBranch: (_ name: String) -> DefaultBranch = { name in
+      let query = ["show-ref", "--verify", "--quiet", "refs/remotes/origin/" + name]
+      return DefaultBranch(
+        name: name, isOnRemote: git(query, at: repositoryURL, diagnostics: diagnostics, expectedExitStatuses: [1]) != nil)
+    }
     if let output = git(
       ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"], at: repositoryURL, diagnostics: diagnostics, expectedExitStatuses: [1]),
       !GitOutput.line(from: output).isEmpty
     {
       let remote = GitOutput.line(from: output)
-      if let branch = GitOutput.referenceName(remote, under: "refs/remotes/origin/") {
-        return DefaultBranch(name: branch, isOnRemote: true)
+      if let name = GitOutput.referenceName(remote, under: "refs/remotes/origin/") {
+        let named = defaultBranch(name)
+        // After the remote renames its default branch, the old name can stay here without a branch.
+        if named.isOnRemote || branchNames.contains(Data(name.utf8)) { return named }
+      } else {
+        diagnostics.record("Default branch reference has an unexpected namespace in \(repositoryURL.url.path)")
       }
-      diagnostics.record("Default branch reference has an unexpected namespace in \(repositoryURL.url.path)")
     }
-    return ["main", "master", "develop", "development"].first { branchNames.contains(Data($0.utf8)) }.map {
-      DefaultBranch(name: $0, isOnRemote: false)
-    }
+    return ["main", "master", "develop", "development"].first { branchNames.contains(Data($0.utf8)) }.map(defaultBranch)
   }
 
   private func discoverMergedBranches(at repositoryURL: OwnedDirectory, into reference: String?, diagnostics: ScanDiagnostics) -> Set<Data>

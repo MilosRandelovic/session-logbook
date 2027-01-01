@@ -2,7 +2,7 @@ import Foundation
 
 struct DefaultBranch {
   let name: String
-  /// The remote names it as its default, rather than it being the usual name for one.
+  /// `origin` has a branch of this name, as last fetched.
   let isOnRemote: Bool
 
   var localReference: String { "refs/heads/" + name }
