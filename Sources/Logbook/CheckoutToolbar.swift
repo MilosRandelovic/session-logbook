@@ -106,7 +106,7 @@ struct CheckoutToolbar: View {
       }
     case .stash:
       self.button("Stash", "tray.and.arrow.down", "Put all changes aside", showsTitle) { isStashing = true }.disabled(
-        checkout.status.changes?.count == 0
+        checkout.status.changes?.count == 0 || isMerging
       ).popover(isPresented: $isStashing, arrowEdge: .bottom) {
         StashForm { message in
           isStashing = false
@@ -120,6 +120,8 @@ struct CheckoutToolbar: View {
     }
   }
 
+  /// Git would forget what is being merged.
+  private var isMerging: Bool { browser.uncommitted.contents.value(for: .workingTree(checkout.id))?.isMergedByGit == true }
   private var upstreamName: String { checkout.status.upstream?.name ?? "the remote" }
   private func perform(_ action: CheckoutAction) { editor.perform(action, in: checkout.id, of: model.workspaces) }
   private func request(_ action: CheckoutAction) {

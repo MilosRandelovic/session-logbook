@@ -218,7 +218,7 @@ public struct RepositoryWriter: Sendable {
         throw LogbookError.invalid("The last commit is on a remote already, so others can have it. Make a new one instead.")
       }
       let branch = try branch(of: directory)
-      let endsSomethingElse = try ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"].contains { try resolve($0, at: directory) != nil }
+      let endsSomethingElse = try isEndedByCommit(at: directory)
       let parents = try amending ? parents(of: previous, at: directory) : [previous].compactMap { $0 }
       try git(["commit", "--quiet", "--file=-"] + (amending ? ["--amend"] : []), input: Data(message.utf8), at: directory)
       guard !endsSomethingElse, let created = try head(of: directory), try self.parents(of: created, at: directory) == parents else {
@@ -226,6 +226,11 @@ public struct RepositoryWriter: Sendable {
       }
       return UndoableChange(.commit(created, previous: previous, branch: branch))
     }
+  }
+
+  /// Whether something is unfinished that the next commit ends.
+  func isEndedByCommit(at directory: OwnedDirectory) throws -> Bool {
+    try ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"].contains { try resolve($0, at: directory) != nil }
   }
 
   func head(of directory: OwnedDirectory) throws -> String? { try resolve("HEAD", at: directory) }

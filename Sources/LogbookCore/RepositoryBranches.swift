@@ -143,6 +143,10 @@ extension RepositoryWriter {
   /// Puts all changes aside, those of new files as well.
   public func stash(_ message: String, at path: String, in workspaces: [WorkspaceRoot]) throws -> UndoableChange {
     try write(path, in: workspaces) { directory in
+      // Git would forget what is being merged, and a stash doesn’t remember it.
+      guard try !isEndedByCommit(at: directory) else {
+        throw LogbookError.invalid("Something is being merged here. Commit it or cancel it first.")
+      }
       let before = try resolve("refs/stash", at: directory)
       // Git clears away the new files by a pattern of its own.
       let named = message.isEmpty ? [] : ["--message", message]

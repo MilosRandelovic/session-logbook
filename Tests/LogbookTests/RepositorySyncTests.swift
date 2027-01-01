@@ -929,6 +929,15 @@ final class RepositorySyncTests: XCTestCase {
     assertRefuses("no longer exists", try writer.delete(second, at: place.path, in: place.workspaces))
   }
 
+  func testNothingIsPutAsideWhileSomethingIsMerged() throws {
+    try makeBranches()
+    try git("merge", "--quiet", "--no-ff", "--no-commit", "side")
+    assertRefuses("Something is being merged here.", try stash())
+    XCTAssertEqual(try unfinished()?.kind, .merge)
+    try git("merge", "--abort")
+    XCTAssertEqual(try stashes(), [])
+  }
+
   func testAStashThatConflictsStays() throws {
     try fixture.write("aside\n", to: "README.md")
     try git("add", "README.md")
