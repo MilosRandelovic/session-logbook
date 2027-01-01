@@ -101,7 +101,7 @@ final class ThemeArchiveTests: XCTestCase {
             case .all: expected = [shared[index].id, other[index].id, history[index].id]
             }
             XCTAssertEqual(Set(model.visibleItems.map(\.id)), expected, "\(archive), \(root.name), \(lens), \(scope)")
-            XCTAssertEqual(model.count(for: lens), lens == .repositories ? 1 : expected.count)
+            XCTAssertEqual(model.count(for: lens), expected.count)
           }
         }
       }

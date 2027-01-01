@@ -14,7 +14,6 @@ private extension EnvironmentValues {
 /// The groups that are folded up in the Activity tab, which the window keeps while another tab is shown.
 struct CollapsedGroups: Equatable {
   var themes: Set<String> = []
-  var repositories: Set<String> = []
   var sessions: Set<String> = []
 }
 
@@ -33,8 +32,6 @@ struct ActivityView: View {
   @AppStorage private var pinnedThemeData: Data
   @AppStorage private var themeSortCriterion: ThemeSortCriterion
   @AppStorage private var themeSortDirection: SortDirection
-  @AppStorage private var repositorySortCriterion: RepositorySortCriterion
-  @AppStorage private var repositorySortDirection: SortDirection
   @AppStorage private var sessionSortCriterion: SessionSortCriterion
   @AppStorage private var sessionSortDirection: SortDirection
 
@@ -46,8 +43,6 @@ struct ActivityView: View {
     self._pinnedThemeData = AppStorage(wrappedValue: Data(), "pinnedThemes", store: preferences)
     self._themeSortCriterion = AppStorage(wrappedValue: .activity, "themeSortCriterion", store: preferences)
     self._themeSortDirection = AppStorage(wrappedValue: .descending, "themeSortDirection", store: preferences)
-    self._repositorySortCriterion = AppStorage(wrappedValue: .activity, "repositorySortCriterion", store: preferences)
-    self._repositorySortDirection = AppStorage(wrappedValue: .descending, "repositorySortDirection", store: preferences)
     self._sessionSortCriterion = AppStorage(wrappedValue: .activity, "sessionSortCriterion", store: preferences)
     self._sessionSortDirection = AppStorage(wrappedValue: .descending, "sessionSortDirection", store: preferences)
   }
@@ -308,20 +303,6 @@ struct ActivityView: View {
           }.help("Sort Themes by \(themeSortCriterion.displayName), \(themeSortCriterion.directionLabel(themeSortDirection))").onChange(
             of: themeSortCriterion
           ) { _, criterion in themeSortDirection = criterion.defaultDirection }
-        case .repositories:
-          Menu {
-            Picker("Sort By", selection: $repositorySortCriterion) {
-              ForEach(RepositorySortCriterion.allCases) { criterion in Text(criterion.displayName).tag(criterion) }
-            }
-            Divider()
-            Picker("Order", selection: $repositorySortDirection) {
-              ForEach(SortDirection.allCases) { direction in Text(repositorySortCriterion.directionLabel(direction)).tag(direction) }
-            }
-          } label: {
-            Image(systemName: "arrow.up.arrow.down")
-          }.help(
-            "Sort Repositories by \(repositorySortCriterion.displayName), \(repositorySortCriterion.directionLabel(repositorySortDirection))"
-          ).onChange(of: repositorySortCriterion) { _, criterion in repositorySortDirection = criterion.defaultDirection }
         case .sessions:
           Menu {
             Picker("Sort By", selection: $sessionSortCriterion) {
@@ -383,12 +364,6 @@ struct ActivityView: View {
             isExpanded: !collapsed.themes.contains(group.id), onToggle: { toggleTheme(group.id) }, onSetStatus: model.setStatus)
         }
         if !pinnedThemesOnly, !model.visibleDiscoveries.isEmpty { UnassignedDiscoveriesCard(items: model.visibleDiscoveries) }
-      case .repositories:
-        ForEach(sortedRepositoryInventories) { inventory in
-          RepositoryCard(
-            inventory: inventory, isExpanded: !collapsed.repositories.contains(inventory.id), onToggle: { toggleRepository(inventory.id) },
-            onSetStatus: model.setStatus)
-        }
       case .sessions:
         ForEach(sortedSessionGroups) { group in
           SessionCard(
@@ -442,22 +417,16 @@ struct ActivityView: View {
     return themes.filter { pins.contains($0.id) }
   }
 
-  private var sortedRepositoryInventories: [RepositoryInventory] {
-    model.repositoryInventories.sorted(
-      by: repositorySortCriterion, direction: repositorySortDirection, evaluatedAt: model.activityEvaluationDate)
-  }
   private var sortedSessionGroups: [SessionGroup] { model.sessionGroups.sorted(by: sessionSortCriterion, direction: sessionSortDirection) }
   private var visibleGroupIDs: Set<String> {
     switch model.selectedLens {
     case .themes: Set(visibleThemes.map(\.id))
-    case .repositories: Set(model.repositoryInventories.map(\.id))
     case .sessions: Set(model.sessionGroups.map(\.id))
     }
   }
   private var collapsedGroupIDs: Set<String> {
     switch model.selectedLens {
     case .themes: collapsed.themes
-    case .repositories: collapsed.repositories
     case .sessions: collapsed.sessions
     }
   }
@@ -465,12 +434,6 @@ struct ActivityView: View {
   private func toggleTheme(_ id: String) {
     withAnimation(.easeInOut(duration: 0.16)) {
       if collapsed.themes.contains(id) { collapsed.themes.remove(id) } else { collapsed.themes.insert(id) }
-    }
-  }
-
-  private func toggleRepository(_ id: String) {
-    withAnimation(.easeInOut(duration: 0.16)) {
-      if collapsed.repositories.contains(id) { collapsed.repositories.remove(id) } else { collapsed.repositories.insert(id) }
     }
   }
 
@@ -484,7 +447,6 @@ struct ActivityView: View {
     withAnimation(.easeInOut(duration: 0.16)) {
       switch model.selectedLens {
       case .themes: collapsed.themes.subtract(visibleGroupIDs)
-      case .repositories: collapsed.repositories.subtract(visibleGroupIDs)
       case .sessions: collapsed.sessions.subtract(visibleGroupIDs)
       }
     }
@@ -494,7 +456,6 @@ struct ActivityView: View {
     withAnimation(.easeInOut(duration: 0.16)) {
       switch model.selectedLens {
       case .themes: collapsed.themes.formUnion(visibleGroupIDs)
-      case .repositories: collapsed.repositories.formUnion(visibleGroupIDs)
       case .sessions: collapsed.sessions.formUnion(visibleGroupIDs)
       }
     }
@@ -839,60 +800,6 @@ private struct DiscoveryRepositoryGroup: Identifiable {
   let name: String
   let items: [DiscoveredWork]
   var id: String { path }
-}
-
-private struct RepositoryCard: View {
-  @Environment(\.maintenanceActions) private var maintenance
-  let inventory: RepositoryInventory
-  let isExpanded: Bool
-  let onToggle: () -> Void
-  let onSetStatus: (_ status: WorkStatus, _ item: WorkItem) -> Void
-
-  private var pullRequests: [WorkItem] { inventory.claims.filter(\.isPullRequest) }
-  private var localBranches: [WorkItem] { inventory.claims.filter { !$0.isPullRequest } }
-  private var themes: [String] { Array(Set(inventory.claims.map(\.theme))).sorted() }
-
-  var body: some View {
-    Card {
-      Button(action: onToggle) {
-        HStack(alignment: .center, spacing: 12) {
-          Image(systemName: isExpanded ? "chevron.down" : "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-            .frame(width: 12)
-          Mark(symbol: "shippingbox.fill", color: .blue)
-          VStack(alignment: .leading, spacing: 3) {
-            Text(inventory.name).font(.title3.weight(.semibold))
-            Text(inventory.path.abbreviatedPath).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(
-              .middle)
-          }
-          Spacer()
-          if !themes.isEmpty {
-            Label("\(themes.count) theme\(themes.count == 1 ? "" : "s")", systemImage: "square.grid.2x2").font(.caption).foregroundStyle(
-              .secondary)
-          }
-        }.contentShape(Rectangle())
-      }.buttonStyle(.plain).padding(14).accessibilityIdentifier("repository-\(inventory.id)").help(
-        isExpanded ? "Collapse \(inventory.name)" : "Expand \(inventory.name)"
-      ).contextMenu { Button("Clean Up…") { maintenance.cleanup(.repository(inventory.path)) } }.modifier(WorkHeader(height: 64))
-
-      if isExpanded {
-        Divider()
-        VStack(alignment: .leading, spacing: 0) {
-          if !pullRequests.isEmpty {
-            SectionLabel(title: "Pull requests", count: pullRequests.count)
-            ItemList(items: pullRequests, showTheme: true, showSession: true, onSetStatus: onSetStatus)
-          }
-          if !localBranches.isEmpty {
-            SectionLabel(title: "Claimed local branches", count: localBranches.count)
-            ItemList(items: localBranches, showTheme: true, showSession: true, onSetStatus: onSetStatus)
-          }
-          if !inventory.discoveries.isEmpty {
-            SectionLabel(title: "Unclaimed discoveries", count: inventory.discoveries.count)
-            DiscoveryList(items: inventory.discoveries)
-          }
-        }.padding(.bottom, 6)
-      }
-    }
-  }
 }
 
 private struct RepositorySection: View {

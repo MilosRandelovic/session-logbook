@@ -680,7 +680,7 @@ extension XCTestCase {
     let completed = try await model.closeReviewed(selection.rows, roots: selection.roots)
     XCTAssertEqual(completed, [pinned.id])
     XCTAssertEqual(try f.store.item(id: hidden.id), hidden)
-    model.selectedLens = .repositories
+    model.selectedLens = .sessions
     await model.checkReadyClaims()
     XCTAssertEqual(view.readyReviewSelection.rows.map(\.id), [hidden.id], "Pinned-only applies to the theme lens")
   }

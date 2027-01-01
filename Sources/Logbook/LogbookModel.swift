@@ -4,7 +4,6 @@ import Observation
 
 package enum WorkspaceLens: String, CaseIterable, Identifiable {
   case themes = "Themes"
-  case repositories = "Repositories"
   case sessions = "Sessions"
 
   package var id: String { rawValue }
@@ -12,7 +11,6 @@ package enum WorkspaceLens: String, CaseIterable, Identifiable {
   var symbol: String {
     switch self {
     case .themes: "square.grid.2x2"
-    case .repositories: "shippingbox"
     case .sessions: "terminal"
     }
   }
@@ -93,14 +91,6 @@ enum SidebarScanStatus: Equatable {
       "\(message)\nLogbook is still using the workspaces it loaded before. Open Settings → Workspaces to correct the file."
     }
   }
-}
-
-struct RepositoryInventory: Identifiable {
-  let path: String
-  let name: String
-  let claims: [WorkItem]
-  let discoveries: [DiscoveredWork]
-  var id: String { path }
 }
 
 enum CleanupScope: Equatable, Sendable {
@@ -284,44 +274,15 @@ struct CleanupPresentation: Identifiable {
   var hasVisibleContent: Bool {
     switch selectedLens {
     case .themes: !themeGroups.isEmpty || !visibleDiscoveries.isEmpty
-    case .repositories: !repositoryInventories.isEmpty
     case .sessions: !sessionGroups.isEmpty || !visibleDiscoveries.isEmpty
     }
   }
 
   var unclaimedDiscoveries: [DiscoveredWork] { scopedInventory.unclaimed }
 
-  var repositoryInventories: [RepositoryInventory] {
-    var inventories: [String: RepositoryInventory] = [:]
-    let visibleClaims = visibleItems
-    let discoveriesByRepository = Dictionary(grouping: visibleDiscoveries, by: \.repositoryPath)
-    var assignedClaimIDs: Set<String> = []
-
-    for (path, discoveries) in discoveriesByRepository {
-      let claims = visibleClaims.filter { claim in
-        claim.repositoryPath == path
-          || discoveries.contains { discovery in
-            guard let worktreePath = discovery.worktreePath else { return false }
-            return worktreePath == claim.repositoryPath || worktreePath == claim.worktreePath
-          }
-      }
-      assignedClaimIDs.formUnion(claims.map(\.id))
-      inventories[path] = RepositoryInventory(
-        path: path, name: discoveries.first?.repositoryName ?? URL(fileURLWithPath: path).lastPathComponent,
-        claims: claims.sorted { $0.updatedAt > $1.updatedAt }, discoveries: discoveries)
-    }
-
-    for group in visibleClaims.filter({ !assignedClaimIDs.contains($0.id) }).groupedByRepository() {
-      inventories[group.path] = RepositoryInventory(path: group.path, name: group.name, claims: group.items, discoveries: [])
-    }
-
-    return Array(inventories.values).sorted(by: .activity, direction: .descending, evaluatedAt: now())
-  }
-
   func count(for lens: WorkspaceLens) -> Int {
     switch lens {
     case .themes: themeGroups.count + (visibleDiscoveries.isEmpty ? 0 : 1)
-    case .repositories: repositoryInventories.count
     case .sessions: sessionGroups.count + (visibleDiscoveries.isEmpty ? 0 : 1)
     }
   }

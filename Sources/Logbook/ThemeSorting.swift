@@ -37,44 +37,6 @@ enum ThemeSortCriterion: String, CaseIterable, Identifiable {
   }
 }
 
-enum RepositorySortCriterion: String, CaseIterable, Identifiable {
-  case activity
-  case name
-  case workItems
-  case pullRequests
-  case localBranches
-
-  var id: String { rawValue }
-
-  var displayName: String {
-    switch self {
-    case .activity: "Activity"
-    case .name: "Name"
-    case .workItems: "Work Items"
-    case .pullRequests: "Pull Requests"
-    case .localBranches: "Local Branches"
-    }
-  }
-
-  var defaultDirection: SortDirection {
-    switch self {
-    case .name: .ascending
-    case .activity, .workItems, .pullRequests, .localBranches: .descending
-    }
-  }
-
-  func directionLabel(_ direction: SortDirection) -> String {
-    switch (self, direction) {
-    case (.activity, .ascending): "Oldest First"
-    case (.activity, .descending): "Newest First"
-    case (.name, .ascending): "A to Z"
-    case (.name, .descending): "Z to A"
-    case (.workItems, .ascending), (.pullRequests, .ascending), (.localBranches, .ascending): "Fewest First"
-    case (.workItems, .descending), (.pullRequests, .descending), (.localBranches, .descending): "Most First"
-    }
-  }
-}
-
 enum SessionSortCriterion: String, CaseIterable, Identifiable {
   case activity
   case harness
@@ -135,42 +97,6 @@ extension Array where Element == ThemeGroup {
         }
 
       if comparison == .orderedSame { return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending }
-      return direction == .ascending ? comparison == .orderedAscending : comparison == .orderedDescending
-    }
-  }
-}
-
-extension RepositoryInventory {
-  func lastActivityAt(noLaterThan evaluatedAt: Date) -> Date {
-    (claims.map(\.lastActivityAt) + discoveries.compactMap { $0.detectedActivityAt(noLaterThan: evaluatedAt) }).max() ?? .distantPast
-  }
-
-  var workItemCount: Int { claims.count + discoveries.count }
-  var pullRequestCount: Int { claims.count(where: \.isPullRequest) }
-  var localBranchCount: Int { claims.count { !$0.isPullRequest } + discoveries.count }
-}
-
-extension Array where Element == RepositoryInventory {
-  func sorted(
-    by criterion: RepositorySortCriterion, direction: SortDirection, evaluatedAt: Date,
-    compareNamesAndPaths: (_ left: String, _ right: String) -> ComparisonResult = { $0.localizedStandardCompare($1) }
-  ) -> [RepositoryInventory] {
-    sorted { lhs, rhs in
-      let comparison: ComparisonResult =
-        switch criterion {
-        case .activity: lhs.lastActivityAt(noLaterThan: evaluatedAt).compare(rhs.lastActivityAt(noLaterThan: evaluatedAt))
-        case .name: compareNamesAndPaths(lhs.name, rhs.name)
-        case .workItems: compareCounts(lhs.workItemCount, rhs.workItemCount)
-        case .pullRequests: compareCounts(lhs.pullRequestCount, rhs.pullRequestCount)
-        case .localBranches: compareCounts(lhs.localBranchCount, rhs.localBranchCount)
-        }
-
-      if comparison == .orderedSame {
-        let nameComparison = compareNamesAndPaths(lhs.name, rhs.name)
-        if nameComparison != .orderedSame { return nameComparison == .orderedAscending }
-        let pathComparison = compareNamesAndPaths(lhs.path, rhs.path)
-        return pathComparison == .orderedSame ? lhs.path.utf8.lexicographicallyPrecedes(rhs.path.utf8) : pathComparison == .orderedAscending
-      }
       return direction == .ascending ? comparison == .orderedAscending : comparison == .orderedDescending
     }
   }

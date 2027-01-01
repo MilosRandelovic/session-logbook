@@ -14,9 +14,9 @@ A **workspace** is a folder and the repositories listed under it. A **theme** is
 - A search with ⌘K for any repository, worktree, branch or session, which opens it in a tab
 - A `logbook` command that opens the repository or worktree you are in
 - One history graph for all checkouts of a repository, with their uncommitted changes at the top, and the files and differences of each commit
-- First-class **Themes**, **Repositories**, and **Sessions** views of the work in them
+- First-class **Themes** and **Sessions** views of the work in them
 - Cross-repository pull-request and check-status summaries for each theme
-- Collapsible Themes, Repositories, and Sessions with persistent, view-specific sorting
+- Collapsible Themes and Sessions with persistent, view-specific sorting
 - Choose **Pin Theme** from a theme’s menu to keep it above other matching themes. Use the pin button in the Themes toolbar to show only pinned themes. Pins persist across launches and follow your workspace, scope, search, and attention filters.
 - Separate pull-request, local-branch, and worktree information per repository
 - Workspaces and repositories defined in one configuration file, edited as a form or as text
@@ -109,7 +109,7 @@ The file uses a small part of YAML: mappings and lists on their own lines, one-l
 
 A `root` that is a symlink is resolved when Logbook first loads it. If the link later points elsewhere, remove the workspace and add it again to accept the new target; the removal has to be saved and loaded before you add it again. A root that isn't on this Mac is shown as such and used as soon as it appears; until then the scan stays incomplete.
 
-Select a workspace to filter Themes, Repositories, Sessions, search results, counts, and attention filters to that root. Select **All Workspaces** to clear the filter.
+Select a workspace to filter Themes, Sessions, search results, counts, and attention filters to that root. Select **All Workspaces** to clear the filter.
 
 Drag workspace rows to reorder them. To remove a workspace, right-click its row and choose **Remove Workspace**, or select it and use **Remove Selected Workspace** from the File menu. Both change the configuration file. Removing a workspace leaves its folder alone.
 

@@ -547,7 +547,7 @@ private struct HostedMenuUpdates: View {
     let defaults = try XCTUnwrap(UserDefaults(suiteName: fixture.directory.appendingPathComponent("preferences").path))
     // This different owned suite catches omitted explicit stores without reading the user's preferences.
     let trap = try XCTUnwrap(UserDefaults(suiteName: fixture.directory.appendingPathComponent("ambient-trap").path))
-    for (prefix, criterion) in [("theme", "name"), ("repository", "name"), ("session", "harness")] {
+    for (prefix, criterion) in [("theme", "name"), ("session", "harness")] {
       defaults.set(criterion, forKey: "\(prefix)SortCriterion")
       defaults.set("ascending", forKey: "\(prefix)SortDirection")
       trap.set("activity", forKey: "\(prefix)SortCriterion")
@@ -558,10 +558,7 @@ private struct HostedMenuUpdates: View {
       let host = try NativeControlHost(model: model, defaults: defaults, ambient: ambient)
       var pendingError: Error?
       do {
-        for (lens, prefix, initial) in [
-          (WorkspaceLens.themes, "theme", "Name, A to Z"), (.repositories, "repository", "Name, A to Z"),
-          (.sessions, "session", "Harness, A to Z"),
-        ] {
+        for (lens, prefix, initial) in [(WorkspaceLens.themes, "theme", "Name, A to Z"), (.sessions, "session", "Harness, A to Z")] {
           model.selectedLens = lens
           func hasHelp(_ suffix: String) -> Bool {
             self.elements(host.panel).contains {
@@ -578,7 +575,6 @@ private struct HostedMenuUpdates: View {
             }
             switch lens {
             case .themes: try storage("_themeSortCriterion", as: ThemeSortCriterion.self).wrappedValue = .workItems
-            case .repositories: try storage("_repositorySortCriterion", as: RepositorySortCriterion.self).wrappedValue = .workItems
             case .sessions: try storage("_sessionSortCriterion", as: SessionSortCriterion.self).wrappedValue = .workItems
             }
             try await waitUntil { defaults.string(forKey: "\(prefix)SortCriterion") == "workItems" && hasHelp("Work Items, Most First") }
@@ -760,44 +756,40 @@ private struct HostedMenuUpdates: View {
       XCTAssertEqual(document.bounds.height, initialHeight, accuracy: 1)
       XCTAssertEqual(scrollView.documentVisibleRect.minY, destination, accuracy: 1)
     }
-    for lens in [WorkspaceLens.repositories, .sessions] {
-      model.selectedLens = lens
-      try await waitUntil { document.bounds.height != initialHeight }
-      try await Task.sleep(for: .milliseconds(200))
-      let height = document.bounds.height
-      let visibleHeight = scrollView.documentVisibleRect.height
-      func scroll(_ destination: CGFloat) async {
-        scrollView.contentView.scroll(to: NSPoint(x: 0, y: destination))
-        scrollView.reflectScrolledClipView(scrollView.contentView)
-        await Task.yield()
-        view.layoutSubtreeIfNeeded()
-      }
-      await scroll(0)
-      try await waitUntil { hasVisibleRow("Claimed work 0") }
-      let session = try XCTUnwrap(model.sessionGroups.first { $0.items.contains { $0.sessionID == "session-23" } })
-      let targets =
-        lens == .repositories
-        ? ["repository-/work/TallRepo", "PULL REQUESTS", "Claimed work 20"] : ["session-\(session.id)", "tall", "Claimed work 20"]
-      for target in targets { XCTAssertFalse(hasContent(target), "Initially offscreen in \(lens): \(target)") }
-      var reached: Set<String> = []
-      var sawInterior = false
-      for destination in stride(from: CGFloat(0), through: height - visibleHeight, by: visibleHeight / 2) {
-        await scroll(destination)
-        try await Task.sleep(for: .milliseconds(20))
-        if hasVisibleRow("Claimed work 12") { sawInterior = true }
-        reached.formUnion(targets.filter(hasContent))
-        XCTAssertEqual(document.bounds.height, height, accuracy: 1)
-      }
-      XCTAssertTrue(sawInterior, "Specific interior claim remains reachable in \(lens)")
-      XCTAssertEqual(reached, Set(targets), "Offscreen controls materialize in \(lens)")
-      await scroll(height - visibleHeight)
-      try await waitUntil { hasVisibleRow("Unclaimed branch 35") }
-      XCTAssertEqual(document.bounds.height, height, accuracy: 1)
-      await scroll(0)
-      try await waitUntil { hasVisibleRow("Claimed work 0") && targets.allSatisfy { !hasContent($0) } }
-      XCTAssertEqual(document.bounds.height, height, accuracy: 1)
-      XCTAssertEqual(scrollView.documentVisibleRect.minY, 0, accuracy: 1)
+    model.selectedLens = .sessions
+    try await waitUntil { document.bounds.height != initialHeight }
+    try await Task.sleep(for: .milliseconds(200))
+    let height = document.bounds.height
+    let visibleHeight = scrollView.documentVisibleRect.height
+    func scroll(_ destination: CGFloat) async {
+      scrollView.contentView.scroll(to: NSPoint(x: 0, y: destination))
+      scrollView.reflectScrolledClipView(scrollView.contentView)
+      await Task.yield()
+      view.layoutSubtreeIfNeeded()
     }
+    await scroll(0)
+    try await waitUntil { hasVisibleRow("Claimed work 0") }
+    let session = try XCTUnwrap(model.sessionGroups.first { $0.items.contains { $0.sessionID == "session-23" } })
+    let targets = ["session-\(session.id)", "tall", "Claimed work 20"]
+    for target in targets { XCTAssertFalse(hasContent(target), "Initially offscreen among the sessions: \(target)") }
+    var reached: Set<String> = []
+    var sawInterior = false
+    for destination in stride(from: CGFloat(0), through: height - visibleHeight, by: visibleHeight / 2) {
+      await scroll(destination)
+      try await Task.sleep(for: .milliseconds(20))
+      if hasVisibleRow("Claimed work 12") { sawInterior = true }
+      reached.formUnion(targets.filter(hasContent))
+      XCTAssertEqual(document.bounds.height, height, accuracy: 1)
+    }
+    XCTAssertTrue(sawInterior, "Specific interior claim remains reachable among the sessions")
+    XCTAssertEqual(reached, Set(targets), "Offscreen controls materialize among the sessions")
+    await scroll(height - visibleHeight)
+    try await waitUntil { hasVisibleRow("Unclaimed branch 35") }
+    XCTAssertEqual(document.bounds.height, height, accuracy: 1)
+    await scroll(0)
+    try await waitUntil { hasVisibleRow("Claimed work 0") && targets.allSatisfy { !hasContent($0) } }
+    XCTAssertEqual(document.bounds.height, height, accuracy: 1)
+    XCTAssertEqual(scrollView.documentVisibleRect.minY, 0, accuracy: 1)
   }
 
   func testViewportPolicyRetainsDistantControlsForAssistiveNavigation() async throws {
@@ -971,10 +963,6 @@ private struct HostedMenuUpdates: View {
     XCTAssertTrue(defaults.bool(forKey: "pinnedThemesOnly"))
     model.selectedLens = .sessions
     _ = try await button("session-\(try XCTUnwrap(model.sessionGroups.first).id)", in: host.panel, host: view)
-    XCTAssertFalse(
-      elements(host.panel).contains { stringValue($0, #selector(NSAccessibilityProtocol.accessibilityIdentifier)) == "themes-pinned-only" })
-    model.selectedLens = .repositories
-    _ = try await button("repository-\(fixture.directory.path)", in: host.panel, host: view)
     XCTAssertFalse(
       elements(host.panel).contains { stringValue($0, #selector(NSAccessibilityProtocol.accessibilityIdentifier)) == "themes-pinned-only" })
     model.selectedLens = .themes
@@ -1157,7 +1145,7 @@ private struct HostedMenuUpdates: View {
       runtime: fixtureRuntime, store: fixture.store, discovery: NativeControlDiscovery(items: [discovery]),
       harnessActivityDiscovery: NativeControlHarnessDiscovery())
     await model.refresh()
-    model.selectedLens = .repositories
+    model.selectedLens = .sessions
     let defaults = try XCTUnwrap(UserDefaults(suiteName: fixture.directory.appendingPathComponent("preferences").path))
     let host = try NativeControlHost(model: model, defaults: defaults)
     var pendingError: Error?
@@ -1177,7 +1165,7 @@ private struct HostedMenuUpdates: View {
     if let pendingError { throw pendingError }
   }
 
-  func testNativeContextMenusRouteRepositoryAndEntryCleanup() async throws { try await hostedContextMenus() }
+  func testNativeContextMenusRouteEntryCleanup() async throws { try await hostedContextMenus() }
 
   func testNativeContextMenuOwnerRestoresModeAndSettlesActionsBeforeLookupErrorEscapes() async throws {
     let application = NSApplication.shared
@@ -1229,31 +1217,17 @@ private struct HostedMenuUpdates: View {
     defer { host.close() }
     var pendingError: Error?
     do {
-      for lens in [WorkspaceLens.repositories, .sessions] {
-        press(try await button("sidebar-\(lens.rawValue.lowercased())", in: host.panel, host: XCTUnwrap(host.view)))
-        let menu: NSMenu
-        if lens == .repositories {
-          menu = try await renderedContextMenu("repository-\(canonicalPath(repository))", in: host)
-          XCTAssertEqual(menu.items.map(\.title), ["Clean Up…"])
-        } else {
-          _ = try await button("session-Y29kZXg=:c2Vzc2lvbi0x", in: host.panel, host: XCTUnwrap(host.view))
-          menu = try statusMenu(in: XCTUnwrap(host.view), cleanup: true, requiredTitle: "Set Status")
-        }
-        try afterLookup(host, model)
-        XCTAssertFalse(menu.items.contains { ["Archive Theme…", "Restore Theme"].contains($0.title) })
-        menu.performActionForItem(at: try XCTUnwrap(menu.items.firstIndex { $0.title == "Clean Up…" }))
-        try await waitUntil { !model.isPreparingCleanup && model.cleanupPresentation != nil }
-        switch lens {
-        case .repositories:
-          XCTAssertEqual(model.cleanupPresentation?.scope, .repository(canonicalPath(repository)))
-          XCTAssertEqual(Set(model.cleanupCandidates.compactMap(\.branch)), ["main", "feature/one", "feature/two"])
-        default:
-          XCTAssertEqual(model.cleanupPresentation?.scope, .entry(repository: canonicalPath(repository), branch: "feature/one"))
-          XCTAssertEqual(model.cleanupCandidates.compactMap(\.branch), ["feature/one"])
-        }
-        model.dismissCleanup()
-        try await waitUntil { host.panel.attachedSheet == nil }
-      }
+      press(try await button("sidebar-sessions", in: host.panel, host: XCTUnwrap(host.view)))
+      _ = try await button("session-Y29kZXg=:c2Vzc2lvbi0x", in: host.panel, host: XCTUnwrap(host.view))
+      let menu = try statusMenu(in: XCTUnwrap(host.view), cleanup: true, requiredTitle: "Set Status")
+      try afterLookup(host, model)
+      XCTAssertFalse(menu.items.contains { ["Archive Theme…", "Restore Theme"].contains($0.title) })
+      menu.performActionForItem(at: try XCTUnwrap(menu.items.firstIndex { $0.title == "Clean Up…" }))
+      try await waitUntil { !model.isPreparingCleanup && model.cleanupPresentation != nil }
+      XCTAssertEqual(model.cleanupPresentation?.scope, .entry(repository: canonicalPath(repository), branch: "feature/one"))
+      XCTAssertEqual(model.cleanupCandidates.compactMap(\.branch), ["feature/one"])
+      model.dismissCleanup()
+      try await waitUntil { host.panel.attachedSheet == nil }
     } catch { pendingError = error }
     host.close()
     await model.cancelActions()
@@ -1582,27 +1556,18 @@ private struct HostedMenuUpdates: View {
       in: store, sessionID: "drifted-session", repositoryPath: repository.path, branch: "feature/drifted", summary: "Drifted rendered row",
       pullRequestURL: "https://example.invalid/review", pullRequestState: .draft, checkStatus: .pending)
     clock.set(evaluatedAt)
-    let claim = try registerWork(
+    _ = try registerWork(
       in: store, repositoryPath: repository.path, summary: "Current rendered row",
       pullRequestURL: "https://example.invalid/owner/repository/pull/42", pullRequestState: .open, checkStatus: .failing)
-    let competing = ["valid", "future"].enumerated().map { index, name in
-      DiscoveredWork(
-        workspaceID: workspace.id, repositoryPath: directory.appendingPathComponent(name).path, repositoryName: name,
-        branch: "feature/\(name)", lastCommitSubject: name, lastCommitAt: evaluatedAt.addingTimeInterval(index == 0 ? -10 : 30))
-    }
-    for discovery in competing {
-      try FileManager.default.createDirectory(atPath: discovery.repositoryPath, withIntermediateDirectories: true)
-    }
     let model = LogbookModel(
       runtime: fixtureRuntime.replacingNow({ evaluatedAt }), store: store,
-      discovery: NativeControlDiscovery(
-        items: competing + [
-          DiscoveredWork(
-            workspaceID: workspace.id, repositoryPath: repository.path, repositoryName: "Repository", branch: drifted.branch,
-            lastCommitSubject: "Recent activity", lastCommitAt: evaluatedAt.addingTimeInterval(-10))
-        ]), harnessActivityDiscovery: NativeControlHarnessDiscovery())
+      discovery: NativeControlDiscovery(items: [
+        DiscoveredWork(
+          workspaceID: workspace.id, repositoryPath: repository.path, repositoryName: "Repository", branch: drifted.branch,
+          lastCommitSubject: "Recent activity", lastCommitAt: evaluatedAt.addingTimeInterval(-10))
+      ]), harnessActivityDiscovery: NativeControlHarnessDiscovery())
     await model.refresh()
-    model.selectedLens = .repositories
+    model.selectedLens = .sessions
     let defaultsName = directory.appendingPathComponent("preferences").path
     let defaults = try XCTUnwrap(UserDefaults(suiteName: defaultsName))
     let nativeHost = try NativeControlHost(model: model, defaults: defaults)
@@ -1610,7 +1575,7 @@ private struct HostedMenuUpdates: View {
     let host = try XCTUnwrap(nativeHost.view)
     let panel = nativeHost.panel
     let help = #selector(NSAccessibilityProtocol.accessibilityHelp)
-    XCTAssertEqual(model.selectedLens, .repositories, "Themes must be pressed from a different selected lens")
+    XCTAssertEqual(model.selectedLens, .sessions, "Themes must be pressed from a different selected lens")
     for lens in WorkspaceLens.allCases {
       let control = try await button("sidebar-\(lens.rawValue.lowercased())", in: panel, host: host)
       XCTAssertNil(stringValue(control, help))
@@ -1668,7 +1633,6 @@ private struct HostedMenuUpdates: View {
     XCTAssertEqual(stringValue(status, help), "Logbook is ready")
     for (lens, identifier, expandedHelp, collapsedHelp) in [
       (WorkspaceLens.themes, "theme-Theme", "Collapse Theme", "Expand Theme"),
-      (.repositories, "repository-\(claim.repositoryPath)", "Collapse Repository", "Expand Repository"),
       (.sessions, "session-Y29kZXg=:c2Vzc2lvbi0x", "Collapse Codex session", "Expand Codex session"),
     ] {
       model.selectedLens = lens
@@ -1728,24 +1692,15 @@ private struct HostedMenuUpdates: View {
     let claim = try registerWork(
       in: store, repositoryPath: repository.path, summary: "Current rendered row",
       pullRequestURL: "https://example.invalid/owner/repository/pull/42", pullRequestState: .open, checkStatus: .failing)
-    let competing = ["valid", "future"].enumerated().map { index, name in
-      DiscoveredWork(
-        workspaceID: workspace.id, repositoryPath: directory.appendingPathComponent(name).path, repositoryName: name,
-        branch: "feature/\(name)", lastCommitSubject: name, lastCommitAt: evaluatedAt.addingTimeInterval(index == 0 ? -10 : 30))
-    }
-    for discovery in competing {
-      try FileManager.default.createDirectory(atPath: discovery.repositoryPath, withIntermediateDirectories: true)
-    }
     let model = LogbookModel(
       runtime: fixtureRuntime.replacingNow({ evaluatedAt }), store: store,
-      discovery: NativeControlDiscovery(
-        items: competing + [
-          DiscoveredWork(
-            workspaceID: workspace.id, repositoryPath: repository.path, repositoryName: "Repository", branch: drifted.branch,
-            lastCommitSubject: "Recent activity", lastCommitAt: evaluatedAt.addingTimeInterval(-10))
-        ]), harnessActivityDiscovery: NativeControlHarnessDiscovery())
+      discovery: NativeControlDiscovery(items: [
+        DiscoveredWork(
+          workspaceID: workspace.id, repositoryPath: repository.path, repositoryName: "Repository", branch: drifted.branch,
+          lastCommitSubject: "Recent activity", lastCommitAt: evaluatedAt.addingTimeInterval(-10))
+      ]), harnessActivityDiscovery: NativeControlHarnessDiscovery())
     await model.refresh()
-    model.selectedLens = .repositories
+    model.selectedLens = .sessions
     let defaultsName = directory.appendingPathComponent("preferences").path
     let defaults = try XCTUnwrap(UserDefaults(suiteName: defaultsName))
     let nativeHost = try NativeControlHost(model: model, defaults: defaults)
@@ -1753,17 +1708,6 @@ private struct HostedMenuUpdates: View {
     let host = try XCTUnwrap(nativeHost.view)
     let panel = nativeHost.panel
     let help = #selector(NSAccessibilityProtocol.accessibilityHelp)
-    model.selectedLens = .repositories
-    let expectedIDs = competing.map { "repository-\($0.repositoryPath)" }
-    for identifier in expectedIDs { _ = try await button(identifier, in: panel, host: host) }
-    let realClockIDs = model.repositoryInventories.sorted(by: .activity, direction: .descending, evaluatedAt: fixtureRuntime.now()).map {
-      "repository-\($0.id)"
-    }.filter { expectedIDs.contains($0) }
-    XCTAssertEqual(realClockIDs, expectedIDs.reversed(), "Fixture must distinguish the injected date from the real clock")
-    let renderedIDs = elements(panel).compactMap { stringValue($0, #selector(NSAccessibilityProtocol.accessibilityIdentifier)) }.filter {
-      expectedIDs.contains($0)
-    }
-    XCTAssertEqual(renderedIDs, expectedIDs, "ContentView must forward the model evaluation date to rendered repository sorting")
     func renderedValues() -> [String] {
       elements(panel).filter { stringValue($0, #selector(NSAccessibilityProtocol.accessibilityRole)) == "AXStaticText" }.compactMap {
         stringValue($0, #selector(NSAccessibilityProtocol.accessibilityValue))
@@ -1772,8 +1716,7 @@ private struct HostedMenuUpdates: View {
     let summaries = [claim.summary, drifted.summary, stale.summary]
     for lens in WorkspaceLens.allCases {
       press(try await button("sidebar-\(lens.rawValue.lowercased())", in: panel, host: host))
-      let groupID =
-        lens == .themes ? "theme-Theme" : lens == .repositories ? "repository-\(claim.repositoryPath)" : "session-Y29kZXg=:c2Vzc2lvbi0x"
+      let groupID = lens == .themes ? "theme-Theme" : "session-Y29kZXg=:c2Vzc2lvbi0x"
       _ = try await button(groupID, in: panel, host: host)
       if lens == .sessions {
         try await waitUntil { renderedValues().contains("Session stale") && renderedValues().contains("Session drifted") }
@@ -1851,7 +1794,7 @@ private struct HostedMenuUpdates: View {
     var pendingError: (any Error)?
     do {
       for (lens, status, title) in [
-        (WorkspaceLens.themes, WorkStatus.waiting, "Waiting"), (.repositories, .blocked, "Blocked"), (.sessions, .completed, "Completed"),
+        (WorkspaceLens.themes, WorkStatus.waiting, "Waiting"), (.sessions, .blocked, "Blocked"), (.themes, .completed, "Completed"),
       ] {
         press(try await button("sidebar-\(lens.rawValue.lowercased())", in: nativeHost.panel, host: host))
         try await waitUntil {

@@ -799,11 +799,8 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
         XCTAssertTrue(model.visibleItems.allSatisfy { $0.observedActivityAt == nil })
         XCTAssertEqual(Set(model.themeGroups.flatMap(\.items).map(\.id)), expectedIDs)
         XCTAssertEqual(Set(model.sessionGroups.flatMap(\.items).map(\.id)), expectedIDs)
-        XCTAssertEqual(Set(model.repositoryInventories.flatMap(\.claims).map(\.id)), expectedIDs)
-        XCTAssertTrue(model.repositoryInventories.allSatisfy { $0.discoveries.isEmpty })
         XCTAssertEqual(model.count(for: .themes), expected.count)
         XCTAssertEqual(model.count(for: .sessions), expected.count)
-        XCTAssertEqual(model.count(for: .repositories), 1)
         XCTAssertTrue(model.hasVisibleContent)
         XCTAssertEqual(model.currentCount, 1)
         XCTAssertEqual(model.workCount(in: workspace), 1)
@@ -971,7 +968,6 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     XCTAssertEqual(model.unclaimedCount, 2)
     XCTAssertEqual(model.count(for: .themes), 3)
     XCTAssertEqual(model.count(for: .sessions), 3)
-    XCTAssertEqual(model.count(for: .repositories), 4)
 
     model.selectedScope = .archived
     XCTAssertEqual(model.visibleItems.map(\.id), [fixture.closed.id])
@@ -1659,116 +1655,6 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
 
     model.searchText = "   "
     XCTAssertFalse(model.isSearching)
-  }
-
-  func testRepositoryInventoriesJoinClaimsToDiscoveredRepositories() async throws {
-    let fixture = try await makeFixture()
-    defer { try? FileManager.default.removeItem(at: fixture.directory) }
-    let inventories = fixture.model.repositoryInventories
-
-    XCTAssertEqual(inventories.count, 4)
-    let active = try XCTUnwrap(inventories.first { $0.name == "active-repo" })
-    XCTAssertEqual(active.claims.map(\.id), [fixture.fresh.id])
-    XCTAssertTrue(active.discoveries.isEmpty)
-    XCTAssertTrue(inventories.contains { $0.name == "unclaimed-a" && $0.claims.isEmpty })
-    XCTAssertTrue(inventories.contains { $0.name == "stale-repo" && $0.discoveries.isEmpty })
-  }
-
-  func testRepositoryDefaultOrderUsesObservedActivityInsteadOfMetadataEdit() async throws {
-    let fixture = try await makeFixture()
-    defer { try? FileManager.default.removeItem(at: fixture.directory) }
-    let editingStore = LogbookStore(
-      runtime: fixtureRuntime.replacingNow({ fixture.now.addingTimeInterval(100) }), databaseURL: fixture.store.databaseURL)
-    _ = try editingStore.update(id: fixture.stale.id, summary: "Edited description", heartbeatPolicy: .preserve)
-    await fixture.model.refresh()
-    let inventories = fixture.model.repositoryInventories
-    XCTAssertEqual(inventories.first?.name, "active-repo")
-    let stale = try XCTUnwrap(inventories.first { $0.name == "stale-repo" })
-    let active = try XCTUnwrap(inventories.first { $0.name == "active-repo" })
-    XCTAssertGreaterThan(stale.claims[0].updatedAt, active.claims[0].updatedAt)
-    XCTAssertLessThan(stale.claims[0].lastActivityAt, active.claims[0].lastActivityAt)
-  }
-
-  func testDiscoveryOnlyRepositoryOrderUsesEachObservedActivityMaximum() async throws {
-    let evaluatedAt = Date(timeIntervalSince1970: 5_000)
-    let (store, directory) = try makeTemporaryStore(now: { evaluatedAt })
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let workspace = try store.addWorkspace(path: directory.path)
-    let names = ["oldest", "middle", "newest", "recent"]
-    for name in names {
-      try FileManager.default.createDirectory(at: directory.appendingPathComponent(name), withIntermediateDirectories: true)
-    }
-    let discoveries = names.enumerated().map { index, name in
-      DiscoveredWork(
-        workspaceID: workspace.id, repositoryPath: directory.appendingPathComponent(name).path, repositoryName: name,
-        branch: "feature/\(name)", lastCommitSubject: "Work", lastCommitAt: Date(timeIntervalSince1970: Double(index + 1) * 1_000))
-    }
-    let model = LogbookModel(
-      runtime: fixtureRuntime.replacingNow({ evaluatedAt }), store: store, discovery: StubDiscovery(items: discoveries),
-      harnessActivityDiscovery: StubHarnessActivityDiscovery())
-    await model.refresh()
-    XCTAssertEqual(model.repositoryInventories.map(\.name), ["recent", "newest", "middle", "oldest"])
-  }
-
-  func testModelRepositoryActivitySortBoundsEachUnclaimedDateAtInjectedTime() async throws {
-    let evaluatedAt = Date(timeIntervalSince1970: 200)
-    let (store, directory) = try makeTemporaryStore(now: { evaluatedAt })
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let workspace = try store.addWorkspace(path: directory.path)
-    for name in ["alternate", "baseline", "invalid"] {
-      try FileManager.default.createDirectory(at: directory.appendingPathComponent(name), withIntermediateDirectories: true)
-    }
-    for invalid in [
-      Date(timeIntervalSince1970: 201), Date(timeIntervalSince1970: .infinity), Date(timeIntervalSince1970: -.infinity),
-      Date(timeIntervalSince1970: .nan),
-    ] {
-      for commitIsInvalid in [false, true] {
-        let discoveries = [
-          DiscoveredWork(
-            workspaceID: workspace.id, repositoryPath: directory.appendingPathComponent("alternate").path, repositoryName: "alternate",
-            branch: "feature", lastCommitSubject: "Work", lastCommitAt: commitIsInvalid ? invalid : Date(timeIntervalSince1970: 150),
-            workingTreeActivityAt: commitIsInvalid ? Date(timeIntervalSince1970: 150) : invalid),
-          DiscoveredWork(
-            workspaceID: workspace.id, repositoryPath: directory.appendingPathComponent("baseline").path, repositoryName: "baseline",
-            branch: "feature", lastCommitSubject: "Work", lastCommitAt: Date(timeIntervalSince1970: 100)),
-          DiscoveredWork(
-            workspaceID: workspace.id, repositoryPath: directory.appendingPathComponent("invalid").path, repositoryName: "invalid",
-            branch: "feature", lastCommitSubject: "Work", lastCommitAt: invalid, workingTreeActivityAt: invalid),
-        ]
-        let model = LogbookModel(
-          runtime: fixtureRuntime.replacingNow({ evaluatedAt }), store: store, discovery: StubDiscovery(items: discoveries),
-          harnessActivityDiscovery: StubHarnessActivityDiscovery())
-        await model.refresh()
-        XCTAssertTrue(model.visibleItems.isEmpty)
-        XCTAssertEqual(model.unclaimedDiscoveries.count, 3)
-        XCTAssertEqual(model.repositoryInventories.map(\.name), ["alternate", "baseline", "invalid"], "model bounded order")
-      }
-    }
-  }
-
-  func testRepositoryOrderUsesMaximumAcrossSeparatedDiscoveries() async throws {
-    let evaluatedAt = Date(timeIntervalSince1970: 5_000)
-    let (store, directory) = try makeTemporaryStore(now: { evaluatedAt })
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let workspace = try store.addWorkspace(path: directory.path)
-    let firstPath = directory.appendingPathComponent("first").path
-    let otherPath = directory.appendingPathComponent("other").path
-    let discoveries = [
-      DiscoveredWork(
-        workspaceID: workspace.id, repositoryPath: firstPath, repositoryName: "first", branch: "feature/old", lastCommitSubject: "Old",
-        lastCommitAt: Date(timeIntervalSince1970: 1_000)),
-      DiscoveredWork(
-        workspaceID: workspace.id, repositoryPath: otherPath, repositoryName: "other", branch: "feature/middle",
-        lastCommitSubject: "Middle", lastCommitAt: Date(timeIntervalSince1970: 2_000)),
-      DiscoveredWork(
-        workspaceID: workspace.id, repositoryPath: firstPath, repositoryName: "first", branch: "feature/new", lastCommitSubject: "New",
-        lastCommitAt: Date(timeIntervalSince1970: 3_000)),
-    ]
-    let model = LogbookModel(
-      runtime: fixtureRuntime.replacingNow({ evaluatedAt }), store: store, discovery: StubDiscovery(items: discoveries),
-      harnessActivityDiscovery: StubHarnessActivityDiscovery())
-    await model.refresh()
-    XCTAssertEqual(model.repositoryInventories.map(\.name), ["first", "other"])
   }
 
   func testOlderPreparedStoreSnapshotCannotReplaceNewerPublication() async throws {
@@ -2705,7 +2591,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
   }
 
   func testEnumPresentationMetadataIsStable() {
-    XCTAssertEqual(WorkspaceLens.allCases.map(\.symbol), ["square.grid.2x2", "shippingbox", "terminal"])
+    XCTAssertEqual(WorkspaceLens.allCases.map(\.symbol), ["square.grid.2x2", "terminal"])
     XCTAssertEqual(EntryScope.current.explanation, "Active claims and discoveries")
     XCTAssertEqual(EntryScope.archived.explanation, "Archived themes, completed and abandoned claims")
     XCTAssertEqual(EntryScope.all.explanation, "Current and archived work")
@@ -2732,9 +2618,6 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     XCTAssertEqual(AttentionFilter.unclaimed.id, "Unclaimed")
     XCTAssertEqual(AttentionFilter.stale.id, "Stale")
     XCTAssertEqual(AttentionFilter.drifted.id, "Drifted")
-
-    let inventory = RepositoryInventory(path: "/work/repo", name: "repo", claims: [], discoveries: [])
-    XCTAssertEqual(inventory.id, "/work/repo")
   }
 
   private struct Fixture {

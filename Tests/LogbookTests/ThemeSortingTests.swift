@@ -33,47 +33,20 @@ final class ThemeSortingTests: XCTestCase {
     }
   }
 
-  func testConstructedLocalizedRepositoryTieUsesLiteralPathOrderForBothInputs() {
-    let upper = inventory("Repo", path: "/fixture/A")
-    let lower = inventory("Repo", path: "/fixture/a")
-    XCTAssertNotEqual(Data(upper.path.utf8), Data(lower.path.utf8))
-    // This constructs a comparator tie; it does not claim these paths tie in a native locale.
-    for values in [[upper, lower], [lower, upper]] {
-      for direction in [SortDirection.ascending, .descending] {
-        let ordered = values.sorted(
-          by: .name, direction: direction, evaluatedAt: Date(timeIntervalSince1970: 100), compareNamesAndPaths: { _, _ in .orderedSame })
-        XCTAssertEqual(ordered.map { Data($0.path.utf8) }, [Data("/fixture/A".utf8), Data("/fixture/a".utf8)])
-      }
-    }
-  }
-
-  func testCustomRepositoryActivitySortBoundsEachUnclaimedDateAtInjectedTime() {
+  func testActivityOfADiscoveryLeavesOutADateThatIsInTheFutureOrNotOne() {
     let evaluatedAt = Date(timeIntervalSince1970: 200)
-    for invalid in [
-      Date(timeIntervalSince1970: 201), Date(timeIntervalSince1970: .infinity), Date(timeIntervalSince1970: -.infinity),
-      Date(timeIntervalSince1970: .nan),
-    ] {
-      for commitIsInvalid in [false, true] {
-        let alternate = DiscoveredWork(
-          workspaceID: "workspace", repositoryPath: "/alternate", repositoryName: "alternate", branch: "feature", lastCommitSubject: "Work",
-          lastCommitAt: commitIsInvalid ? invalid : Date(timeIntervalSince1970: 150),
-          workingTreeActivityAt: commitIsInvalid ? Date(timeIntervalSince1970: 150) : invalid)
-        let invalidOnly = DiscoveredWork(
-          workspaceID: "workspace", repositoryPath: "/invalid", repositoryName: "invalid", branch: "feature", lastCommitSubject: "Work",
-          lastCommitAt: invalid, workingTreeActivityAt: invalid)
-        let inventories = [
-          inventory("invalid", discoveries: [invalidOnly]), inventory("baseline", discoveries: [discovery("baseline", at: 100)]),
-          inventory("alternate", discoveries: [alternate]),
-        ]
-        XCTAssertEqual(inventories[2].lastActivityAt(noLaterThan: evaluatedAt), Date(timeIntervalSince1970: 150))
-        XCTAssertEqual(inventories[0].lastActivityAt(noLaterThan: evaluatedAt), .distantPast)
-        XCTAssertEqual(
-          inventories.sorted(by: .activity, direction: .descending, evaluatedAt: evaluatedAt).map(\.name),
-          ["alternate", "baseline", "invalid"], "custom bounded order")
-        XCTAssertEqual(
-          inventories.sorted(by: .activity, direction: .ascending, evaluatedAt: evaluatedAt).map(\.name),
-          ["invalid", "baseline", "alternate"], "custom bounded ascending order")
-      }
+    let valid = Date(timeIntervalSince1970: 150)
+    func activity(committed: Date, changed: Date) -> Date? {
+      DiscoveredWork(
+        workspaceID: "workspace", repositoryPath: "/repo", repositoryName: "repo", branch: "feature", lastCommitSubject: "Work",
+        lastCommitAt: committed, workingTreeActivityAt: changed
+      ).detectedActivityAt(noLaterThan: evaluatedAt)
+    }
+    for seconds: TimeInterval in [201, .infinity, -.infinity, .nan] {
+      let invalid = Date(timeIntervalSince1970: seconds)
+      XCTAssertEqual(activity(committed: invalid, changed: valid), valid, "\(seconds)")
+      XCTAssertEqual(activity(committed: valid, changed: invalid), valid, "\(seconds)")
+      XCTAssertNil(activity(committed: invalid, changed: invalid), "\(seconds)")
     }
   }
 
@@ -122,22 +95,12 @@ final class ThemeSortingTests: XCTestCase {
     let themes = [ThemeGroup(name: "Edited", items: [metadataEdited]), ThemeGroup(name: "Active", items: [active])]
     XCTAssertEqual(themes.sorted(by: .activity, direction: .descending).map(\.name), ["Active", "Edited"])
 
-    let dirtyDiscovery = DiscoveredWork(
-      workspaceID: "workspace", repositoryPath: "/dirty", repositoryName: "dirty", branch: "main", lastCommitSubject: "Old",
-      lastCommitAt: Date(timeIntervalSince1970: 2), workingTreeActivityAt: Date(timeIntervalSince1970: 50), isDirty: true)
-    let inventories = [inventory("Edited", claims: [metadataEdited]), inventory("Dirty", discoveries: [dirtyDiscovery])]
-    XCTAssertEqual(
-      inventories.sorted(by: .activity, direction: .descending, evaluatedAt: fixtureRuntime.now()).map(\.name), ["Dirty", "Edited"])
     metadataEdited.observedActivityAt = Date(timeIntervalSince1970: 60)
     XCTAssertEqual(metadataEdited.lastActivityAt.timeIntervalSince1970, 60)
     XCTAssertEqual(
       [ThemeGroup(name: "Edited", items: [metadataEdited]), ThemeGroup(name: "Active", items: [active])].sorted(
         by: .activity, direction: .descending
       ).map(\.name), ["Edited", "Active"])
-    XCTAssertEqual(
-      [inventory("Edited", claims: [metadataEdited]), inventory("Dirty", discoveries: [dirtyDiscovery])].sorted(
-        by: .activity, direction: .descending, evaluatedAt: fixtureRuntime.now()
-      ).map(\.name), ["Edited", "Dirty"])
   }
 
   func testNameSortUsesLocalizedNaturalOrdering() {
@@ -170,64 +133,6 @@ final class ThemeSortingTests: XCTestCase {
     XCTAssertEqual(ThemeSortCriterion.name.directionLabel(.descending), "Z to A")
     XCTAssertEqual(ThemeSortCriterion.workItems.directionLabel(.ascending), "Fewest First")
     XCTAssertEqual(ThemeSortCriterion.repositories.directionLabel(.descending), "Most First")
-  }
-
-  func testRepositorySortSupportsEveryCriterion() {
-    let alpha = inventory(
-      "Alpha", claims: [item(repository: "/alpha", updatedAt: 10, pullRequest: true)], discoveries: [discovery("Alpha", at: 20)])
-    let beta = inventory(
-      "Beta",
-      claims: [
-        item(repository: "/beta", updatedAt: 30, pullRequest: true), item(repository: "/beta", updatedAt: 31, pullRequest: true),
-        item(repository: "/beta", updatedAt: 32),
-      ])
-    let gamma = inventory(
-      "Gamma", claims: [item(repository: "/gamma", updatedAt: 15)],
-      discoveries: [discovery("Gamma", branch: "one"), discovery("Gamma", branch: "two")])
-    let inventories = [alpha, beta, gamma]
-
-    XCTAssertEqual(
-      inventories.sorted(by: .activity, direction: .descending, evaluatedAt: fixtureRuntime.now()).map(\.name), ["Beta", "Alpha", "Gamma"])
-    XCTAssertEqual(
-      inventories.sorted(by: .name, direction: .ascending, evaluatedAt: fixtureRuntime.now()).map(\.name), ["Alpha", "Beta", "Gamma"])
-    XCTAssertEqual(
-      inventories.sorted(by: .workItems, direction: .ascending, evaluatedAt: fixtureRuntime.now()).map(\.name), ["Alpha", "Beta", "Gamma"])
-    XCTAssertEqual(
-      inventories.sorted(by: .pullRequests, direction: .descending, evaluatedAt: fixtureRuntime.now()).map(\.name),
-      ["Beta", "Alpha", "Gamma"])
-    XCTAssertEqual(
-      inventories.sorted(by: .localBranches, direction: .descending, evaluatedAt: fixtureRuntime.now()).map(\.name),
-      ["Gamma", "Alpha", "Beta"])
-  }
-
-  func testRepositorySortUsesNaturalNameAndPathTieBreakers() {
-    let repo10 = inventory("Repo 10", path: "/z")
-    let repo2B = inventory("Repo 2", path: "/b")
-    let repo2A = inventory("Repo 2", path: "/a")
-    XCTAssertEqual(
-      [repo10, repo2B, repo2A].sorted(by: .name, direction: .ascending, evaluatedAt: fixtureRuntime.now()).map(\.path), ["/a", "/b", "/z"])
-    XCTAssertEqual(
-      [repo2A, repo10].sorted(by: .name, direction: .descending, evaluatedAt: fixtureRuntime.now()).map(\.name), ["Repo 10", "Repo 2"])
-  }
-
-  func testRepositorySortLabelsAndCounts() {
-    let repository = inventory(
-      "Repo", claims: [item(repository: "/repo", updatedAt: 1, pullRequest: true), item(repository: "/repo", updatedAt: 2)],
-      discoveries: [discovery("Repo", at: 3)])
-    XCTAssertEqual(repository.lastActivityAt(noLaterThan: fixtureRuntime.now()).timeIntervalSince1970, 3)
-    XCTAssertEqual(repository.workItemCount, 3)
-    XCTAssertEqual(repository.pullRequestCount, 1)
-    XCTAssertEqual(repository.localBranchCount, 2)
-    XCTAssertEqual(RepositorySortCriterion.name.defaultDirection, .ascending)
-    XCTAssertEqual(RepositorySortCriterion.activity.defaultDirection, .descending)
-    XCTAssertEqual(RepositorySortCriterion.pullRequests.displayName, "Pull Requests")
-    XCTAssertEqual(RepositorySortCriterion.localBranches.displayName, "Local Branches")
-    XCTAssertEqual(RepositorySortCriterion.activity.directionLabel(.ascending), "Oldest First")
-    XCTAssertEqual(RepositorySortCriterion.activity.directionLabel(.descending), "Newest First")
-    XCTAssertEqual(RepositorySortCriterion.name.directionLabel(.ascending), "A to Z")
-    XCTAssertEqual(RepositorySortCriterion.name.directionLabel(.descending), "Z to A")
-    XCTAssertEqual(RepositorySortCriterion.workItems.directionLabel(.ascending), "Fewest First")
-    XCTAssertEqual(RepositorySortCriterion.localBranches.directionLabel(.descending), "Most First")
   }
 
   func testSessionSortSupportsEveryCriterionAndStableTies() {
@@ -284,25 +189,14 @@ final class ThemeSortingTests: XCTestCase {
     ThemeGroup(name: name, items: updates.map { item(repository: "/\(name)/\($0)", updatedAt: $0) })
   }
 
-  private func inventory(_ name: String, path: String? = nil, claims: [WorkItem] = [], discoveries: [DiscoveredWork] = [])
-    -> RepositoryInventory
-  { RepositoryInventory(path: path ?? "/\(name)", name: name, claims: claims, discoveries: discoveries) }
-
-  private func discovery(_ repository: String, branch: String = "feature", at: TimeInterval? = nil) -> DiscoveredWork {
-    DiscoveredWork(
-      workspaceID: "workspace", repositoryPath: "/\(repository)", repositoryName: repository, branch: branch, lastCommitSubject: "Work",
-      lastCommitAt: at.map(Date.init(timeIntervalSince1970:)))
-  }
-
   private func item(
-    repository: String, updatedAt: TimeInterval, pullRequest: Bool = false, sessionID: String = "session", harness: String = "codex",
-    theme: String = "Theme"
+    repository: String, updatedAt: TimeInterval, sessionID: String = "session", harness: String = "codex", theme: String = "Theme"
   ) -> WorkItem {
     let date = Date(timeIntervalSince1970: updatedAt)
     return WorkItem(
       id: UUID().uuidString, sessionID: sessionID, harness: harness, theme: theme, repositoryPath: repository,
       repositoryName: URL(fileURLWithPath: repository).lastPathComponent, branch: UUID().uuidString, summary: "Work", worktreePath: nil,
-      pullRequestURL: pullRequest ? "https://example.com/pull/1" : nil, pullRequestState: pullRequest ? .open : nil, checkStatus: .unknown,
-      status: .active, createdAt: date, updatedAt: date, heartbeatAt: date, closedAt: nil)
+      pullRequestURL: nil, pullRequestState: nil, checkStatus: .unknown, status: .active, createdAt: date, updatedAt: date,
+      heartbeatAt: date, closedAt: nil)
   }
 }
