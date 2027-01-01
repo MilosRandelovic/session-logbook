@@ -143,10 +143,7 @@ extension RepositoryWriter {
         throw LogbookError.invalid("Something is staged already. Commit it or unstage it first.")
       }
       let current = try self.branch(of: directory)
-      if method != .rebase {
-        try refuseFilesInTheWay(ofChangesIn: ["\(head)...\(tip)"], at: directory)
-        try refuseFilesInTheWay(of: reader.pathsWritten(merging: tip, into: head, at: directory), at: directory)
-      }
+      if method != .rebase { try refuseFilesInTheWay(of: reader.pathsWritten(merging: tip, into: head, at: directory), at: directory) }
       switch method {
       case .merge:
         // The message is made from the short name, which can also be that of something else, such as a tag.

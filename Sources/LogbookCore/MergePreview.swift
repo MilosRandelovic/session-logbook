@@ -59,9 +59,8 @@ extension RepositoryReader {
   /// The files that Git writes when it merges `tip` into `head`. One that is new in a folder which the other side renamed goes to the folder’s
   /// new name, which no comparison of two commits shows. `base` is what both are compared with, when it isn’t their last common commit.
   func pathsWritten(merging tip: String, into head: String, since base: String? = nil, at directory: OwnedDirectory) throws -> Set<Data> {
-    try trying(toMerge: tip, into: head, since: base, at: directory) { tree, conflicts, storage in
-      try changedPaths(["--diff-filter=d", Self.withoutSubmodules, head, tree], at: directory, storage: storage).union(
-        conflicts.map { Data($0.utf8) })
+    try trying(toMerge: tip, into: head, since: base, at: directory) { tree, _, storage in
+      try changedPaths([Self.withoutSubmodules, head, tree], at: directory, storage: storage)
     }
   }
 

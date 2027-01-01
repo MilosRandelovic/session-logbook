@@ -171,7 +171,6 @@ extension RepositoryWriter {
 
   /// A stash keeps what is deleted apart from what is new. Git can’t bring back both where one is in the place of the other.
   private func refuseNewInPlaceOfDeleted(at directory: OwnedDirectory) throws {
-    guard try head(of: directory) != nil else { return }
     let deleted = try reader.changedPaths(["--diff-filter=D", "HEAD"], at: directory)
     guard !deleted.isEmpty else { return }
     let folders = Set(deleted.flatMap(Self.folders))
