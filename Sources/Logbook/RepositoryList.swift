@@ -137,12 +137,15 @@ struct RepositoryList: Equatable {
     }
 
     /// The checkouts that lack commits of their upstream.
-    var behind: [CheckoutEntry] { checkouts.filter { RepositoryStatusFilter.behind.includes($0, at: .distantPast) } }
+    var behind: [CheckoutEntry] { rows.flatMap(behind) }
 
     /// Those of them that can have the commits without a question. One with commits of its own needs a merge, and files aren’t to change under
     /// a session at work.
-    func pulled(at date: Date) -> [String] {
-      behind.filter { $0.status.location == .inWorkspace && $0.status.upstream?.ahead == 0 && !$0.isActive(at: date) }.map(\.id)
+    /// By their repository.
+    func pulled(at date: Date) -> [[String]] {
+      rows.map { row in
+        behind(in: row).filter { $0.status.location == .inWorkspace && $0.status.upstream?.ahead == 0 && !$0.isActive(at: date) }.map(\.id)
+      }.filter { !$0.isEmpty }
     }
 
     /// The worktrees that are of no more use.
@@ -155,7 +158,9 @@ struct RepositoryList: Equatable {
     }
 
     /// Only what is shown, so that nothing happens to a worktree that a filter leaves out.
-    private var checkouts: [CheckoutEntry] { rows.flatMap { row in (row.repository.main.map { [$0] } ?? []) + row.worktrees } }
+    private func behind(in row: Row) -> [CheckoutEntry] {
+      ((row.repository.main.map { [$0] } ?? []) + row.worktrees).filter { RepositoryStatusFilter.behind.includes($0, at: .distantPast) }
+    }
   }
 
   let sections: [Section]

@@ -101,11 +101,24 @@ import Observation
     }
   }
 
+  /// What can be done in many checkouts at once, because it takes nothing away from any of them.
+  enum SharedAction {
+    case fetch, pull
+
+    var action: CheckoutAction {
+      switch self {
+      case .fetch: .fetch
+      case .pull: .pull
+      }
+    }
+  }
+
   /// The same action in several checkouts of a workspace.
   struct Round: Equatable {
-    let action: CheckoutAction
+    let action: SharedAction
     let count: Int
-    fileprivate var waiting: [String]
+    /// Those of one repository are together, and take turns. Git refuses when two of them get the same branch of a remote at once.
+    fileprivate var waiting: [[String]]
     /// Where it didn’t work. Each of them says why.
     fileprivate(set) var failed: [String] = []
     fileprivate(set) var isOver = false
@@ -117,7 +130,8 @@ import Observation
   private let reader: RepositoryReader
   private let writer: RepositoryWriter
   @ObservationIgnored private var nextStep = 0
-  @ObservationIgnored private var clones: [String: Task<Void, Never>] = [:]
+  /// What is being done in each checkout.
+  @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
   /// Each view that shows a checkout. One can be inside another, or appear before the last one is gone.
   @ObservationIgnored private var viewers: [(id: UUID, path: String, workspaces: [WorkspaceRoot])] = []
   @ObservationIgnored private weak var undoManager: UndoManager?
@@ -178,12 +192,12 @@ import Observation
 
   /// Does the same in several checkouts, a few at a time, because a server doesn’t take many connections at once. What can’t be done without a
   /// question is left to the user.
-  @discardableResult func perform(_ action: CheckoutAction, inAll paths: [String], of workspace: WorkspaceRoot, workspaces: [WorkspaceRoot])
-    -> Task<Void, Never>?
-  {
+  @discardableResult func perform(
+    _ action: SharedAction, inAll repositories: [[String]], of workspace: WorkspaceRoot, workspaces: [WorkspaceRoot]
+  ) -> Task<Void, Never>? {
     let id = workspace.id
-    guard !paths.isEmpty, rounds[id]?.isOver != false else { return nil }
-    rounds[id] = Round(action: action, count: paths.count, waiting: paths.reversed())
+    guard !repositories.isEmpty, rounds[id]?.isOver != false else { return nil }
+    rounds[id] = Round(action: action, count: repositories.joined().count, waiting: repositories.reversed())
     return Task {
       await withTaskGroup(of: Void.self) { group in for _ in 0..<4 { group.addTask { await self.continueRound(in: id, of: workspaces) } } }
       self.rounds[id]?.isOver = true
@@ -192,30 +206,30 @@ import Observation
   }
 
   private func continueRound(in workspace: String, of workspaces: [WorkspaceRoot]) async {
-    while let path = rounds[workspace]?.waiting.popLast(), let action = rounds[workspace]?.action {
-      let work = perform(action, in: path, of: workspaces) { outcome in
-        // Nobody is looking at most of them.
-        self[path].announcement = nil
-        guard outcome.merge != nil else { return }
-        self[path].merge = nil
-        self[path].failure = "Both sides have new commits. Choose \(action.name) to see how they can be merged."
+    while let repository = rounds[workspace]?.waiting.popLast(), let action = rounds[workspace]?.action.action {
+      for path in repository {
+        // The user can have begun something there.
+        while let task = tasks[path] { await task.value }
+        await perform(action, in: path, of: workspaces) { outcome in
+          // Nobody is looking at most of them.
+          self[path].announcement = nil
+          guard outcome.merge != nil else { return }
+          self[path].merge = nil
+          self[path].failure = "Both sides have new commits. Choose \(action.name) to see how they can be merged."
+        }?.value
+        if self[path].failure != nil { rounds[workspace]?.failed.append(path) }
       }
-      guard let work else { continue }
-      await work.value
-      if self[path].failure != nil { rounds[workspace]?.failed.append(path) }
     }
   }
 
   func dismissRound(in workspace: WorkspaceRoot) { if rounds[workspace.id]?.isOver == true { rounds[workspace.id] = nil } }
 
   @discardableResult func clone(_ address: String, to path: String, of workspaces: [WorkspaceRoot]) -> Task<Void, Never>? {
-    let clone = perform(.clone(address), in: path, of: workspaces)
-    if let clone { clones[path] = clone }
-    return clone
+    perform(.clone(address), in: path, of: workspaces)
   }
 
   /// A clone can take long, and leaves nothing behind when it is stopped. Everything else goes on.
-  func cancelClone(to path: String) { clones[path]?.cancel() }
+  func cancelClone(to path: String) { if case .action(.clone) = self[path].work { tasks[path]?.cancel() } }
 
   /// Takes back what was done last. It stays there to try again when that fails.
   @discardableResult func undo(in path: String, of workspaces: [WorkspaceRoot]) -> Task<Void, Never>? {
@@ -315,13 +329,15 @@ import Observation
     guard !self[path].isWorking else { return nil }
     self[path].work = work
     self[path].failure = nil
-    return Task {
+    let task = Task {
       do { finish(try await ownedBackgroundTask(priority: .userInitiated, body)) } catch is CancellationError {} catch {
         self[path].failure = error.localizedDescription
       }
-      self[path].work = nil
+      (self[path].work, tasks[path]) = (nil, nil)
       self[path].revision += 1
       finally()
     }
+    tasks[path] = task
+    return task
   }
 }

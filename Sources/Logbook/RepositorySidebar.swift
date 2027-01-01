@@ -125,7 +125,8 @@ struct RepositorySidebar: View {
               rescan: model.reloadScan, perform: { editor.perform($0, inAll: $1, of: section.workspace, workspaces: model.workspaces) },
               cleanUp: { model.showCleanup(.merged($0, in: section.workspace.name)) })
             if let round = editor.rounds[section.id], round.isOver {
-              FailureNote(text: round.explanation) { editor.dismissRound(in: section.workspace) }.padding(.vertical, 4)
+              FailureNote(text: round.explanation(among: model.repositories)) { editor.dismissRound(in: section.workspace) }.padding(
+                .vertical, 4)
             }
             if !isCollapsed {
               ForEach(section.rows) { row in repositoryRows(row, shown: shown) }
@@ -256,7 +257,7 @@ private struct WorkspaceHeader: View {
   let round: CheckoutEditor.Round?
   let toggle: () -> Void
   let rescan: () -> Void
-  let perform: (_ action: CheckoutAction, _ checkouts: [String]) -> Void
+  let perform: (_ action: CheckoutEditor.SharedAction, _ repositories: [[String]]) -> Void
   let cleanUp: (_ worktrees: [CleanupTarget]) -> Void
   @State private var showsUnread = false
 
@@ -297,13 +298,14 @@ private struct WorkspaceHeader: View {
         button(
           section.isPart ? "Fetch the \(fetched.count) shown in \(name)" : "Fetch all in \(name)", "arrow.triangle.2.circlepath",
           .secondary, starts: .fetch, identifier: "fetch-all"
-        ) { perform(.fetch, fetched) }
+        ) { perform(.fetch, fetched.map { [$0] }) }
       }
       if !behind.isEmpty {
+        let pulledCount = pulled.joined().count
         button(
-          pulled.count == behind.count
+          pulledCount == behind.count
             ? "Pull \(behind.count) behind in \(name)"
-            : "Pull \(pulled.count) of \(behind.count) behind in \(name). The others have commits of their own, or a session at work.",
+            : "Pull \(pulledCount) of \(behind.count) behind in \(name). The others have commits of their own, or a session at work.",
           "arrow.down", .orange, count: behind.count, starts: .pull, identifier: "pull-all"
         ) { perform(.pull, pulled) }.disabled(pulled.isEmpty)
       }
@@ -318,8 +320,8 @@ private struct WorkspaceHeader: View {
   private var name: String { section.workspace.name }
 
   private func button(
-    _ title: String, _ symbol: String, _ color: Color, count: Int = 0, starts action: CheckoutAction? = nil, identifier: String,
-    perform: @escaping () -> Void
+    _ title: String, _ symbol: String, _ color: Color, count: Int = 0, starts action: CheckoutEditor.SharedAction? = nil,
+    identifier: String, perform: @escaping () -> Void
   ) -> some View {
     let isRunning = round?.isOver == false
     return Button(action: perform) {
@@ -334,10 +336,16 @@ private struct WorkspaceHeader: View {
 
 extension CheckoutEditor.Round {
   /// What is said once it is over and something didn’t work.
-  var explanation: String {
-    let names = failed.map { URL(fileURLWithPath: $0).lastPathComponent }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+  func explanation(among repositories: [RepositoryEntry]) -> String {
+    let names = failed.map { path in
+      for repository in repositories {
+        guard repository.path != path else { return repository.name }
+        if let worktree = repository.worktrees.first(where: { $0.id == path }) { return "\(worktree.branchName) of \(repository.name)" }
+      }
+      return URL(fileURLWithPath: path).lastPathComponent
+    }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     let shown = names.prefix(5).joined(separator: ", ") + (names.count > 5 ? " and \(names.count - 5) more" : "")
-    return "\(action.name) didn’t work in \(names.count) of \(count): \(shown). Each says why when you select it."
+    return "\(action.action.name) didn’t work in \(names.count) of \(count): \(shown). Each says why when you select it."
   }
 }
 

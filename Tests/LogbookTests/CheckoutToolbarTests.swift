@@ -541,14 +541,51 @@ final class CheckoutToolsTests: XCTestCase {
     await model.rescan()
     open()
     let workspace = try XCTUnwrap(model.workspaces.first)
-    let round = editor.perform(.pull, inAll: [app], of: workspace, workspaces: model.workspaces)
-    XCTAssertNil(editor.perform(.fetch, inAll: [app], of: workspace, workspaces: model.workspaces), "One at a time")
+    let round = editor.perform(.pull, inAll: [[app]], of: workspace, workspaces: model.workspaces)
+    XCTAssertNil(editor.perform(.fetch, inAll: [[app]], of: workspace, workspaces: model.workspaces), "One at a time")
     await round?.value
     XCTAssertNil(editor[app].merge, "No sheet appears by itself")
     XCTAssertEqual(editor[app].failure, "Both sides have new commits. Choose Pull to see how they can be merged.")
     XCTAssertEqual(editor.rounds[workspace.id]?.failed, [app])
     editor.dismissRound(in: workspace)
     XCTAssertEqual(editor.rounds, [:])
+  }
+
+  func testAPullOfManyTakesTurnsInARepository() async throws {
+    open()
+    let workspace = try XCTUnwrap(model.workspaces.first)
+    try git("push", "-q", "--set-upstream", "origin", "work", at: work)
+    let other = root.appendingPathComponent("other")
+    try git("clone", "-q", remote.path, other.path)
+    for (name, value) in [("user.name", "Other"), ("user.email", "other@example.com")] { try git("config", name, value, at: other.path) }
+    for branch in ["main", "work"] {
+      try git("checkout", "-q", branch, at: other.path)
+      try commit("new on \(branch)\n", to: "new.txt", "New", at: other.path)
+    }
+    try git("push", "-q", "origin", "main", "work", at: other.path)
+    var isOther = false
+    let begun = editor.perform(.fetch, in: work, of: model.workspaces) { _ in isOther = true }
+    let round = editor.perform(.pull, inAll: [[app, work]], of: workspace, workspaces: model.workspaces)
+    XCTAssertEqual(editor.rounds[workspace.id]?.count, 2)
+    try await waitUntil { self.editor[self.app].isWorking || !self.editor[self.app].steps.isEmpty }
+    XCTAssertNotEqual(editor[work].work, .action(.pull), "Both would get the branches of the remote")
+    await round?.value
+    await begun?.value
+    XCTAssertTrue(isOther, "What the user began is not stopped")
+    XCTAssertEqual(editor.rounds, [:])
+    for path in [app, work] {
+      XCTAssertNil(editor[path].failure)
+      XCTAssertEqual(editor[path].steps.map(\.action), [.pull], "It waits for what goes on there")
+    }
+  }
+
+  func testAPullOfManySaysWhereItDidNotWork() async throws {
+    open()
+    let workspace = try XCTUnwrap(model.workspaces.first)
+    await editor.perform(.pull, inAll: [[app, work], ["/gone"]], of: workspace, workspaces: model.workspaces)?.value
+    let round = try XCTUnwrap(editor.rounds[workspace.id])
+    XCTAssertEqual(
+      round.explanation(among: model.repositories), "Pull didn’t work in 2 of 3: gone, work of app. Each says why when you select it.")
   }
 
   func testTheMessageOfAMergeGoesWithIt() async throws {
