@@ -424,7 +424,7 @@ final class CompleteAncestryTests: XCTestCase {
     let negative = AncestryQueryCounter()
     let refused = workspacePathResolution(unselected.appendingPathComponent("repo").path, grants: grants) { _ in _ = negative.next() }
     XCTAssertEqual(negative.count, 0, "Unselected alias must not begin native resolution")
-    XCTAssertEqual(refused.authorization, .unselected)
+    XCTAssertEqual(refused.authorization, .unconfigured)
     XCTAssertEqual(refused.path, unselected.appendingPathComponent("repo").standardizedFileURL.path)
     XCTAssertNil(refused.authorizedRoot)
   }

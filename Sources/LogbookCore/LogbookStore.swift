@@ -292,11 +292,11 @@ public final class LogbookStore: Sendable {
 
   /// Grants one folder outside any configuration. Only tests use it; the app and the server go through `apply`.
   @discardableResult func grantWorkspace(path: String) throws -> WorkspaceRoot {
-    try withDatabase { database in try withImmediateTransaction(database) { try selectWorkspace(database, path: path) } }
+    try withDatabase { database in try withImmediateTransaction(database) { try grantWorkspace(database, path: path) } }
   }
 
   /// Resolves the folder once and grants what it resolves to. Later changes to a link in the path do not move the grant.
-  private func selectWorkspace(_ database: OpaquePointer, path: String) throws -> WorkspaceRoot {
+  private func grantWorkspace(_ database: OpaquePointer, path: String) throws -> WorkspaceRoot {
     let expandedPath = NSString(string: path).expandingTildeInPath
     let lexicalPath = URL(fileURLWithPath: expandedPath).standardizedFileURL.path
     let canonicalPath = URL(fileURLWithPath: expandedPath).standardizedFileURL.resolvingSymlinksInPath().path
@@ -359,7 +359,7 @@ public final class LogbookStore: Sendable {
         var kept: Set<String> = []
         for (order, workspace) in configuration.workspaces.enumerated() {
           let root = LogbookConfiguration.expandedPath(workspace.root)
-          let granted = try fetchWorkspaces(database).first { !$0.isUngranted && Self.isGrant($0, for: root) }
+          let granted = try fetchWorkspaces(database).first { !$0.isUngranted && Self.hasRoot($0, root) }
           let stored = try granted ?? grantIfPresent(database, root: root, name: workspace.name)
           guard kept.insert(stored.id).inserted else {
             throw ConfigurationError(line: nil, message: "“\(workspace.name)” uses the same folder as another workspace.")
@@ -380,7 +380,7 @@ public final class LogbookStore: Sendable {
     }
   }
 
-  private static func isGrant(_ workspace: WorkspaceRoot, for root: String) -> Bool {
+  private static func hasRoot(_ workspace: WorkspaceRoot, _ root: String) -> Bool {
     ([workspace.path] + workspace.aliases).contains { $0.utf8.elementsEqual(root.utf8) }
   }
 
@@ -393,15 +393,15 @@ public final class LogbookStore: Sendable {
     guard stored.count == configuration.workspaces.count else { return false }
     return zip(stored, configuration.workspaces).allSatisfy { workspace, configured in
       let root = LogbookConfiguration.expandedPath(configured.root)
-      return workspace.name == configured.name && isGrant(workspace, for: root)
+      return workspace.name == configured.name && hasRoot(workspace, root)
         && workspace.repositories == configured.repositories.map { workspace.path + "/" + $0.name }
         && !(workspace.isUngranted && isFolder(root))
     }
   }
 
   private func grantIfPresent(_ database: OpaquePointer, root: String, name: String) throws -> WorkspaceRoot {
-    if Self.isFolder(root) { return try selectWorkspace(database, path: root) }
-    if let waiting = try fetchWorkspaces(database).first(where: { Self.isGrant($0, for: root) }) { return waiting }
+    if Self.isFolder(root) { return try grantWorkspace(database, path: root) }
+    if let waiting = try fetchWorkspaces(database).first(where: { Self.hasRoot($0, root) }) { return waiting }
     let workspace = WorkspaceRoot(id: UUID().uuidString.lowercased(), path: root, name: name, addedAt: now(), isUngranted: true)
     try execute(
       database,

@@ -743,7 +743,7 @@ package struct MCPServer {
     }
   }
 
-  /// Loads a configuration file that changed since the last call. The result says why the file could not be used, in which case the workspaces
+  /// Loads the configuration file again. The result says why the file could not be used, in which case the workspaces
   /// loaded before stay in effect.
   @discardableResult private func synchronizeConfiguration() -> String? {
     do {

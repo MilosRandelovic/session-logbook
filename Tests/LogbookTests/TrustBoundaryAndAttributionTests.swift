@@ -30,7 +30,7 @@ final class TrustBoundaryAndAttributionTests: XCTestCase {
     let message = "Relative \(field) must not start native resolution"
     let actual = workspacePathResolution(caller, grants: [grant]) { _ in XCTAssert(false, message) }
     XCTAssertEqual(Array(actual.path.utf8), Array(caller.utf8), "Relative \(field) must retain exact literal metadata")
-    XCTAssertEqual(actual.authorization, .unselected, "Relative \(field) must remain unselected")
+    XCTAssertEqual(actual.authorization, .unconfigured, "Relative \(field) must remain unconfigured")
     XCTAssertNil(actual.authorizedRoot)
     let allowed = expectation(description: "Absolute control must start native resolution")
     allowed.assertForOverFulfill = true
@@ -160,12 +160,12 @@ final class TrustBoundaryAndAttributionTests: XCTestCase {
     unproven.isUngranted = true
     XCTAssertTrue(workspace.hasStablePath)
     XCTAssertFalse(unproven.hasStablePath)
-    let isUngranted = reconciler.merge(
+    let itemInUngrantedWorkspace = reconciler.merge(
       items: [claim], discoveries: [], harnessActivity: [transcript], workspaces: [unproven], evaluatedAt: activityAt.addingTimeInterval(60)
     )[0]
-    XCTAssertNil(isUngranted.observedActivityAt, "requires reselection at consumption")
-    XCTAssertEqual(isUngranted.harnessActivityAt, hookAt, "requires reselection retains hook")
-    XCTAssertEqual(isUngranted.heartbeatAt, claim.heartbeatAt)
+    XCTAssertNil(itemInUngrantedWorkspace.observedActivityAt, "ungranted workspace at consumption")
+    XCTAssertEqual(itemInUngrantedWorkspace.harnessActivityAt, hookAt, "ungranted workspace retains hook")
+    XCTAssertEqual(itemInUngrantedWorkspace.heartbeatAt, claim.heartbeatAt)
     XCTAssertEqual(try store.item(id: claim.id), claim)
 
     let moved = directory.appendingPathComponent("moved", isDirectory: true)
@@ -259,11 +259,11 @@ final class TrustBoundaryAndAttributionTests: XCTestCase {
       WorkspacePathGrant(lexicalPath: selectedAlias.path, canonicalRoot: root),
     ]
     for (path, reason) in [
-      (unselectedAlias.path, WorkspacePathAuthorization.unselected), (selected.appendingPathComponent("missing").path, .unresolved),
+      (unselectedAlias.path, WorkspacePathAuthorization.unconfigured), (selected.appendingPathComponent("missing").path, .unresolved),
       (escapingAlias.path, .outside),
     ] {
       let resolution = expectation(description: "Native resolution for \(reason)")
-      resolution.isInverted = reason == .unselected
+      resolution.isInverted = reason == .unconfigured
       resolution.assertForOverFulfill = true
       let result = workspacePathResolution(path, grants: grants) { observedPath in
         XCTAssertEqual(observedPath, URL(fileURLWithPath: path).standardizedFileURL.path)

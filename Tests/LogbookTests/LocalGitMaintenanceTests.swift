@@ -1015,7 +1015,7 @@ final class LocalGitMaintenanceTests: XCTestCase {
         if selected.id == root.id { try FileManager.default.moveItem(at: second, to: disconnected) }
       }
       if afterOpen {
-        service.afterSelectedRootOpen = { selected, directory in
+        service.afterGrantedRootOpen = { selected, directory in
           if selected.id == root.id {
             XCTAssertEqual(directory.url.path, root.path)
             XCTAssertTrue(directory.matchesCurrentPath)
@@ -1023,7 +1023,7 @@ final class LocalGitMaintenanceTests: XCTestCase {
           try disappear(selected)
         }
       } else {
-        service.beforeSelectedRootOpen = disappear
+        service.beforeGrantedRootOpen = disappear
       }
       let target = CleanupTarget(repositoryPath: f.repository.path, branch: "feature/finished")
       let candidates = try service.preview(targets: [target], items: [], workspaces: [f.workspace, root])

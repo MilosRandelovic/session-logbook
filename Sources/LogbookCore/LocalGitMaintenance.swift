@@ -168,8 +168,8 @@ public struct LocalGitMaintenance: Sendable {
   private var removedWorktrees: [RemovedWorktree] = []
   var beforeMutation: (@Sendable (_ candidate: LocalCleanupCandidate) throws -> Void)?
   var beforeFinalProof: (@Sendable (_ candidate: LocalCleanupCandidate) throws -> Void)?
-  var beforeSelectedRootOpen: (@Sendable (_ root: WorkspaceRoot) throws -> Void)?
-  var afterSelectedRootOpen: (@Sendable (_ root: WorkspaceRoot, _ directory: OwnedDirectory) throws -> Void)?
+  var beforeGrantedRootOpen: (@Sendable (_ root: WorkspaceRoot) throws -> Void)?
+  var afterGrantedRootOpen: (@Sendable (_ root: WorkspaceRoot, _ directory: OwnedDirectory) throws -> Void)?
   var inspectGitPathFile: @Sendable (_ descriptor: Int32, _ information: UnsafeMutablePointer<stat>) -> Int32 = { fstat($0, $1) }
   var capture: @Sendable (_ query: GitDiscoveryQuery) throws -> SubprocessOutput
 
@@ -212,10 +212,10 @@ public struct LocalGitMaintenance: Sendable {
       if Task.isCancelled { break }
       do {
         guard item.hasEligiblePaths else { throw LogbookError.invalid("Ineligible claim paths.") }
-        _ = try selectedPath(item.repositoryPath, workspaces: workspaces)
+        _ = try grantedPath(item.repositoryPath, workspaces: workspaces)
         if let recorded = item.worktreePath {
-          let path = try (try? authorizedPath(recorded, workspaces: workspaces)) ?? selectedPath(recorded, workspaces: workspaces)
-          do { _ = try openSelected(path, workspaces: workspaces) } catch {
+          let path = try (try? authorizedPath(recorded, workspaces: workspaces)) ?? grantedPath(recorded, workspaces: workspaces)
+          do { _ = try openGranted(path, workspaces: workspaces) } catch {
             results[item.id] = isMissing(error) ? .missingWorktree(recorded) : .unknown
             continue
           }
@@ -274,9 +274,9 @@ public struct LocalGitMaintenance: Sendable {
     }
     let matches = proof.worktrees.filter { $0.branch?.utf8.elementsEqual(item.branch.utf8) == true }
     if let recorded = item.worktreePath {
-      let lexical = try (try? authorizedPath(recorded, workspaces: workspaces)) ?? selectedPath(recorded, workspaces: workspaces)
+      let lexical = try (try? authorizedPath(recorded, workspaces: workspaces)) ?? grantedPath(recorded, workspaces: workspaces)
       do {
-        let checkout = try openSelected(lexical, workspaces: workspaces)
+        let checkout = try openGranted(lexical, workspaces: workspaces)
         guard let path = checkout.last?.url.path, matches.contains(where: { samePath($0.path, path) }) else {
           throw LogbookError.invalid("Recorded checkout has changed.")
         }
@@ -353,9 +353,9 @@ public struct LocalGitMaintenance: Sendable {
         let repositoryPath = proof.worktrees[0].path
         let checkoutPath = try target.worktreePath.map { recorded in
           if case .metadataOnly(_, .unresolved) = pathResolution(recorded, workspaces: workspaces) {
-            let lexical = try selectedPath(recorded, workspaces: workspaces)
+            let lexical = try grantedPath(recorded, workspaces: workspaces)
             // A missing recorded checkout can still have a local branch. Keep its exact path filter.
-            do { _ = try openSelected(lexical, workspaces: workspaces) } catch  where isMissing(error) { return lexical }
+            do { _ = try openGranted(lexical, workspaces: workspaces) } catch  where isMissing(error) { return lexical }
           }
           return try authorizedPath(recorded, workspaces: workspaces)
         }
@@ -808,14 +808,14 @@ public struct LocalGitMaintenance: Sendable {
       administrativeAncestors = ancestors + [try directory.child(named: ".git")]
     } else {
       let path = try gitPathFile(".git", in: directory, matching: markerSnapshot, prefix: "gitdir: ")
-      administrativeAncestors = try openSelected(path, workspaces: workspaces, preservingParentComponents: true)
+      administrativeAncestors = try openGranted(path, workspaces: workspaces, preservingParentComponents: true)
     }
     let administration = try requiredDirectory(administrativeAncestors)
     let commonMarker = try administration.information(named: "commondir").map({ GitCheckoutDiscovery.metadataSnapshot($0) })
     let commonAncestors: [OwnedDirectory]
     if let commonMarker {
       let path = try gitPathFile("commondir", in: administration, matching: commonMarker)
-      commonAncestors = try openSelected(path, workspaces: workspaces, preservingParentComponents: true)
+      commonAncestors = try openGranted(path, workspaces: workspaces, preservingParentComponents: true)
     } else {
       commonAncestors = administrativeAncestors
     }
@@ -958,10 +958,10 @@ public struct LocalGitMaintenance: Sendable {
 
   private func openAuthorized(_ path: String, workspaces: [WorkspaceRoot]) throws -> [OwnedDirectory] {
     let resolved = try authorizedPath(path, workspaces: workspaces)
-    return try openSelected(resolved, workspaces: workspaces)
+    return try openGranted(resolved, workspaces: workspaces)
   }
 
-  private func selectedPath(_ path: String, workspaces: [WorkspaceRoot]) throws -> String {
+  private func grantedPath(_ path: String, workspaces: [WorkspaceRoot]) throws -> String {
     guard path.utf8.first == 0x2F, !path.utf8.contains(0) else { throw LogbookError.invalid("Invalid checkout path.") }
     let normalized = macOSRootAlias(URL(fileURLWithPath: path).standardizedFileURL.path)
     for root in workspaces.filter(\.hasStablePath) {
@@ -976,7 +976,7 @@ public struct LocalGitMaintenance: Sendable {
     throw LogbookError.invalid("Checkout path is outside the configured workspaces.")
   }
 
-  private func openSelected(_ resolved: String, workspaces: [WorkspaceRoot], preservingParentComponents: Bool = false) throws
+  private func openGranted(_ resolved: String, workspaces: [WorkspaceRoot], preservingParentComponents: Bool = false) throws
     -> [OwnedDirectory]
   {
     let root = workspaces.filter(\.hasStablePath).filter {
@@ -987,12 +987,12 @@ public struct LocalGitMaintenance: Sendable {
       return $0.path.utf8.count < $1.path.utf8.count
     }
     guard let root else { throw LogbookError.invalid("No authorised workspace root.") }
-    try beforeSelectedRootOpen?(root)
+    try beforeGrantedRootOpen?(root)
     let directory: OwnedDirectory
     do { directory = try OwnedDirectory.open(path: root.path) } catch  where isMissing(error) {
       throw LogbookError.invalid("Workspace is unavailable: \(root.path)")
     }
-    try afterSelectedRootOpen?(root, directory)
+    try afterGrantedRootOpen?(root, directory)
     do {
       let ancestry = try directory.descendantAncestry(to: resolved, preservingParentComponents: preservingParentComponents)
       guard ancestry.allSatisfy({ $0.matchesCurrentPath }) else { throw LogbookError.invalid("Authorised ancestry changed.") }
@@ -1037,11 +1037,11 @@ public struct LocalGitMaintenance: Sendable {
   }
 
   private func isPositivelyAbsentCheckout(_ path: String, workspaces: [WorkspaceRoot]) -> Bool {
-    guard let lexical = try? selectedPath(path, workspaces: workspaces),
+    guard let lexical = try? grantedPath(path, workspaces: workspaces),
       case .metadataOnly(_, .unresolved) = pathResolution(path, workspaces: workspaces)
     else { return false }
     do {
-      _ = try openSelected(lexical, workspaces: workspaces)
+      _ = try openGranted(lexical, workspaces: workspaces)
       return false
     } catch { return isMissing(error) }
   }
@@ -1072,7 +1072,7 @@ public struct LocalGitMaintenance: Sendable {
 
   private func resolvedRecordedPath(_ path: String, proof: RepositoryProof, workspaces: [WorkspaceRoot]) -> String? {
     let resolution = pathResolution(path, workspaces: workspaces)
-    guard let lexical = try? selectedPath(path, workspaces: workspaces) else { return nil }
+    guard let lexical = try? grantedPath(path, workspaces: workspaces) else { return nil }
     for removed in removedWorktrees {
       guard let recorded = removed.recordedPaths.first(where: { samePath($0.path, lexical) }) else { continue }
       guard case .metadataOnly(_, .unresolved) = resolution, wasRemovedByBatch(removed.path, proof: proof, workspaces: workspaces),
@@ -1100,7 +1100,7 @@ public struct LocalGitMaintenance: Sendable {
     guard retainedAncestors <= 256 else { throw LogbookError.invalid("Cleanup ownership proof exceeded its resource limit.") }
     for path in paths.sorted() {
       guard let resolved = try? authorizedPath(path, workspaces: workspaces), samePath(resolved, checkoutPath) else { continue }
-      let lexical = try selectedPath(path, workspaces: workspaces)
+      let lexical = try grantedPath(path, workspaces: workspaces)
       var aliases: [RecordedAlias] = []
       if !samePath(lexical, resolved) {
         guard
@@ -1149,7 +1149,7 @@ public struct LocalGitMaintenance: Sendable {
       })
     else { return false }
     do {
-      _ = try openSelected(path, workspaces: workspaces)
+      _ = try openGranted(path, workspaces: workspaces)
       return false
     } catch { return isMissing(error) }
   }

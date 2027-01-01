@@ -1847,7 +1847,7 @@ final class LogbookStoreCoverageTests: XCTestCase {
     }
   }
 
-  func testSingleLegacyCustomWorkspaceNameSurvivesMigrationAndReselection() throws {
+  func testSingleLegacyCustomWorkspaceNameSurvivesMigrationAndGranting() throws {
     let (store, directory) = try makeTemporaryStore(now: fixtureRuntime.now)
     defer { try? FileManager.default.removeItem(at: directory) }
     try store.prepare()
@@ -1937,7 +1937,7 @@ final class LogbookStoreCoverageTests: XCTestCase {
     }
   }
 
-  func testVersionZeroWithModernColumnsKeepsAliasesInertUntilWorkspaceReselection() throws {
+  func testVersionZeroWithModernColumnsKeepsAliasesInertUntilWorkspaceIsGranted() throws {
     let (store, directory) = try makeTemporaryStore(now: fixtureRuntime.now)
     defer { try? FileManager.default.removeItem(at: directory) }
     let repository = directory.appendingPathComponent("repository", isDirectory: true)
@@ -2047,7 +2047,7 @@ final class LogbookStoreCoverageTests: XCTestCase {
     XCTAssertEqual(try store.list().count, 2)
   }
 
-  func testUnprovableLegacyGrantStaysInertAfterRestorationUntilExplicitReselection() throws {
+  func testUnprovableLegacyWorkspaceStaysInertAfterRestorationUntilGranted() throws {
     let (store, directory) = try makeTemporaryStore(now: fixtureRuntime.now)
     defer { try? FileManager.default.removeItem(at: directory) }
     try store.prepare()
@@ -2120,7 +2120,7 @@ final class LogbookStoreCoverageTests: XCTestCase {
     XCTAssertEqual(try store.repositoryPathForLookup(alias.path), canonicalWorkspacePath(nested.path))
   }
 
-  func testReselectingUnprovenAliasRetainsIdentityAndOrderWithoutCanonicalTarget() throws {
+  func testGrantingUnprovenAliasRetainsIdentityAndOrderWithoutCanonicalTarget() throws {
     let (store, directory) = try makeTemporaryStore(now: fixtureRuntime.now)
     defer { try? FileManager.default.removeItem(at: directory) }
     try store.prepare()
@@ -2152,7 +2152,7 @@ final class LogbookStoreCoverageTests: XCTestCase {
     XCTAssertNil(try store.listWorkspaces().first?.lastScannedAt)
   }
 
-  func testReselectingRestoredLegacyFolderClearsItsUnprovenScanDate() throws {
+  func testGrantingRestoredLegacyFolderClearsItsUnprovenScanDate() throws {
     let (store, directory) = try makeTemporaryStore(now: fixtureRuntime.now)
     defer { try? FileManager.default.removeItem(at: directory) }
     try store.prepare()

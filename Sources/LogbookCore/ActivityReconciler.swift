@@ -7,7 +7,7 @@ public struct ActivityReconciler: Sendable {
     items: [WorkItem], discoveries: [DiscoveredWork], harnessActivity: [DetectedHarnessActivity], workspaces: [WorkspaceRoot] = [],
     evaluatedAt: Date
   ) -> [WorkItem] {
-    let grants = selectedGrants(workspaces)
+    let grants = stableGrants(workspaces)
     var titles: [String: String] = [:]
     for session in harnessActivity where session.activityAt <= evaluatedAt && session.verifiedCheckout != nil {
       if let title = session.sessionTitle { titles[SessionGroup.identity(harness: session.harness, sessionID: session.sessionID)] = title }
@@ -37,7 +37,7 @@ public struct ActivityReconciler: Sendable {
   }
 
   public func claimMatches(_ item: WorkItem, discovery: DiscoveredWork, workspaces: [WorkspaceRoot] = []) -> Bool {
-    claimMatches(item, discovery: discovery, grants: selectedGrants(workspaces))
+    claimMatches(item, discovery: discovery, grants: stableGrants(workspaces))
   }
 
   private func claimMatches(_ item: WorkItem, discovery: DiscoveredWork, grants: [WorkspacePathGrant]) -> Bool {
@@ -88,7 +88,7 @@ public struct ActivityReconciler: Sendable {
     }
   }
 
-  private func selectedGrants(_ workspaces: [WorkspaceRoot]) -> [WorkspacePathGrant] {
+  private func stableGrants(_ workspaces: [WorkspaceRoot]) -> [WorkspacePathGrant] {
     workspaces.filter(\.hasStablePath).flatMap { root in
       ([root.path] + root.aliases).map { WorkspacePathGrant(lexicalPath: $0, canonicalRoot: root.path) }
     }
@@ -103,7 +103,7 @@ public struct ActivityReconciler: Sendable {
 
   private func matchingPath(_ path: String, grants: [WorkspacePathGrant]) -> String? {
     guard standardizedPath(path) != nil else { return nil }
-    // Unselected/unavailable metadata stays lexical; only current selected grants permit resolution.
+    // Unconfigured/unavailable metadata stays lexical; only current stable grants permit resolution.
     return standardizedPath(workspacePathResolution(path, grants: grants).path)
   }
 

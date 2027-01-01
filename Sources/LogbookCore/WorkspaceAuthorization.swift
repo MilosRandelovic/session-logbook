@@ -24,7 +24,7 @@ public func pathIsAssociatedWithWorkspace(_ path: String, workspace: WorkspaceRo
   return authorization == .inside || authorization == .unresolved
 }
 
-enum WorkspacePathAuthorization { case unselected, unresolved, outside, inside }
+enum WorkspacePathAuthorization { case unconfigured, unresolved, outside, inside }
 
 struct WorkspacePathGrant {
   let lexicalPath: String
@@ -64,7 +64,7 @@ func workspacePathAuthorization(_ path: String, workspaces: [String], aliases: [
 func workspacePathResolution(_ path: String, grants: [WorkspacePathGrant], resolutionWillStart: (@Sendable (_ path: String) -> Void)? = nil)
   -> WorkspacePathResolution
 {
-  guard path.utf8.first == 0x2F, !path.utf8.contains(0) else { return .metadataOnly(path: path, reason: .unselected) }
+  guard path.utf8.first == 0x2F, !path.utf8.contains(0) else { return .metadataOnly(path: path, reason: .unconfigured) }
   let lexicalPath = URL(fileURLWithPath: path).standardizedFileURL.path
   let lexicalIdentity = macOSRootAlias(lexicalPath)
   let validGrants = grants.filter { grant in
@@ -77,7 +77,7 @@ func workspacePathResolution(_ path: String, grants: [WorkspacePathGrant], resol
     let lexicalRoot = macOSRootAlias(URL(fileURLWithPath: grant.lexicalPath).standardizedFileURL.path)
     return lexicalIdentity == lexicalRoot || lexicalIdentity.utf8.starts(with: (lexicalRoot + "/").utf8)
   }
-  guard !matchingGrants.isEmpty else { return .metadataOnly(path: lexicalPath, reason: .unselected) }
+  guard !matchingGrants.isEmpty else { return .metadataOnly(path: lexicalPath, reason: .unconfigured) }
   guard let resolvedPath = resolvedWorkspacePath(lexicalPath, resolutionWillStart: resolutionWillStart) else {
     return .metadataOnly(path: lexicalPath, reason: .unresolved)
   }

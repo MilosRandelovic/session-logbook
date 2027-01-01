@@ -839,7 +839,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     XCTAssertEqual(model.sidebarScanStatus, .ready)
   }
 
-  func testLegacyWorkspacePendingReselectionCannotClaimLexicalMetadata() async throws {
+  func testUngrantedLegacyWorkspaceCannotClaimLexicalMetadata() async throws {
     let (store, directory) = try makeTemporaryStore(now: fixtureRuntime.now)
     defer { try? FileManager.default.removeItem(at: directory) }
     let root = directory.appendingPathComponent("legacy")
@@ -1474,8 +1474,8 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
 
   func testSidebarScanStatusTitlesAndHelpCoverEveryState() {
     let cases: [(SidebarScanStatus, String, String)] = [
-      (.unconfigured, "Add a workspace", "Select a workspace to discover local branches and worktrees"),
-      (.ready, "Ready", "Logbook is ready"), (.scanning, "Scanning…", "Scanning configured workspaces and recent harness activity"),
+      (.unconfigured, "Add a workspace", "Add a workspace to discover local branches and worktrees"), (.ready, "Ready", "Logbook is ready"),
+      (.scanning, "Scanning…", "Scanning configured workspaces and recent harness activity"),
       (.incomplete(["Git failed", "Harness unavailable"]), "Scan incomplete", "Git failed\nHarness unavailable"),
       (.activityLimited(["Date unavailable"]), "Activity limited", "Date unavailable"),
       (.storageError("Database unavailable"), "Storage error", "Database unavailable"),

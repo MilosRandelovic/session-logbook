@@ -174,7 +174,9 @@ public struct GitDiscovery: Sendable {
     return left.id < right.id
   }
 
-  /// Every repository below a folder, for offering them when the user adds a workspace or repositories to one. What can’t be read is left out.
+  /// The repositories a walk below a folder finds, for offering them when the user adds a workspace or repositories to one. The walk goes
+  /// `maximumDepth` folders deep and doesn’t enter hidden folders, links, packages, folders with an ignored name such as `build`, or a repository
+  /// it found. What can’t be read is left out.
   public func repositories(below folder: URL) throws -> [String] {
     let root = try OwnedDirectory.open(path: folder.resolvingSymlinksInPath().path)
     let found = repositories(in: root, named: [])
@@ -184,6 +186,7 @@ public struct GitDiscovery: Sendable {
 
   private func repositories(in directory: OwnedDirectory, named path: [String]) -> [String] {
     guard !Task.isCancelled else { return [] }
+    // The chosen folder itself isn’t offered, because the configuration names a repository by its path below the workspace’s root.
     if !path.isEmpty, let marker = try? directory.information(named: ".git") {
       return marker.st_mode & S_IFMT == S_IFLNK ? [] : [path.joined(separator: "/")]
     }

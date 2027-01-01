@@ -203,7 +203,7 @@ private struct CountSidebarDiscovery: WorkDiscovering {
         XCTAssertTrue(label.contains("Unavailable"), label)
         XCTAssertEqual(
           help,
-          "This selected folder is unavailable or no longer at its authorized path. Restore the original folder or connection; remove the workspace and add it again only to authorize a different target."
+          "This workspace’s folder is unavailable or no longer at its authorized path. Restore the original folder or connection; remove the workspace and add it again only to authorize a different target."
         )
       } else {
         XCTAssertTrue(label.contains("Project"), label)

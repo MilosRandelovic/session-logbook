@@ -676,7 +676,7 @@ struct WorkspaceSidebarButton: View {
           : isUngranted
             ? "This folder isn’t on this Mac. Logbook uses it as soon as it appears."
             : isUnavailable
-              ? "This selected folder is unavailable or no longer at its authorized path. Restore the original folder or connection; remove the workspace and add it again only to authorize a different target."
+              ? "This workspace’s folder is unavailable or no longer at its authorized path. Restore the original folder or connection; remove the workspace and add it again only to authorize a different target."
               : "Drag to reorder"
       ).simultaneousGesture(
         DragGesture(minimumDistance: 1).onChanged { _ in draggedWorkspaceID = workspace.id }.onEnded { _ in draggedWorkspaceID = nil }
