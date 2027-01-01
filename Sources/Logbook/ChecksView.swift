@@ -141,24 +141,21 @@ struct ChecksView: View {
   @ViewBuilder private var output: some View { if let shown { CheckOutputView(result: results[shown]).id(shown) } else { Color.clear } }
 }
 
-private enum CheckState {
-  case passed, failed, stopped
-
+private extension CheckRun.State {
   var appearance: (symbol: String, color: Color, label: String) {
     switch self {
     case .passed: ("checkmark", .green, "Passed")
     case .failed: ("xmark", .red, "Failed")
     case .stopped: ("stop.fill", .secondary, "Stopped")
+    case .unfinished: ("circle.dotted", .secondary, "Not finished")
     }
   }
 }
 
-private extension CheckRun.Result { var state: CheckState { hasPassed ? .passed : hasFailed ? .failed : .stopped } }
-
-private extension CheckRun { var state: CheckState { failures.isEmpty ? results.allSatisfy(\.hasPassed) ? .passed : .stopped : .failed } }
+private extension CheckRun { var state: State { failures.isEmpty ? results.allSatisfy(\.hasPassed) ? .passed : .stopped : .failed } }
 
 private struct CheckMark: View {
-  let state: CheckState
+  let state: CheckRun.State
   let size: CGFloat
 
   var body: some View {

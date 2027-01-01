@@ -99,12 +99,9 @@ private struct ChecksPayload: Encodable {
       let isLong = result.output.utf8.count > limit
       output = isLong ? String(decoding: result.output.utf8.suffix(limit), as: UTF8.self) : result.output
       isOutputCut = isLong || result.isCut
-      switch result.outcome {
-      case .ended(let code): (state, exitCode, problem) = (code == 0 ? "passed" : "failed", code, nil)
-      case .stopped: (state, exitCode, problem) = ("stopped", nil, nil)
-      case .failed(let reason): (state, exitCode, problem) = ("failed", nil, reason)
-      case nil: (state, exitCode, problem) = ("unfinished", nil, nil)
-      }
+      state = result.state.rawValue
+      exitCode = if case .ended(let code) = result.outcome { code } else { nil }
+      problem = if case .failed(let reason) = result.outcome { reason } else { nil }
     }
   }
 

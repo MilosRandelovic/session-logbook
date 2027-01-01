@@ -11,6 +11,15 @@ public struct CheckRun: Codable, Equatable, Sendable {
     case failed(String)
   }
 
+  /// How a check went, or all of them.
+  public enum State: String, Sendable {
+    case passed, failed
+    /// The user ended it, which says nothing about the code.
+    case stopped
+    /// It waits for its turn or runs.
+    case unfinished
+  }
+
   public struct Result: Codable, Equatable, Sendable {
     public let command: String
     /// Nil while it waits for its turn or runs.
@@ -23,8 +32,16 @@ public struct CheckRun: Codable, Equatable, Sendable {
 
     public init(command: String) { self.command = command }
 
-    public var hasPassed: Bool { outcome == .ended(0) }
-    public var hasFailed: Bool { outcome != nil && outcome != .stopped && !hasPassed }
+    public var state: State {
+      switch outcome {
+      case nil: .unfinished
+      case .stopped: .stopped
+      case .ended(0): .passed
+      case .ended, .failed: .failed
+      }
+    }
+    public var hasPassed: Bool { state == .passed }
+    public var hasFailed: Bool { state == .failed }
     public var isRunning: Bool { startedAt != nil && outcome == nil }
   }
 
