@@ -593,7 +593,7 @@ final class CheckoutToolsTests: XCTestCase {
     try await window.waitFor("tool-fetch")
     XCTAssertNil(window.element("pull-all-\(id)"), "Nobody knows yet")
     try await window.press("fetch-all-\(id)")
-    try await window.waitFor("Fetch didn’t work in 1 of 2: library. Each says why when you select it.")
+    try await window.waitFor("Fetch didn’t work in 1 of 2: library. It says why when you select it.")
     try await window.press("dismiss-failure")
     try await waitUntil { self.window.element("dismiss-failure") == nil }
     try await window.press(row("library"))
@@ -698,6 +698,10 @@ final class CheckoutToolsTests: XCTestCase {
     let round = try XCTUnwrap(editor.rounds[workspace.id])
     XCTAssertEqual(
       round.explanation(among: model.repositories), "Pull didn’t work in 2 of 3: gone, work of app. Each says why when you select it.")
+    await editor.perform(.pull, in: turns(["/gone"]), of: workspace, workspaces: model.workspaces)?.value
+    XCTAssertEqual(
+      editor.rounds[workspace.id]?.explanation(among: model.repositories),
+      "Pull didn’t work in 1 of 1: gone. It says why when you select it.")
   }
 
   func testTheMessageOfAMergeGoesWithIt() async throws {
