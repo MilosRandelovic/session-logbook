@@ -386,6 +386,20 @@ final class CheckoutToolsTests: XCTestCase {
       model.cleanupCandidates.contains { $0.kind == .worktree && $0.blockers.contains("The configuration protects this branch.") })
   }
 
+  func testTheSpinnerIsOnTheButtonThatStartedIt() {
+    let started = { (tool: CheckoutTools.Tool, actions: [CheckoutAction]) in actions.filter(tool.starts) }
+    let (main, here) = (Branch.Reference(name: "main", isRemote: false), CheckoutAction.checkOut("a", .here))
+    let actions: [CheckoutAction] = [
+      .commit("m", amending: nil, on: nil), .fetch, .pull, .push("a", to: nil), .update, .merge(main, by: .rebase), .stash(""),
+      .createBranch("a", from: main, .here), here, .discard([]),
+    ]
+    let tools: [CheckoutTools.Tool] = [.commit, .fetch, .pull, .push(1), .update, .merge, .stash]
+    XCTAssertEqual(tools.map { started($0, actions) }, actions.prefix(7).map { [$0] })
+    XCTAssertEqual(started(.publish(0), actions), [actions[3]])
+    XCTAssertEqual(started(.branch, actions), [actions[7], here])
+    XCTAssertEqual(started(.cleanUp, actions), [])
+  }
+
   func testChangesArePutAsideAndAppliedFromTheList() async throws {
     try await show(work)
     XCTAssertFalse(window.isEnabled("tool-stash"), "There is nothing to put aside")

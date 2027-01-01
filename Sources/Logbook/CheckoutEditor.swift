@@ -29,6 +29,11 @@ import Observation
     let question: CheckoutAction.Question
   }
 
+  enum Work: Equatable {
+    case action(CheckoutAction)
+    case undo
+  }
+
   /// What is going on in one checkout.
   struct Checkout: Equatable {
     var message = ""
@@ -41,7 +46,7 @@ import Observation
     /// The message that Logbook put there, which goes again with its reason unless the user made it their own.
     fileprivate var suggestion: String?
     /// What is being done, by its name.
-    fileprivate(set) var work: String?
+    fileprivate(set) var work: Work?
     fileprivate(set) var steps: [Step] = []
     fileprivate(set) var failure: String?
     /// The last thing that was done, when it can’t be seen in the lists.
@@ -128,7 +133,7 @@ import Observation
     _ action: CheckoutAction, in path: String, of workspaces: [WorkspaceRoot],
     succeeded: @escaping @MainActor (_ outcome: CheckoutAction.Outcome) -> Void = { _ in }
   ) -> Task<Void, Never>? {
-    work(action.name, in: path) { [writer] in
+    work(.action(action), in: path) { [writer] in
       try action.carryOut(with: writer, at: path, in: workspaces)
     } then: { outcome in
       if outcome.endsSteps { self[path].steps.removeAll { !$0.change.isApartFromCommits } }
@@ -161,7 +166,7 @@ import Observation
   /// Takes back what was done last. It stays there to try again when that fails.
   @discardableResult func undo(in path: String, of workspaces: [WorkspaceRoot]) -> Task<Void, Never>? {
     guard let step = self[path].steps.last else { return nil }
-    return work("Undo", in: path) { [writer] in
+    return work(.undo, in: path) { [writer] in
       try writer.undo(step.change, at: path, in: workspaces)
     } then: {
       self[path].steps.removeAll { $0.id == step.id }
@@ -236,11 +241,11 @@ import Observation
   }
 
   private func work<Value: Sendable>(
-    _ name: String, in path: String, _ body: @escaping @Sendable () throws -> Value,
+    _ work: Work, in path: String, _ body: @escaping @Sendable () throws -> Value,
     then finish: @escaping @MainActor (_ value: Value) -> Void, finally: @escaping @MainActor () -> Void = {}
   ) -> Task<Void, Never>? {
     guard !self[path].isWorking else { return nil }
-    self[path].work = name
+    self[path].work = work
     self[path].failure = nil
     return Task {
       do { finish(try await ownedBackgroundTask(priority: .userInitiated, body)) } catch is CancellationError {} catch {

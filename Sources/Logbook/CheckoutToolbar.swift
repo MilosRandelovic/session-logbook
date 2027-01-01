@@ -16,6 +16,16 @@ struct CheckoutTools: Equatable {
     case merge
     case stash
     case cleanUp
+
+    /// Whether this button, or the form that it opens, starts the action.
+    func starts(_ action: CheckoutAction) -> Bool {
+      switch (self, action) {
+      case (.commit, .commit), (.pull, .pull), (.push, .push), (.publish, .push), (.fetch, .fetch), (.update, .update),
+        (.branch, .createBranch), (.branch, .checkOut), (.merge, .merge), (.stash, .stash):
+        true
+      default: false
+      }
+    }
   }
 
   let exchange: [Tool]
@@ -75,25 +85,25 @@ struct CheckoutToolbar: View {
   @ViewBuilder private func button(_ tool: CheckoutTools.Tool, _ showsTitle: Bool) -> some View {
     switch tool {
     case .commit:
-      self.button("Commit", "smallcircle.filled.circle", "Look at what is changed, and commit it", showsTitle) {
+      self.button(tool, "Commit", "smallcircle.filled.circle", "Look at what is changed, and commit it", showsTitle) {
         browser.section = .changes
       }
-    case .pull: self.button("Pull", "arrow.down", "Get the newer commits of \(upstreamName)", showsTitle) { perform(.pull) }
+    case .pull: self.button(tool, "Pull", "arrow.down", "Get the newer commits of \(upstreamName)", showsTitle) { perform(.pull) }
     case .push(let count):
-      self.button("Push", "arrow.up", "Send the commits to \(upstreamName)", count: count, showsTitle) {
+      self.button(tool, "Push", "arrow.up", "Send the commits to \(upstreamName)", count: count, showsTitle) {
         request(.push(checkout.status.branch ?? "", to: upstreamName))
       }
     case .publish(let count):
-      self.button("Publish", "arrow.up", "Put this branch on the remote", count: count, showsTitle) {
+      self.button(tool, "Publish", "arrow.up", "Put this branch on the remote", count: count, showsTitle) {
         request(.push(checkout.status.branch ?? "", to: nil))
       }
-    case .fetch: self.button("Fetch", "arrow.triangle.2.circlepath", "Find out what is new on the remotes", showsTitle) { perform(.fetch) }
+    case .fetch:
+      self.button(tool, "Fetch", "arrow.triangle.2.circlepath", "Find out what is new on the remotes", showsTitle) { perform(.fetch) }
     case .update:
-      self.button("Update", "arrow.triangle.2.circlepath", "Get what is new on \(repository.status?.defaultBranch ?? "")", showsTitle) {
-        perform(.update)
-      }
+      self.button(tool, "Update", "arrow.triangle.2.circlepath", "Get what is new on \(repository.status?.defaultBranch ?? "")", showsTitle)
+      { perform(.update) }
     case .branch:
-      self.button("Branch", "arrow.triangle.branch", "Make a new branch", showsTitle) { isBranching = true }.popover(
+      self.button(tool, "Branch", "arrow.triangle.branch", "Make a new branch", showsTitle) { isBranching = true }.popover(
         isPresented: $isBranching, arrowEdge: .bottom
       ) {
         NewBranchForm(browser: browser, editor: editor, repository: repository, checkout: checkout, settings: settings, model: model) {
@@ -101,11 +111,11 @@ struct CheckoutToolbar: View {
         }
       }
     case .merge:
-      self.button("Merge", "arrow.triangle.merge", "Merge another branch into this one", showsTitle) {
+      self.button(tool, "Merge", "arrow.triangle.merge", "Merge another branch into this one", showsTitle) {
         editor[checkout.id].merge = repository.isDefaultBranch(checkout.status.branch) ? .anyBranch : .defaultBranch
       }
     case .stash:
-      self.button("Stash", "tray.and.arrow.down", "Put all changes aside", showsTitle) { isStashing = true }.disabled(
+      self.button(tool, "Stash", "tray.and.arrow.down", "Put all changes aside", showsTitle) { isStashing = true }.disabled(
         checkout.status.changes?.count == 0 || isMerging
       ).popover(isPresented: $isStashing, arrowEdge: .bottom) {
         StashForm { message in
@@ -114,7 +124,7 @@ struct CheckoutToolbar: View {
         }
       }
     case .cleanUp:
-      self.button("Clean Up", "trash", "Remove this worktree and its branch", showsTitle) {
+      self.button(tool, "Clean Up", "trash", "Remove this worktree and its branch", showsTitle) {
         model.showCleanup(of: checkout, in: repository)
       }
     }
@@ -129,12 +139,14 @@ struct CheckoutToolbar: View {
   }
 
   private func button(
-    _ title: String, _ symbol: String, _ explanation: String, count: Int = 0, _ showsTitle: Bool, action: @escaping () -> Void
+    _ tool: CheckoutTools.Tool, _ title: String, _ symbol: String, _ explanation: String, count: Int = 0, _ showsTitle: Bool,
+    action: @escaping () -> Void
   ) -> some View {
-    Button(action: action) {
+    let isStarting = if case .action(let action) = state.work { tool.starts(action) } else { false }
+    return Button(action: action) {
       VStack(spacing: 3) {
-        ZStack { if state.work == title { ProgressView().controlSize(.mini) } else { Image(systemName: symbol).font(.system(size: 15)) } }
-          .frame(height: 18)
+        ZStack { if isStarting { ProgressView().controlSize(.mini) } else { Image(systemName: symbol).font(.system(size: 15)) } }.frame(
+          height: 18)
         if showsTitle {
           HStack(spacing: 4) {
             Text(title)
