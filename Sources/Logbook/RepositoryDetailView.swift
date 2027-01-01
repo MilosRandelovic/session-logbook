@@ -27,7 +27,9 @@ struct RepositoryDetailView: View {
         title: repository.name, subtitle: checkout?.branchName ?? repository.summary,
         symbol: checkout == nil ? nil : "arrow.triangle.branch"
       ) {
-        if let checkout { CheckoutToolbar(model: model, browser: browser, editor: editor, repository: repository, checkout: checkout) }
+        if let checkout {
+          CheckoutToolbar(model: model, browser: browser, editor: editor, repository: repository, checkout: checkout).id(checkout.id)
+        }
         Button("Open in Tab", action: open).buttonStyle(.borderedProminent).fixedSize().accessibilityIdentifier("open-in-tab")
       }
       Divider()

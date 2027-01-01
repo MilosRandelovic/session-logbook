@@ -311,6 +311,16 @@ final class CheckoutToolsTests: XCTestCase {
     try await window.waitFor("toggle-staged-README.md")
   }
 
+  func testWhatIsBegunInTheToolbarDoesNotMoveToAnotherCheckout() async throws {
+    try Data("new\n".utf8).write(to: URL(fileURLWithPath: work + "/new.txt"))
+    try await show(work)
+    try await window.press("tool-stash")
+    try await waitUntil { self.window.popover(with: "stash-message") != nil }
+    try git("worktree", "remove", "--force", work)
+    await model.rescan()
+    try await waitUntil { self.window.popover(with: "stash-message") == nil }
+  }
+
   func testAMergeThatChangesNothingIsCommittedToo() async throws {
     try commit("theirs\n", to: "README.md", "Theirs", at: app)
     try commit("mine\n", to: "README.md", "Mine", at: work)

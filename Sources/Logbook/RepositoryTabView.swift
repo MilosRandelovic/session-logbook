@@ -70,7 +70,7 @@ struct RepositoryTabView: View {
         DetailHeader(title: place.title, subtitle: repository.location(of: place)) {
           switch place {
           case .checkout(let checkout):
-            CheckoutToolbar(model: model, browser: tab.browser, editor: editor, repository: repository, checkout: checkout)
+            CheckoutToolbar(model: model, browser: tab.browser, editor: editor, repository: repository, checkout: checkout).id(checkout.id)
           case .branch(let branch):
             BadgeRow(badges: repository.badges(for: place))
             Menu("Actions") { branchActions(branch) }.fixedSize().accessibilityIdentifier("branch-actions")
