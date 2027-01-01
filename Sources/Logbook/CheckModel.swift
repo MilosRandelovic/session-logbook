@@ -118,7 +118,8 @@ import Observation
     let started = clock.now
     runs[path]?.results[index].startedAt = now()
     let show = { @MainActor [self] in
-      let contents = output.contents
+      // Long output takes a while to prepare, and this happens several times a second.
+      let contents = await Task.detached(priority: .userInitiated) { output.contents }.value
       guard runs[path]?.results[index].output != contents.text else { return }
       runs[path]?.results[index].output = contents.text
       runs[path]?.results[index].isCut = contents.isCut
@@ -126,7 +127,7 @@ import Observation
     let reading = Task {
       while true {
         try await Task.sleep(for: .milliseconds(200))
-        show()
+        await show()
       }
     }
     let outcome: CheckRun.Outcome
@@ -137,7 +138,9 @@ import Observation
         })
     } catch is CancellationError { outcome = .stopped } catch { outcome = .failed(error.localizedDescription) }
     reading.cancel()
-    show()
+    // One that was on its way would show less than what follows.
+    _ = await reading.result
+    await show()
     let duration = started.duration(to: clock.now)
     runs[path]?.results[index].seconds = Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
     runs[path]?.results[index].outcome = outcome
