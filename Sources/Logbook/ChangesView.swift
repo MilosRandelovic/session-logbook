@@ -20,6 +20,8 @@ struct ChangesView: View {
   var found: Set<String> = []
   /// The review of these changes, where they are to be commented on.
   var review: Review?
+  /// Nil where no checks are to be run.
+  var runChecks: (() -> Void)?
   /// Shows where the lines of a file come from, where that is offered.
   var inspect: ((_ inspection: FileInspection) -> Void)?
   @FocusState private var isListFocused: Bool
@@ -225,7 +227,7 @@ struct ChangesView: View {
 
   private var difference: some View {
     VStack(spacing: 0) {
-      if let checkout, checkout.isActive(at: date) { WorkingBar(checkout: checkout, date: date) }
+      if let checkout, checkout.isActive(at: date) { WorkingBar(checkout: checkout, date: date, runChecks: runChecks) }
       if let contents, let source, let file = browser.file, file.kind == .conflicted, let checkout {
         ConflictView(
           file: file, subject: .init(source: source, file: file.id), conflict: browser.conflict,
@@ -246,22 +248,33 @@ struct ChangesView: View {
 struct WorkingBar: View {
   let checkout: CheckoutEntry
   let date: Date
+  var runChecks: (() -> Void)?
   @Environment(\.openWindow) private var openWindow
 
   var body: some View {
+    ViewThatFits(in: .horizontal) {
+      row.labelStyle(.titleAndIcon)
+      row.labelStyle(.iconOnly)
+    }.padding(.horizontal, 14).frame(height: 40)
+    Divider()
+  }
+
+  private var row: some View {
     HStack(spacing: 8) {
       if let harness = checkout.harness(at: date) {
         HarnessMark(harness: harness, size: 20).accessibilityHidden(true)
-        Text("\(Text(harness.displayHarnessName).fontWeight(.semibold)) is working here")
+        Text("\(Text(harness.displayHarnessName).fontWeight(.semibold)) is working here").lineLimit(1)
       }
       Spacer()
       // A session that never registered has no mailbox.
       if let claim = checkout.workingClaim(at: date) {
         Button("Message…", systemImage: "bubble.left") { openWindow.composeMessage(toHarness: claim.harness, sessionID: claim.sessionID) }
-          .buttonStyle(.link).accessibilityIdentifier("message-worker")
+          .buttonStyle(.link).help("Write to the session at work here").accessibilityIdentifier("message-worker")
       }
-    }.padding(.horizontal, 14).frame(height: 40)
-    Divider()
+      if let runChecks {
+        Button("Run Checks", systemImage: "checkmark", action: runChecks).help("Run Checks").accessibilityIdentifier("run-checks-here")
+      }
+    }
   }
 }
 

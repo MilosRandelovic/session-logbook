@@ -11,6 +11,7 @@ struct HistoryView: View {
   /// The checkout whose feedback is shown around this.
   let actingOn: CheckoutEntry?
   let preferences: UserDefaults
+  let checksRunner: (_ checkout: CheckoutEntry) -> (() -> Void)?
 
   private var workspaces: [WorkspaceRoot] { model.workspaces }
   private var revision: Int { model.scanRevision }
@@ -79,7 +80,7 @@ struct HistoryView: View {
     let changed: CheckoutEntry? = if case .uncommitted(let checkout, _) = row { checkout } else { nil }
     let view = ChangesView(
       browser: browser.picked, source: source, checkout: changed, isMainCheckout: changed?.id == repository.path, editor: editor,
-      workspaces: workspaces, revision: revision, date: date, preferences: preferences,
+      workspaces: workspaces, revision: revision, date: date, preferences: preferences, runChecks: changed.flatMap(checksRunner),
       inspect: { browser.inspections = [$0] })
     if let changed, changed.id != actingOn?.id {
       // What is staged or discarded in another checkout is undone there.

@@ -182,17 +182,20 @@ struct PlaceView: View {
       FailureNote(text: failure) { review.model.dismissFailure() }.padding(12)
       Divider()
     }
-    ReviewBar(
-      review: review, claims: claims, date: model.activityEvaluationDate, runChecks: offered.contains(.checks) ? { runChecks() } : nil)
+    ReviewBar(review: review, claims: claims, date: model.activityEvaluationDate, runChecks: place.checkout.flatMap(checksRunner))
   }
 
   /// Also for the default branch: a session that works on it can have asked, and wants an answer.
   private var review: Review? { model.reviews.subject(of: place, in: repository).map { Review(model: model.reviews, subject: $0) } }
 
-  private func runChecks() {
-    guard let checkout = place.checkout else { return }
-    browser.section = .checks
-    model.checks.request(checks, in: checkout, of: repository, workspaces: model.workspaces, preferences: preferences)
+  /// Runs the checks where their output is then shown. Nil where there are none to run.
+  private func checksRunner(for checkout: CheckoutEntry) -> (() -> Void)? {
+    guard !checks.isEmpty, checkout.status.location == .inWorkspace else { return nil }
+    return {
+      show(checkout.id)
+      browser.section = .checks
+      model.checks.request(checks, in: checkout, of: repository, workspaces: model.workspaces, preferences: preferences)
+    }
   }
 
   /// What File Status shows, while it is shown.
@@ -237,7 +240,7 @@ struct PlaceView: View {
         ChangesView(
           browser: browser.uncommitted, source: .workingTree(checkout.id), checkout: checkout,
           isMainCheckout: checkout.id == repository.path, editor: editor, workspaces: model.workspaces, revision: model.scanRevision,
-          date: date, preferences: preferences, inspect: { browser.inspections = [$0] })
+          date: date, preferences: preferences, runChecks: checksRunner(for: checkout), inspect: { browser.inspections = [$0] })
       } else {
         ContentUnavailableView(
           place.checkout?.summary(at: date) ?? "", systemImage: "folder.badge.questionmark",
@@ -249,7 +252,8 @@ struct PlaceView: View {
       }
     case .history:
       HistoryView(
-        model: model, browser: browser, editor: editor, repository: repository, place: place, actingOn: actingOn, preferences: preferences)
+        model: model, browser: browser, editor: editor, repository: repository, place: place, actingOn: actingOn, preferences: preferences,
+        checksRunner: checksRunner)
     case .branches:
       if let actingOn {
         BranchesView(model: model, browser: browser, editor: editor, repository: repository, checkout: actingOn, show: show)
@@ -260,7 +264,7 @@ struct PlaceView: View {
         ChecksView(
           model: model.checks, checkout: checkout, isMainCheckout: checkout.id == repository.path, commands: checks,
           recipient: model.reviews.recipient(among: claims.filter { model.reviews.reachable.contains($0.id) }, at: date), date: date,
-          preferences: preferences, run: runChecks)
+          preferences: preferences, run: checksRunner(for: checkout) ?? {})
       }
     }
   }

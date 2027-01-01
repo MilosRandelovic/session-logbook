@@ -384,6 +384,21 @@ final class ReviewWindowTests: RepositoryWindowTestCase {
     try await waitUntil { self.model.checks.confirmation?.commands == ["echo three"] }
   }
 
+  func testTheSessionsBarRunsTheChecksWhereverItIsShown() async throws {
+    try await setChecks(["echo one"])
+    show(.changes)
+    try await window.press("run-checks-here")
+    try await waitUntil { self.model.checks.confirmation?.checkout.id == self.work }
+    model.checks.confirmation = nil
+    show(.history, of: app)
+    try await window.press("history-uncommitted:\(work)")
+    try await window.press("run-checks-here")
+    try await waitUntil { self.model.checks.confirmation?.checkout.id == self.work }
+    XCTAssertEqual(browser.section, .checks)
+    XCTAssertEqual(browser.subject?.place, work, "Their output is there")
+    model.checks.confirmation = nil
+  }
+
   func testTheResultIsAboutTheCommitThatIsCheckedOutWhenTheyStart() async throws {
     try await setChecks(["true"])
     let checkout = try XCTUnwrap(model.repositories.first { $0.path == app }?.checkouts.first { $0.id == work })
