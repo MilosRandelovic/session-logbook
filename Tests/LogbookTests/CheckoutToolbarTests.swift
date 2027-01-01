@@ -649,6 +649,7 @@ final class CheckoutToolsTests: XCTestCase {
     XCTAssertEqual(editor.rounds[workspace.id]?.count, 2)
     try await waitUntil { server.askedCount == 1 }
     XCTAssertEqual([app, work].map { editor[$0].work }, [nil, .action(.fetch)], "Both would get the branches of the remote")
+    editor.cancelClone(to: work)
     server.letGo()
     await round?.value
     await begun?.value
