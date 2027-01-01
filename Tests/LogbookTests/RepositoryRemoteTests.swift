@@ -130,6 +130,10 @@ final class RepositoryRemoteTests: XCTestCase {
       XCTAssertTrue($0.localizedDescription.hasSuffix("isn’t in a configured workspace."), "\($0)")
     }
     XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: fixture.workspace.path).sorted(), before)
+    let group = fixture.workspace.path + "/group"
+    try FileManager.default.createDirectory(atPath: group, withIntermediateDirectories: false)
+    XCTAssertThrowsError(try writer.clone(fixture.root.path + "/none", to: group + "/deeper/still/copy", in: workspaces))
+    XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: group), [], "Only what it made is gone")
   }
 
   func testSomethingThatAppearsMeanwhileStays() throws {
@@ -161,7 +165,7 @@ final class RepositoryRemoteTests: XCTestCase {
         usleep(1_000)
       }
     }
-    let (source, path, workspaces) = (fixture.repository.path, fixture.workspace.path + "/copy", workspaces)
+    let (source, path, workspaces) = (fixture.repository.path, fixture.workspace.path + "/new/copy", workspaces)
     let clone = Task.detached { [writer] in try writer.clone(source, to: path, in: workspaces) }
     await fulfillment(of: [started], timeout: 10)
     clone.cancel()
@@ -169,6 +173,6 @@ final class RepositoryRemoteTests: XCTestCase {
       try await clone.value
       XCTFail("It went on")
     } catch { XCTAssertTrue(error is CancellationError, "\(error)") }
-    XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: fixture.workspace.path).contains { $0.hasPrefix(".logbook") })
+    XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.workspace.path + "/new"))
   }
 }

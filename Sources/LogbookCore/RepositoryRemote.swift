@@ -113,7 +113,13 @@ extension RepositoryWriter {
       String(decoding: $0, as: UTF8.self)
     }
     guard let root, let name = components.last else { throw LogbookError.invalid("\(path) isn’t in a configured workspace.") }
-    var folder = try OwnedDirectory.open(path: root.path)
+    let top = try OwnedDirectory.open(path: root.path)
+    let relativePath = components.joined(separator: "/")
+    let existing = try components.indices.dropLast().prefix { try top.information(at: components[...$0].joined(separator: "/")) != nil }
+      .count
+    var isDone = false
+    defer { if !isDone { top.removeEmptyDirectories(above: relativePath, keeping: existing) } }
+    var folder = top
     for component in components.dropLast() { folder = try folder.makeChild(named: component) }
     guard try folder.information(named: name) == nil else { throw LogbookError.invalid("There is something else at \(path) already.") }
     let unfinished = ".logbook-clone-" + UUID().uuidString
@@ -123,5 +129,6 @@ extension RepositoryWriter {
     guard renameatx_np(folder.descriptor, unfinished, folder.descriptor, name, UInt32(RENAME_EXCL)) == 0 else {
       throw OwnedDirectory.posixError(operation: "Move the clone to \(path)", errorNumber: errno)
     }
+    isDone = true
   }
 }

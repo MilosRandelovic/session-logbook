@@ -268,15 +268,11 @@ final class OwnedDirectory: @unchecked Sendable {
     }
   }
 
-  /// Removes the directories on the way to a path below this one, as far as nothing is left in them.
-  func removeEmptyDirectories(above relativePath: String) {
+  /// Removes the directories on the way to a path below this one, except the first `count`, as far as nothing is left in them. It does so
+  /// after a cancelled task as well.
+  func removeEmptyDirectories(above relativePath: String, keeping count: Int = 0) {
     var names = Self.pathComponents(relativePath).dropLast()
-    while !names.isEmpty {
-      guard let (parent, name) = try? parent(of: names.joined(separator: "/")), unlinkat(parent.descriptor, name, AT_REMOVEDIR) == 0 else {
-        return
-      }
-      names.removeLast()
-    }
+    while names.count > count, rmdir(url.path + "/" + names.joined(separator: "/")) == 0 { names.removeLast() }
   }
 
   /// The bytes of a regular file, or nil when there is none at that path or it has more than `limit`.
