@@ -1,10 +1,10 @@
 import LogbookCore
 import SwiftUI
 
-/// One repository: its name and branch, and its files, history or branches.
+/// The details in the Repositories tab: the name and branch of a repository above its files, history and branches.
 struct RepositoryDetailView: View {
   let model: LogbookModel
-  @Bindable var browser: RepositoryBrowser
+  let browser: RepositoryBrowser
   let preferences: UserDefaults
   let repository: RepositoryEntry
   /// Nil when the repository couldn’t be read.
@@ -18,18 +18,11 @@ struct RepositoryDetailView: View {
       ) { if let checkout { BadgeRow(badges: RepositoryBadge.badges(for: checkout, in: repository)) } }
       Divider()
       if let checkout {
-        HStack {
-          Picker("View", selection: $browser.section) { ForEach(RepositoryBrowser.Section.allCases) { Text($0.rawValue).tag($0) } }
-            .pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityIdentifier("repository-section")
-          Spacer()
-          Text(checkoutCount).foregroundStyle(.secondary)
-        }.padding(.horizontal, 16).frame(height: 44)
-        Divider()
-        if let upstream = checkout.status.upstream, upstream.behind > 0 { newerCommits(upstream) }
-        content(checkout)
+        PlaceView(
+          model: model, browser: browser, preferences: preferences, repository: repository, place: .checkout(checkout),
+          sections: [.changes, .history, .branches], note: checkoutCount)
       } else {
-        ContentUnavailableView(repository.summary, systemImage: "folder.badge.questionmark", description: Text(explanation)).frame(
-          maxHeight: .infinity)
+        UnreadRepositoryView(repository: repository)
       }
     }.background(Color.detailBackground)
   }
@@ -41,6 +34,16 @@ struct RepositoryDetailView: View {
     case let count: "Main checkout and \(count) worktrees"
     }
   }
+}
+
+/// Why there is nothing to show of a repository.
+struct UnreadRepositoryView: View {
+  let repository: RepositoryEntry
+
+  var body: some View {
+    ContentUnavailableView(repository.summary, systemImage: "folder.badge.questionmark", description: Text(explanation)).frame(
+      maxHeight: .infinity)
+  }
 
   private var explanation: String {
     switch repository.status?.condition {
@@ -49,42 +52,91 @@ struct RepositoryDetailView: View {
     case .unreadable, .read: "Git couldn’t read \(repository.path.abbreviatedPath). The scan details say why."
     }
   }
+}
+
+/// The views of a checkout or a branch, one at a time.
+struct PlaceView: View {
+  let model: LogbookModel
+  @Bindable var browser: RepositoryBrowser
+  let preferences: UserDefaults
+  let repository: RepositoryEntry
+  let place: RepositoryPlace
+  /// Those that the tab it is in offers.
+  let sections: [RepositoryBrowser.Section]
+  var note = ""
+
+  private var defaultBranch: String? { repository.status?.defaultBranch }
+  private var offered: [RepositoryBrowser.Section] { place.sections(of: sections).filter { $0 != .comparison || defaultBranch != nil } }
+  /// The chosen one stays chosen while something is shown that doesn’t have it.
+  private var shown: RepositoryBrowser.Section { offered.contains(browser.section) ? browser.section : .history }
+
+  var body: some View {
+    VStack(spacing: 0) {
+      HStack {
+        Picker("View", selection: Binding(get: { shown }, set: { browser.section = $0 })) {
+          ForEach(offered) { Text($0.title(defaultBranch: defaultBranch)).tag($0) }
+        }.pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityIdentifier("repository-section")
+        Spacer()
+        Text(note).foregroundStyle(.secondary)
+      }.padding(.horizontal, 16).frame(height: 44)
+      Divider()
+      if let upstream = repository.upstream(of: place), upstream.behind > 0 { newerCommits(upstream) }
+      content
+    }
+  }
 
   private func newerCommits(_ upstream: CheckoutStatus.Upstream) -> some View {
-    HStack(spacing: 8) {
+    let here = place.checkout == nil ? "branch" : "checkout"
+    return HStack(spacing: 8) {
       Image(systemName: "arrow.down.circle")
       Text(
         upstream.behind == 1
-          ? "1 newer commit on \(upstream.name) is not in this checkout yet."
-          : "\(upstream.behind) newer commits on \(upstream.name) are not in this checkout yet.")
+          ? "1 newer commit on \(upstream.name) is not in this \(here) yet."
+          : "\(upstream.behind) newer commits on \(upstream.name) are not in this \(here) yet.")
       Spacer()
     }.font(.callout).foregroundStyle(.orange).padding(.horizontal, 16).frame(height: 32).background(Color.orange.opacity(0.12))
   }
 
-  @ViewBuilder private func content(_ checkout: CheckoutEntry) -> some View {
+  @ViewBuilder private var content: some View {
     let date = model.activityEvaluationDate
-    switch browser.section {
+    switch shown {
     case .changes:
-      if checkout.status.location != .inWorkspace {
+      if let checkout = place.checkout, checkout.status.location == .inWorkspace {
+        ChangesView(
+          browser: browser.uncommitted, source: .workingTree(checkout.id), heading: checkout.branchName, checkout: checkout,
+          workspaces: model.workspaces, revision: model.scanRevision, date: date, preferences: preferences)
+      } else {
         ContentUnavailableView(
-          checkout.summary(at: date), systemImage: "folder.badge.questionmark",
+          place.checkout?.summary(at: date) ?? "", systemImage: "folder.badge.questionmark",
           description: Text("Logbook only reads folders inside a workspace.")
         ).frame(maxHeight: .infinity)
-      } else if checkout.status.changes?.count == 0 {
-        ContentUnavailableView("Nothing to Commit", systemImage: "checkmark.circle", description: Text("Every change is committed.")).frame(
-          maxHeight: .infinity)
-      } else {
-        ChangesView(
-          browser: browser.uncommitted, source: .workingTree(checkout.id), checkout: checkout, workspaces: model.workspaces,
-          revision: model.scanRevision, date: date, preferences: preferences)
       }
     case .history:
       HistoryView(
-        browser: browser, repository: repository, checkout: checkout, workspaces: model.workspaces, revision: model.scanRevision,
-        date: date, preferences: preferences)
+        browser: browser, repository: repository, place: place, workspaces: model.workspaces, revision: model.scanRevision, date: date,
+        preferences: preferences)
     case .branches:
       BranchesView(browser: browser, repository: repository, workspaces: model.workspaces, revision: model.scanRevision, date: date)
+    case .comparison: comparison(at: date)
     }
+  }
+
+  @ViewBuilder private func comparison(at date: Date) -> some View {
+    if let defaultBranch, place.branchName != defaultBranch {
+      ChangesView(
+        browser: browser.compared, source: comparison(with: defaultBranch), heading: "Changed since \(defaultBranch)",
+        workspaces: model.workspaces, revision: model.scanRevision, date: date, preferences: preferences)
+    } else {
+      ContentUnavailableView(
+        "This Is \(defaultBranch ?? "the Default Branch")", systemImage: "arrow.triangle.branch",
+        description: Text("Choose another branch to see everything it changes.")
+      ).frame(maxHeight: .infinity)
+    }
+  }
+
+  private func comparison(with defaultBranch: String) -> ChangesBrowser.Source? {
+    guard let head = place.head, let path = repository.readablePath(preferring: place.id) else { return nil }
+    return .comparison(head, with: defaultBranch, at: path)
   }
 }
 
@@ -96,7 +148,7 @@ private struct BranchesView: View {
   let date: Date
 
   private struct Key: Equatable {
-    let subject: RepositoryBrowser.Subject?
+    let repository: String
     let revision: Int
   }
 
@@ -114,7 +166,7 @@ private struct BranchesView: View {
       } else {
         Color.clear
       }
-    }.frame(maxWidth: .infinity, maxHeight: .infinity).task(id: Key(subject: browser.subject, revision: revision)) {
+    }.frame(maxWidth: .infinity, maxHeight: .infinity).task(id: Key(repository: repository.id, revision: revision)) {
       await browser.loadBranches(of: repository, in: workspaces)
     }
   }
@@ -127,12 +179,12 @@ private struct BranchesView: View {
   }
 
   private func row(_ branch: Branch) -> some View {
-    let place = branch.isRemote ? nil : repository.checkouts.first { $0.status.branch == branch.name }
+    let place = repository.checkout(of: branch)
     return HStack(spacing: 12) {
       HStack(spacing: 6) {
         Image(systemName: branch.isRemote ? "cloud" : "arrow.triangle.branch").foregroundStyle(.secondary).frame(width: 18)
         Text(branch.name).fontWeight(place == nil ? .regular : .semibold).lineLimit(1).truncationMode(.middle)
-        if let upstream = repository.ownUpstream(of: branch) { BadgeRow(badges: RepositoryBadge.badges(for: upstream)) }
+        BadgeRow(badges: RepositoryBadge.badges(for: branch, in: repository))
       }.frame(width: 300, alignment: .leading)
       Text(branch.lastCommitSubject).foregroundStyle(.secondary).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
       Text(place.map { $0.id == repository.path ? "Main checkout" : $0.id.abbreviatedPath } ?? "").foregroundStyle(.secondary).lineLimit(1)

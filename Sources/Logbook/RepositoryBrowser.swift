@@ -7,11 +7,16 @@ import Observation
     case changes = "File Status"
     case history = "History"
     case branches = "Branches"
+    case comparison = "Comparison"
     var id: String { rawValue }
+
+    /// The comparison is named after what it compares with.
+    func title(defaultBranch: String?) -> String { self == .comparison ? "Against \(defaultBranch ?? "Default")" : rawValue }
   }
 
   struct Subject: Equatable, Sendable {
     let repository: String
+    /// Its path. For a branch without a checkout, what identifies the branch.
     let checkout: String
   }
 
@@ -22,9 +27,10 @@ import Observation
 
   let history = Loader<Subject, History>()
   let branches = Loader<Subject, [Branch]>()
-  /// The files of the row picked in the history, and of File Status.
+  /// The files of the row picked in the history, of File Status, and of the comparison with the default branch.
   let picked: ChangesBrowser
   let uncommitted: ChangesBrowser
+  let compared: ChangesBrowser
 
   private(set) var historyLimit = RepositoryBrowser.historyPage
   private let reader: RepositoryReader
@@ -34,6 +40,7 @@ import Observation
     self.reader = reader
     picked = ChangesBrowser(reader: reader)
     uncommitted = ChangesBrowser(reader: reader)
+    compared = ChangesBrowser(reader: reader)
   }
 
   /// Another repository starts from its own newest state; another checkout of the same one keeps the view.
@@ -45,11 +52,11 @@ import Observation
     pickedRow = nil
   }
 
-  func loadHistory(of repository: RepositoryEntry, in workspaces: [WorkspaceRoot]) async {
-    guard let subject, let path = repository.readablePath(preferring: subject.checkout) else { return history.clear() }
-    let (reader, tips, limit) = (reader, repository.historyTips, historyLimit)
+  func loadHistory(of place: RepositoryPlace, in repository: RepositoryEntry, workspaces: [WorkspaceRoot]) async {
+    guard let path = repository.readablePath(preferring: place.id) else { return history.clear() }
+    let (reader, tips, limit) = (reader, repository.historyTips(of: place), historyLimit)
     // Every checkout of a repository has the same history.
-    await history.load(Subject(repository: subject.repository, checkout: "")) {
+    await history.load(Subject(repository: repository.id, checkout: place.checkout == nil ? place.id : "")) {
       try reader.history(of: path, in: workspaces, tips: tips, limit: limit)
     }
   }
@@ -57,23 +64,38 @@ import Observation
   func showMoreHistory() { historyLimit += Self.historyPage }
 
   func loadBranches(of repository: RepositoryEntry, in workspaces: [WorkspaceRoot]) async {
-    guard let subject, let path = repository.readablePath(preferring: subject.checkout) else { return branches.clear() }
-    let reader = reader
-    await branches.load(Subject(repository: subject.repository, checkout: "")) { try reader.branches(at: path, in: workspaces) }
+    guard let path = repository.readablePath(preferring: repository.path) else { return branches.clear() }
+    let (reader, defaultBranch) = (reader, repository.status?.defaultBranch)
+    await branches.load(Subject(repository: repository.id, checkout: "")) {
+      try reader.branches(at: path, in: workspaces, defaultBranch: defaultBranch)
+    }
   }
 }
 
-/// The files of one commit or one working tree, and the difference in the one that is picked.
+/// The files something changed, and the difference in the one that is picked.
 @MainActor @Observable final class ChangesBrowser {
   enum Source: Hashable, Sendable {
     /// A commit, and the checkout to read it from.
     case commit(String, at: String)
     case workingTree(String)
+    /// What a commit has changed since it left the default branch.
+    case comparison(String, with: String, at: String)
+    case stash(Stash, at: String)
+
+    /// A commit and a stash never change, while a folder and the default branch move on.
+    var canChange: Bool {
+      switch self {
+      case .commit, .stash: false
+      case .workingTree, .comparison: true
+      }
+    }
   }
 
   struct Contents: Equatable, Sendable {
-    /// Nil for a working tree.
-    let commit: CommitDetails?
+    /// Only for a commit.
+    var commit: CommitDetails?
+    /// Only for a comparison: the commit it starts from.
+    var base: String?
     let files: [ChangedFile]
   }
 
@@ -107,18 +129,24 @@ import Observation
       case .commit(let commit, let path):
         let details = try reader.details(of: commit, at: path, in: workspaces)
         return Contents(commit: details, files: details.files)
-      case .workingTree(let path): return Contents(commit: nil, files: try reader.changes(at: path, in: workspaces))
+      case .workingTree(let path): return Contents(files: try reader.changes(at: path, in: workspaces))
+      case .comparison(let head, let defaultBranch, let path):
+        let comparison = try reader.comparison(of: head, with: defaultBranch, at: path, in: workspaces)
+        return Contents(base: comparison.base, files: comparison.files)
+      case .stash(let stash, let path): return Contents(files: try reader.files(of: stash, at: path, in: workspaces))
       }
     }
   }
 
   func loadDifference(in workspaces: [WorkspaceRoot]) async {
     guard let source = contents.subject, let file else { return difference.clear() }
-    let reader = reader
+    let (reader, base) = (reader, contents.value?.base)
     await difference.load(FileSubject(source: source, file: file.id)) {
       switch source {
       case .commit(let commit, let path): try reader.difference(of: file, in: commit, at: path, workspaces: workspaces)
       case .workingTree(let path): try reader.difference(of: file, at: path, in: workspaces)
+      case .comparison(let head, _, let path): try reader.difference(of: file, from: base ?? head, to: head, at: path, in: workspaces)
+      case .stash(let stash, let path): try reader.difference(of: file, in: stash, at: path, workspaces: workspaces)
       }
     }
   }

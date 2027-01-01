@@ -20,10 +20,11 @@ struct HistoryTable: Equatable {
   let graph: CommitGraph
   let hasMore: Bool
 
-  init(history: History, repository: RepositoryEntry) {
+  init(history: History, of place: RepositoryPlace, in repository: RepositoryEntry) {
     // A checkout whose commit isn’t loaded yet has nowhere for its line to go, and shows its changes under File Status.
     let commits = Set(history.commits.map(\.id))
-    let changed = repository.checkouts.compactMap { checkout -> Row? in
+    // What isn’t committed anywhere is no part of a single branch’s history.
+    let changed = (place.checkout == nil ? [] : repository.checkouts).compactMap { checkout -> Row? in
       guard let count = checkout.status.changes?.count, count > 0, !checkout.status.hasCommits || commits.contains(checkout.status.head)
       else { return nil }
       return .uncommitted(checkout, count: count)
@@ -44,9 +45,9 @@ struct HistoryTable: Equatable {
     hasMore = history.hasMore
   }
 
-  /// What to show before anything was picked: the newest state of `checkout`.
-  func initialRow(for checkout: CheckoutEntry) -> Row? {
-    rows.first { $0.id == Row.uncommittedID(checkout.id) } ?? rows.first { $0.id == checkout.status.head } ?? rows.first
+  /// What to show before anything was picked: the newest state of `place`.
+  func initialRow(for place: RepositoryPlace) -> Row? {
+    rows.first { $0.id == Row.uncommittedID(place.id) } ?? rows.first { $0.id == place.head } ?? rows.first
   }
 }
 

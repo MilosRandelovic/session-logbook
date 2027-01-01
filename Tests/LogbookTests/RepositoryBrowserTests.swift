@@ -26,6 +26,15 @@ private func repository(_ checkouts: [CheckoutEntry], defaultBranch: String? = "
     checkouts: checkouts)
 }
 
+private func branch(
+  _ name: String, isRemote: Bool = false, head: String = "b", upstream: CheckoutStatus.Upstream? = nil, aheadOfDefault: Int? = nil,
+  isMerged: Bool = false
+) -> Branch {
+  Branch(
+    name: name, isRemote: isRemote, head: head, upstream: upstream, lastCommitSubject: "", aheadOfDefault: aheadOfDefault,
+    isMerged: isMerged)
+}
+
 /// Each row as its lane, then its lines as edge lane, middle lane and colour: `1 a[0-0:0] b[0-1:0]`.
 private func drawing(_ graph: CommitGraph) -> [String] {
   let text: (_ lines: [CommitGraph.Line]) -> String = { lines in
@@ -91,7 +100,8 @@ final class HistoryTableTests: XCTestCase {
       checkout("/work/older", branch: "older", head: "not-loaded", changes: 2),
     ])
     let table = HistoryTable(
-      history: History(commits: [commit("f", ["m"]), commit("m", references: [main])], hasMore: true), repository: app)
+      history: History(commits: [commit("f", ["m"]), commit("m", references: [main])], hasMore: true), of: .checkout(app.checkouts[0]),
+      in: app)
     XCTAssertEqual(table.rows.map(\.id), ["uncommitted:/work/one", "f", "m"])
     guard case .uncommitted(let changed, let count) = table.rows[0], case .commit(_, let checkouts) = table.rows[1] else {
       return XCTFail("Unexpected rows")
@@ -101,16 +111,25 @@ final class HistoryTableTests: XCTestCase {
     XCTAssertEqual(checkouts.map(\.id), ["/work/one", "/work/clean", "/work/unknown"])
     XCTAssertEqual(table.graph.rows.map(\.lane), [1, 1, 0])
     XCTAssertTrue(table.hasMore)
-    XCTAssertEqual(table.initialRow(for: app.checkouts[1])?.id, "uncommitted:/work/one")
-    XCTAssertEqual(table.initialRow(for: app.checkouts[0])?.id, "m")
-    XCTAssertEqual(table.initialRow(for: app.checkouts[4])?.id, "uncommitted:/work/one")
+    XCTAssertEqual(table.initialRow(for: .checkout(app.checkouts[1]))?.id, "uncommitted:/work/one")
+    XCTAssertEqual(table.initialRow(for: .checkout(app.checkouts[0]))?.id, "m")
+    XCTAssertEqual(table.initialRow(for: .checkout(app.checkouts[4]))?.id, "uncommitted:/work/one")
+  }
+
+  func testTheHistoryOfABranchHasNoUncommittedChanges() {
+    let app = repository([checkout("/work/app", branch: "main", head: "m", changes: 2)])
+    let side = RepositoryPlace.branch(branch("side", head: "s"))
+    let table = HistoryTable(history: History(commits: [commit("s", ["m"]), commit("m", references: [main])]), of: side, in: app)
+    XCTAssertEqual(table.rows.map(\.id), ["s", "m"])
+    XCTAssertEqual(table.initialRow(for: side)?.id, "s")
+    XCTAssertEqual(app.historyTips(of: side), ["s"])
   }
 
   func testTheDefaultBranchHasTheFirstLane() {
     let lanes: (_ references: [Commit.Reference], _ checkouts: [CheckoutEntry], _ defaultBranch: String?) -> [Int] = {
       HistoryTable(
-        history: History(commits: [commit("f", ["b"]), commit("m", ["b"], references: $0), commit("b")]),
-        repository: repository($1, defaultBranch: $2)
+        history: History(commits: [commit("f", ["b"]), commit("m", ["b"], references: $0), commit("b")]), of: .checkout($1[0]),
+        in: repository($1, defaultBranch: $2)
       ).graph.rows.map(\.lane)
     }
     let feature = checkout("/work/app", branch: "feature", head: "f")
@@ -130,7 +149,7 @@ final class HistoryTableTests: XCTestCase {
 
   func testChangesInARepositoryWithoutCommitsHaveNoLine() {
     let empty = repository([checkout("/work/app", branch: "main", head: String(repeating: "0", count: 40), changes: 3)])
-    let table = HistoryTable(history: History(commits: []), repository: empty)
+    let table = HistoryTable(history: History(commits: []), of: .checkout(empty.checkouts[0]), in: empty)
     XCTAssertEqual(table.rows.map(\.id), ["uncommitted:/work/app"])
     XCTAssertEqual(drawing(table.graph), ["0:0 a[] b[]"])
   }
@@ -227,11 +246,8 @@ final class HistoryTableTests: XCTestCase {
     let app = try XCTUnwrap(model.repositories.first)
     let work = try XCTUnwrap(app.worktrees.first)
     let browser = RepositoryBrowser(reader: RepositoryReader(runtime: fixtureRuntime))
-    await browser.loadHistory(of: app, in: model.workspaces)
-    XCTAssertNil(browser.history.subject, "Nothing is read before a checkout is chosen")
-
     browser.show(work.id, of: app)
-    await browser.loadHistory(of: app, in: model.workspaces)
+    await browser.loadHistory(of: .checkout(work), in: app, workspaces: model.workspaces)
     await browser.loadBranches(of: app, in: model.workspaces)
     let history = try XCTUnwrap(browser.history.value)
     XCTAssertEqual(history.commits.map(\.id), [work.status.head])
@@ -262,6 +278,71 @@ final class HistoryTableTests: XCTestCase {
     XCTAssertNil(browser.uncommitted.difference.subject)
     await browser.uncommitted.load(nil, in: model.workspaces)
     XCTAssertNil(browser.uncommitted.contents.subject)
+  }
+
+  func testShowsTheHistoryOfABranchAndWhatItChanged() async throws {
+    let (model, root) = try await makeRepository()
+    let app = root.appendingPathComponent("app")
+    try runGit(["checkout", "-q", "side"], at: app)
+    try Data("new\n".utf8).write(to: app.appendingPathComponent("first"))
+    try runGit(["add", "first"], at: app)
+    try runGit(["commit", "-q", "-m", "On the side"], at: app)
+    try runGit(["checkout", "-q", "main"], at: app)
+    await model.rescan()
+    let repository = try XCTUnwrap(model.repositories.first)
+    let browser = RepositoryBrowser(reader: RepositoryReader(runtime: fixtureRuntime))
+    await browser.loadBranches(of: repository, in: model.workspaces)
+    let side = try XCTUnwrap(browser.branches.value?.first { $0.name == "side" })
+    XCTAssertEqual(side.aheadOfDefault, 1)
+    XCTAssertEqual(repository.place(of: side), .branch(side))
+
+    await browser.loadHistory(of: repository.place(of: side), in: repository, workspaces: model.workspaces)
+    XCTAssertEqual(browser.history.value?.commits.map(\.subject), ["On the side", "Initial commit"])
+    XCTAssertEqual(browser.history.subject?.checkout, side.id, "It must not stay on screen while the history of a checkout is read")
+    let main = try XCTUnwrap(repository.main)
+    await browser.loadHistory(of: .checkout(main), in: repository, workspaces: model.workspaces)
+    XCTAssertEqual(browser.history.value?.commits.map(\.subject), ["Initial commit"], "It is no part of what is checked out")
+
+    await browser.compared.load(.comparison(side.head, with: "main", at: repository.path), in: model.workspaces)
+    XCTAssertEqual(
+      browser.compared.contents.value,
+      .init(base: main.status.head, files: [ChangedFile(path: "first", kind: .added, lines: .init(added: 1, removed: 0))]))
+    await browser.compared.loadDifference(in: model.workspaces)
+    XCTAssertEqual(browser.compared.difference.value, .text([.init(heading: "", lines: [.init(kind: .added, text: "new", newNumber: 1)])]))
+  }
+
+  func testShowsWhatAStashHolds() async throws {
+    let (model, root) = try await makeRepository()
+    let app = root.appendingPathComponent("app")
+    try Data("new\n".utf8).write(to: app.appendingPathComponent("first"))
+    try runGit(["stash", "push", "-q", "--include-untracked"], at: app)
+    let reader = RepositoryReader(runtime: fixtureRuntime)
+    let stash = try XCTUnwrap(reader.stashes(at: app.path, in: model.workspaces).first)
+    let browser = ChangesBrowser(reader: reader)
+    await browser.load(.stash(stash, at: app.path), in: model.workspaces)
+    XCTAssertEqual(browser.contents.value?.files.map(\.path), ["first"])
+    await browser.loadDifference(in: model.workspaces)
+    XCTAssertEqual(browser.difference.value, .text([.init(heading: "", lines: [.init(kind: .added, text: "new", newNumber: 1)])]))
+  }
+
+  func testABranchIsShownThroughItsCheckout() {
+    let app = repository([checkout("/work/app", branch: "main", head: "m"), checkout("/work/one", branch: "one", head: "o", changes: 1)])
+    XCTAssertEqual(app.place(of: branch("one")), .checkout(app.checkouts[1]))
+    XCTAssertEqual(app.place(of: branch("one", isRemote: true)), .branch(branch("one", isRemote: true)))
+    let sections: [RepositoryBrowser.Section] = [.changes, .history, .comparison]
+    XCTAssertEqual(app.place(of: branch("one")).sections(of: sections), sections)
+    XCTAssertEqual(app.place(of: branch("two")).sections(of: sections), [.history, .comparison])
+  }
+
+  func testABranchSaysWhatIsLeftToDoWithIt() {
+    let app = repository([checkout("/work/app", branch: "main", head: "m")])
+    let badges = { (branch: Branch) in RepositoryBadge.badges(for: branch, in: app) }
+    XCTAssertEqual(badges(branch("a", aheadOfDefault: 2)), [.ahead(2, of: "main")])
+    XCTAssertEqual(badges(branch("a", aheadOfDefault: 0)), [])
+    XCTAssertEqual(badges(branch("a", aheadOfDefault: 2, isMerged: true)), [.merged])
+    XCTAssertEqual(
+      badges(branch("a", upstream: .init(name: "origin/a", ahead: 1, behind: 3))), [.ahead(1, of: "origin/a"), .behind(3, of: "origin/a")])
+    XCTAssertEqual(badges(branch("a", upstream: .init(name: "origin/main", behind: 3), aheadOfDefault: 1)), [.ahead(1, of: "main")])
   }
 
   func testAnotherRepositoryStartsOverAndAnotherCheckoutKeepsTheHistory() {

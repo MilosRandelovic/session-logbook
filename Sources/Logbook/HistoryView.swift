@@ -5,22 +5,22 @@ import SwiftUI
 struct HistoryView: View {
   let browser: RepositoryBrowser
   let repository: RepositoryEntry
-  let checkout: CheckoutEntry
+  let place: RepositoryPlace
   let workspaces: [WorkspaceRoot]
   let revision: Int
   let date: Date
   let preferences: UserDefaults
 
   private struct HistoryKey: Equatable {
-    let subject: RepositoryBrowser.Subject?
+    let repository: String
     let tips: [String]
     let limit: Int
     let revision: Int
   }
 
   var body: some View {
-    let table = browser.history.value.map { HistoryTable(history: $0, repository: repository) }
-    let row = table.flatMap { table in table.rows.first { $0.id == browser.pickedRow } ?? table.initialRow(for: checkout) }
+    let table = browser.history.value.map { HistoryTable(history: $0, of: place, in: repository) }
+    let row = table.flatMap { table in table.rows.first { $0.id == browser.pickedRow } ?? table.initialRow(for: place) }
     SplitLayout(axis: .vertical, name: "history", initialLength: 340, range: 140...1_200, preferences: preferences) {
       Group {
         if let failure = browser.history.failure {
@@ -37,22 +37,22 @@ struct HistoryView: View {
       }.frame(maxWidth: .infinity, maxHeight: .infinity)
     } second: {
       changes(of: row).frame(maxWidth: .infinity, maxHeight: .infinity)
-    }.task(id: HistoryKey(subject: browser.subject, tips: repository.historyTips, limit: browser.historyLimit, revision: revision)) {
-      await browser.loadHistory(of: repository, in: workspaces)
-    }
+    }.task(
+      id: HistoryKey(repository: repository.id, tips: repository.historyTips(of: place), limit: browser.historyLimit, revision: revision)
+    ) { await browser.loadHistory(of: place, in: repository, workspaces: workspaces) }
   }
 
   private func changes(of row: HistoryTable.Row?) -> some View {
     let source: ChangesBrowser.Source? =
       switch row {
       case .uncommitted(let checkout, _): .workingTree(checkout.id)
-      case .commit(let commit, _): repository.readablePath(preferring: checkout.id).map { .commit(commit.id, at: $0) }
+      case .commit(let commit, _): repository.readablePath(preferring: place.id).map { .commit(commit.id, at: $0) }
       case nil: nil
       }
     let changed: CheckoutEntry? = if case .uncommitted(let checkout, _) = row { checkout } else { nil }
     return ChangesView(
-      browser: browser.picked, source: source, checkout: changed, workspaces: workspaces, revision: revision, date: date,
-      preferences: preferences)
+      browser: browser.picked, source: source, heading: changed?.branchName ?? "", checkout: changed, workspaces: workspaces,
+      revision: revision, date: date, preferences: preferences)
   }
 }
 

@@ -2,12 +2,14 @@ import AppKit
 import LogbookCore
 import SwiftUI
 
-/// The files of a commit or a working tree, and what is different in the picked one.
+/// The files something changed, and what is different in the picked one.
 struct ChangesView: View {
   let browser: ChangesBrowser
   let source: ChangesBrowser.Source?
-  /// The checkout whose uncommitted changes these are. Nil for a commit.
-  let checkout: CheckoutEntry?
+  /// Above the files. A commit has its message there instead.
+  var heading = ""
+  /// The checkout whose uncommitted changes these are.
+  var checkout: CheckoutEntry?
   let workspaces: [WorkspaceRoot]
   let revision: Int
   let date: Date
@@ -21,20 +23,37 @@ struct ChangesView: View {
   private struct DifferenceKey: Equatable {
     let source: ChangesBrowser.Source?
     let file: ChangedFile?
+    let base: String?
     let revision: Int
   }
 
   var body: some View {
-    SplitLayout(axis: .horizontal, name: "files", initialLength: 300, range: 220...640, preferences: preferences) {
-      files.frame(maxWidth: .infinity, maxHeight: .infinity)
-    } second: {
-      difference.frame(maxWidth: .infinity, maxHeight: .infinity)
-    }.background(Color.detailBackground).task(id: ContentsKey(source: source, revision: source.followsFolder ? revision : 0)) {
+    Group {
+      if let contents = browser.contents.value, contents.files.isEmpty, contents.commit == nil {
+        nothing.frame(maxWidth: .infinity, maxHeight: .infinity)
+      } else {
+        SplitLayout(axis: .horizontal, name: "files", initialLength: 300, range: 220...640, preferences: preferences) {
+          files.frame(maxWidth: .infinity, maxHeight: .infinity)
+        } second: {
+          difference.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+      }
+    }.background(Color.detailBackground).task(id: ContentsKey(source: source, revision: source?.canChange == true ? revision : 0)) {
       await browser.load(source, in: workspaces)
     }.task(
       id: DifferenceKey(
-        source: browser.contents.subject, file: browser.file, revision: browser.contents.subject.followsFolder ? revision : 0)
+        source: browser.contents.subject, file: browser.file, base: browser.contents.value?.base,
+        revision: browser.contents.subject?.canChange == true ? revision : 0)
     ) { await browser.loadDifference(in: workspaces) }
+  }
+
+  @ViewBuilder private var nothing: some View {
+    if case .comparison(_, let defaultBranch, _) = browser.contents.subject {
+      ContentUnavailableView(
+        "No Changes", systemImage: "checkmark.circle", description: Text("\(defaultBranch) has everything that is committed here."))
+    } else {
+      ContentUnavailableView("Nothing to Commit", systemImage: "checkmark.circle", description: Text("Every change is committed."))
+    }
   }
 
   @ViewBuilder private var files: some View {
@@ -43,7 +62,7 @@ struct ChangesView: View {
     } else if let contents = browser.contents.value {
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 1) {
-          if let commit = contents.commit { CommitMessage(commit: commit, date: date) } else { workingTreeHeading(contents.files.count) }
+          if let commit = contents.commit { CommitMessage(commit: commit, date: date) } else { listHeading(contents.files.count) }
           ForEach(contents.files) { file in
             ChangedFileRow(file: file, isSelected: browser.file?.id == file.id) { browser.pickedFile = file.id }
           }
@@ -54,9 +73,9 @@ struct ChangesView: View {
     }
   }
 
-  private func workingTreeHeading(_ count: Int) -> some View {
+  private func listHeading(_ count: Int) -> some View {
     HStack {
-      Text(checkout?.branchName ?? "").fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
+      Text(heading).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
       Spacer()
       Text(count == 1 ? "1 file" : "\(count) files").foregroundStyle(.secondary)
     }.font(.callout).padding(.horizontal, 6).padding(.vertical, 6)
@@ -75,11 +94,6 @@ struct ChangesView: View {
       if let file = browser.file { DifferenceView(file: file, difference: browser.difference) } else { Color.clear }
     }
   }
-}
-
-private extension ChangesBrowser.Source? {
-  /// A commit never changes, while a folder has to be read again.
-  var followsFolder: Bool { if case .workingTree = self { true } else { false } }
 }
 
 private struct CommitMessage: View {

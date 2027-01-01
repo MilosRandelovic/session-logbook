@@ -129,6 +129,13 @@ enum RepositoryBadge: Equatable, Hashable {
     return badges
   }
 
+  static func badges(for branch: Branch, in repository: RepositoryEntry) -> [Self] {
+    if branch.isMerged { return [.merged] }
+    if let upstream = repository.ownUpstream(of: branch) { return badges(for: upstream) }
+    guard let ahead = branch.aheadOfDefault, ahead > 0, let name = repository.status?.defaultBranch else { return [] }
+    return [.ahead(ahead, of: name)]
+  }
+
   static func badges(for upstream: CheckoutStatus.Upstream) -> [Self] {
     if upstream.isGone { return [.upstreamGone(upstream.name)] }
     return (upstream.ahead > 0 ? [.ahead(upstream.ahead, of: upstream.name)] : [])
