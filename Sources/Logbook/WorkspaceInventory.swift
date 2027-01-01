@@ -15,11 +15,15 @@ struct WorkspaceInventory: Equatable, Sendable {
 
   var all = Contents()
   var byWorkspace: [String: Contents] = [:]
+  /// Every listed repository, in the configuration’s order.
+  var repositories: [RepositoryEntry] = []
+  var unlisted: [UnlistedRepository] = []
 
   init() {}
 
   init(
-    items: [WorkItem], workspaces: [WorkspaceRoot], discoveries: [DiscoveredWork], harnessActivity: [DetectedHarnessActivity], at date: Date
+    items: [WorkItem], workspaces: [WorkspaceRoot], discoveries: [DiscoveredWork], repositories: [RepositoryStatus] = [],
+    harnessActivity: [DetectedHarnessActivity], at date: Date
   ) {
     let reconciler = ActivityReconciler()
     let effective = reconciler.merge(
@@ -45,6 +49,45 @@ struct WorkspaceInventory: Equatable, Sendable {
       byWorkspace[workspace.id] = Contents(
         items: scopedItems.map { effective[$0] }, discoveries: indices.map { discoveries[$0] },
         unclaimed: indices.filter { unclaimed[$0] }.map { discoveries[$0] })
+    }
+    let statuses = Dictionary(repositories.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    let openClaims = Dictionary(grouping: effective.filter(\.status.isOpen)) { Data($0.branch.utf8) }
+    let sessions = Dictionary(grouping: harnessActivity.filter { $0.activityAt <= date }) {
+      $0.verifiedCheckout.map { canonicalWorkspacePath($0.path) }
+    }
+    self.repositories = workspaces.flatMap { workspace in
+      workspace.repositories.map { path in
+        let listed = RepositoryEntry(workspaceID: workspace.id, path: path)
+        guard let status = statuses[listed.id] else { return listed }
+        return RepositoryEntry(
+          workspaceID: workspace.id, path: path, status: status,
+          checkouts: status.checkouts.map { checkout in
+            let claims = checkout.branch.flatMap { openClaims[Data($0.utf8)] } ?? []
+            return CheckoutEntry(
+              status: checkout,
+              claims: claims.filter { reconciler.claimMatches($0, checkout: checkout, of: status, workspaces: workspaces) }.sorted {
+                $0.lastActivityAt > $1.lastActivityAt
+              }, detected: sessions[checkout.path]?.max { $0.activityAt < $1.activityAt })
+          })
+      }
+    }
+    unlisted = Self.unlisted(effective.filter(\.status.isOpen), in: workspaces, repositories: self.repositories)
+  }
+
+  /// Repositories that open claims name, inside a workspace but not listed there.
+  private static func unlisted(_ claims: [WorkItem], in workspaces: [WorkspaceRoot], repositories: [RepositoryEntry])
+    -> [UnlistedRepository]
+  {
+    let known = Set(repositories.flatMap { [$0.path] + $0.checkouts.map(\.status.path) })
+    let others = Dictionary(grouping: claims.filter { !known.contains(canonicalWorkspacePath($0.repositoryPath)) }) {
+      canonicalWorkspacePath($0.repositoryPath)
+    }
+    return others.sorted { $0.key < $1.key }.compactMap { path, claims in
+      // Of workspaces inside one another, the closest one is where it would be listed.
+      let owner = workspaces.filter { pathIsAssociatedWithWorkspace(path, workspace: $0) }.max { $0.path.utf8.count < $1.path.utf8.count }
+      // Until each listed repository has been read, this could be a worktree of one of them.
+      guard let owner, repositories.allSatisfy({ $0.workspaceID != owner.id || $0.status != nil }) else { return nil }
+      return UnlistedRepository(workspaceID: owner.id, path: path, claims: claims)
     }
   }
 

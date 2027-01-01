@@ -40,6 +40,17 @@ public struct ActivityReconciler: Sendable {
     claimMatches(item, discovery: discovery, grants: stableGrants(workspaces))
   }
 
+  /// The same rule for a checkout the repository list shows, which can be one without work of its own.
+  public func claimMatches(_ item: WorkItem, checkout: CheckoutStatus, of repository: RepositoryStatus, workspaces: [WorkspaceRoot]) -> Bool
+  {
+    guard let branch = checkout.branch else { return false }
+    return claimMatches(
+      item,
+      discovery: DiscoveredWork(
+        workspaceID: repository.workspaceID, repositoryPath: repository.path, repositoryName: repository.name, branch: branch,
+        worktreePath: checkout.path, lastCommitSubject: ""), workspaces: workspaces)
+  }
+
   private func claimMatches(_ item: WorkItem, discovery: DiscoveredWork, grants: [WorkspacePathGrant]) -> Bool {
     guard item.hasEligiblePaths, !discovery.isDetachedCheckout, Self.sameIdentity(item.branch, as: discovery.branch) else { return false }
     if let worktreePath = item.worktreePath {
@@ -80,7 +91,7 @@ public struct ActivityReconciler: Sendable {
   // Opaque claim identity follows SQLite's binary equality rather than canonical Unicode equivalence.
   public static func sameIdentity(_ identity: String, as other: String) -> Bool { identity.utf8.elementsEqual(other.utf8) }
 
-  static func canonicalHarness(_ harness: String) -> String {
+  public static func canonicalHarness(_ harness: String) -> String {
     switch harness.lowercased().replacingOccurrences(of: "_", with: "-") {
     case "claude", "claude-code", "claudecode": "claude-code"
     case "grok", "grok-build": "grok"

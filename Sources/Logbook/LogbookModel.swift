@@ -159,6 +159,9 @@ struct CleanupPresentation: Identifiable {
   private(set) var items: [WorkItem] = []
   private(set) var workspaces: [WorkspaceRoot] = []
   private(set) var discoveredWork: [DiscoveredWork] = []
+  private var repositoryStatuses: [RepositoryStatus] = []
+  var repositories: [RepositoryEntry] { inventory.repositories }
+  var unlistedRepositories: [UnlistedRepository] { inventory.unlisted }
   private(set) var detectedHarnessActivity: [DetectedHarnessActivity] = []
   private(set) var archivedThemes: Set<String> = []
   private(set) var checkoutAssociations: [String: CheckoutAssociation] = [:]
@@ -348,11 +351,13 @@ struct CleanupPresentation: Identifiable {
       guard request == storeRequest else { return }
       let applicable = ScanBasis(snapshot.workspaces) == lastScanBasis
       let discoveries = applicable ? discoveredWork : []
+      let statuses = applicable ? repositoryStatuses : []
       let activity = applicable ? detectedHarnessActivity : []
       let prepared = try await ownedBackgroundTask { [now, inventoryPrepared] in
         defer { inventoryPrepared?(.store) }
         return WorkspaceInventory(
-          items: snapshot.items, workspaces: snapshot.workspaces, discoveries: discoveries, harnessActivity: activity, at: now())
+          items: snapshot.items, workspaces: snapshot.workspaces, discoveries: discoveries, repositories: statuses,
+          harnessActivity: activity, at: now())
       }
       guard request == storeRequest, orderID == nil || orderID == workspaceOrderID else { return }
       try Task.checkCancellation()
@@ -404,6 +409,7 @@ struct CleanupPresentation: Identifiable {
       let roots = workspaces
       guard !roots.isEmpty else {
         discoveredWork = []
+        repositoryStatuses = []
         detectedHarnessActivity = []
         discoveryIssues = []
         lastDiscoveryAt = nil
@@ -457,7 +463,9 @@ struct CleanupPresentation: Identifiable {
         do {
           candidate = try await ownedBackgroundTask { [items, now, inventoryPrepared] in
             defer { inventoryPrepared?(.scan) }
-            return WorkspaceInventory(items: items, workspaces: roots, discoveries: scan.0.items, harnessActivity: scan.1.items, at: now())
+            return WorkspaceInventory(
+              items: items, workspaces: roots, discoveries: scan.0.items, repositories: scan.0.repositories, harnessActivity: scan.1.items,
+              at: now())
           }
         } catch { return }
         guard !Task.isCancelled else { return }
@@ -485,6 +493,7 @@ struct CleanupPresentation: Identifiable {
       inventory = prepared
       scanRevision += 1
       discoveredWork = scan.0.items
+      repositoryStatuses = scan.0.repositories
       detectedHarnessActivity = scan.1.items
       checkoutAssociations = scan.2
       associationItems = Dictionary(uniqueKeysWithValues: scannedItems.map { ($0.id, $0) })

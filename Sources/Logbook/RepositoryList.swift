@@ -1,0 +1,165 @@
+import Foundation
+import LogbookCore
+
+enum RepositoryStatusFilter: String, CaseIterable, Identifiable {
+  case all = "All"
+  case active = "Active"
+  case changed = "Changed"
+  case behind = "Behind"
+  case merged = "Merged"
+
+  var id: String { rawValue }
+
+  func includes(_ checkout: CheckoutEntry, at date: Date) -> Bool {
+    switch self {
+    case .all: true
+    case .active: checkout.isActive(at: date)
+    case .changed: (checkout.status.changes?.count ?? 0) > 0
+    case .behind: (checkout.status.upstream?.behind ?? 0) > 0
+    case .merged: checkout.status.isMerged
+    }
+  }
+}
+
+/// Which repositories the list shows and how, apart from their status. Kept between launches.
+struct RepositoryViewOptions: Codable, Equatable {
+  enum Worktrees: String, Codable, CaseIterable { case all, with, without }
+  enum CheckedOut: String, Codable, CaseIterable { case any, defaultBranch, otherBranch }
+  enum Remote: String, Codable, CaseIterable { case any, published, unpublished }
+  enum Order: String, Codable, CaseIterable { case name, lastCommit, mostBehind }
+  enum Agent: Codable, Equatable, Hashable {
+    case any
+    case none
+    /// By the name `ActivityReconciler.canonicalHarness` gives it.
+    case harness(String)
+  }
+
+  var worktrees = Worktrees.all
+  var showsWorktrees = true
+  /// By path, because a workspace keeps its folder when it is renamed.
+  var hiddenWorkspaces: Set<String> = []
+  var checkedOut = CheckedOut.any
+  var agent = Agent.any
+  var remote = Remote.any
+  var order = Order.name
+
+  /// The options that leave repositories out, each with a name for it and a way back.
+  var filters: [Filter] {
+    var filters: [Filter] = []
+    if worktrees != .all {
+      filters.append(Filter(name: worktrees == .with ? "With worktrees" : "Without worktrees") { $0.worktrees = .all })
+    }
+    if !hiddenWorkspaces.isEmpty { filters.append(Filter(name: "Some workspaces") { $0.hiddenWorkspaces = [] }) }
+    if checkedOut != .any {
+      filters.append(Filter(name: checkedOut == .defaultBranch ? "On default branch" : "Not on default branch") { $0.checkedOut = .any })
+    }
+    switch agent {
+    case .any: break
+    case .none: filters.append(Filter(name: "No agent") { $0.agent = .any })
+    case .harness(let name): filters.append(Filter(name: name.displayHarnessName) { $0.agent = .any })
+    }
+    if remote != .any { filters.append(Filter(name: remote == .published ? "Published" : "Not published") { $0.remote = .any }) }
+    return filters
+  }
+
+  struct Filter: Identifiable {
+    let name: String
+    let remove: (_ options: inout RepositoryViewOptions) -> Void
+    var id: String { name }
+  }
+
+  func includes(_ repository: RepositoryEntry) -> Bool {
+    let includesWorktrees =
+      switch worktrees {
+      case .all: true
+      case .with: !repository.worktrees.isEmpty
+      case .without: repository.worktrees.isEmpty
+      }
+    let isOnDefault = repository.main?.status.branch.map { $0 == repository.status?.defaultBranch } ?? false
+    let isPublished = repository.main?.status.upstream.map { !$0.isGone } ?? false
+    let agents = Set(repository.checkouts.compactMap(\.harness).map(ActivityReconciler.canonicalHarness))
+    let includesAgent =
+      switch agent {
+      case .any: true
+      case .none: agents.isEmpty
+      case .harness(let name): agents.contains(name)
+      }
+    return includesWorktrees && includesAgent && (checkedOut == .any || isOnDefault == (checkedOut == .defaultBranch))
+      && (remote == .any || isPublished == (remote == .published))
+  }
+
+  func isOrderedBefore(_ left: RepositoryEntry, _ right: RepositoryEntry) -> Bool {
+    switch order {
+    case .name: break
+    case .lastCommit:
+      let (leftDate, rightDate) = (left.lastCommitAt, right.lastCommitAt)
+      if leftDate != rightDate { return leftDate > rightDate }
+    case .mostBehind:
+      let (leftCount, rightCount) = (left.main?.status.upstream?.behind ?? 0, right.main?.status.upstream?.behind ?? 0)
+      if leftCount != rightCount { return leftCount > rightCount }
+    }
+    let comparison = left.name.localizedStandardCompare(right.name)
+    return comparison == .orderedSame ? left.path < right.path : comparison == .orderedAscending
+  }
+}
+
+extension RepositoryEntry { var lastCommitAt: Date { checkouts.compactMap(\.status.lastCommitAt).max() ?? .distantPast } }
+
+/// The sidebar’s content: the listed repositories grouped by workspace, with what the filters leave.
+struct RepositoryList: Equatable {
+  struct Row: Identifiable, Equatable {
+    let repository: RepositoryEntry
+    /// The worktrees to show under it. Fewer than it has when a filter leaves some out.
+    let worktrees: [CheckoutEntry]
+    var id: String { repository.id }
+  }
+
+  struct Section: Identifiable, Equatable {
+    let workspace: WorkspaceRoot
+    let rows: [Row]
+    let unlisted: [UnlistedRepository]
+    var id: String { workspace.id }
+    var behindCount: Int { rows.count { RepositoryStatusFilter.behind.includes($0.repository.checkouts, at: .distantPast) } }
+    var mergedCount: Int { rows.reduce(0) { $0 + $1.repository.checkouts.count(where: \.status.isMerged) } }
+  }
+
+  let sections: [Section]
+  var isEmpty: Bool { sections.allSatisfy { $0.rows.isEmpty && $0.unlisted.isEmpty } }
+
+  init(
+    workspaces: [WorkspaceRoot], repositories: [RepositoryEntry], unlisted: [UnlistedRepository] = [],
+    filter: RepositoryStatusFilter = .all, options: RepositoryViewOptions = RepositoryViewOptions(), search: String = "", at date: Date
+  ) {
+    let terms = search.split(whereSeparator: \.isWhitespace).map(String.init)
+    let found: (_ texts: [String?]) -> Bool = { texts in
+      terms.allSatisfy { term in texts.contains { $0?.localizedStandardContains(term) == true } }
+    }
+    let byWorkspace = Dictionary(grouping: repositories, by: \.workspaceID)
+    let unlistedByWorkspace = Dictionary(grouping: unlisted, by: \.workspaceID)
+    // A repository nobody has listed has no status to filter by.
+    let showsUnlisted = filter == .all && options.filters.allSatisfy { $0.name == "Some workspaces" }
+    sections = workspaces.filter { !options.hiddenWorkspaces.contains($0.path) }.map { workspace in
+      let rows = (byWorkspace[workspace.id] ?? []).filter(options.includes).compactMap { repository -> Row? in
+        let isFound = found([repository.name, repository.main?.status.branch])
+        let worktrees = repository.worktrees.filter {
+          filter.includes($0, at: date) && (isFound || found([repository.name, $0.status.branch]))
+        }
+        let isIncluded = isFound && (filter == .all || repository.main.map { filter.includes($0, at: date) } == true)
+        guard isIncluded || !worktrees.isEmpty else { return nil }
+        return Row(repository: repository, worktrees: options.showsWorktrees ? worktrees.sorted(by: Self.isOrderedBefore) : [])
+      }
+      return Section(
+        workspace: workspace, rows: rows.sorted { options.isOrderedBefore($0.repository, $1.repository) },
+        unlisted: showsUnlisted ? (unlistedByWorkspace[workspace.id] ?? []).filter { found([$0.name]) } : [])
+    }
+  }
+
+  private static func isOrderedBefore(_ left: CheckoutEntry, _ right: CheckoutEntry) -> Bool {
+    let comparison = (left.status.branch ?? "").localizedStandardCompare(right.status.branch ?? "")
+    return comparison == .orderedSame ? left.id < right.id : comparison == .orderedAscending
+  }
+}
+
+extension RepositoryStatusFilter {
+  func includes(_ checkouts: [CheckoutEntry], at date: Date) -> Bool { checkouts.contains { includes($0, at: date) } }
+}
