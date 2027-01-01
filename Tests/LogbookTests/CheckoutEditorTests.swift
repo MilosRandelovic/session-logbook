@@ -541,6 +541,17 @@ import XCTest
     XCTAssertEqual(try subjects(), ["Better", "Initial commit"])
   }
 
+  func testACommitOfAnUpstreamThatIsGoneCanBeAmended() {
+    let canAmend = { (upstream: CheckoutStatus.Upstream?, ahead: Int?) in
+      CheckoutStatus(path: "/a", branch: "side", head: "1", upstream: upstream, aheadOfDefault: ahead).canAmend
+    }
+    XCTAssertTrue(canAmend(.init(name: "origin/side", isGone: true), nil))
+    XCTAssertTrue(canAmend(.init(name: "origin/side", ahead: 1), nil))
+    XCTAssertFalse(canAmend(.init(name: "origin/side"), nil))
+    XCTAssertTrue(canAmend(nil, 1))
+    XCTAssertFalse(canAmend(nil, 0))
+  }
+
   func testSaysWhyACommitCannotBeUndoneWhenNothingIsLeftToCommit() async throws {
     await perform(.stage([try file("notes.txt")]))
     editor[work].message = "Add notes"
