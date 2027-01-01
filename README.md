@@ -38,7 +38,7 @@ A **workspace** is a folder and the repositories listed under it. A **theme** is
 - Persistent workspace ordering and removal
 - SQLite WAL storage designed for concurrent app and MCP-process access
 - Codex, Claude Code and Grok Build integrations with a bundled MCP server and activity hooks
-- A bundled writable MCP server for registration, updates, heartbeats, activity observation, handoffs, completion, and listing
+- A bundled writable MCP server with which agents register, update, hand over, complete and list their work, look up repositories and their rules, make worktrees, ask for reviews and answer them, and read how the checks went
 - Native app versioning and an About window
 
 ## Install
@@ -175,7 +175,7 @@ Nothing asks before it discards something, because it can be undone. What Git ig
 
 The buttons beside the name of a checkout exchange its commits. **Pull** takes what the branch's upstream has, **Push** sends your commits, and **Publish** does so for a branch that isn't on a remote yet. That includes a branch that follows one of another name, which usually is the one it was made from. Both send only the branch you see, and refuse when another one is checked out by then. **Update** brings a branch that isn't published up to date with the default branch. **Fetch** only looks at what the remotes have. Logbook never forces a push. When both sides have new commits, **Pull** shows how the two would be merged before it does anything.
 
-**Merge** merges another branch into the one that is checked out, rebases onto it, or stages its changes as one. The sheet first tries the merge without touching your files, and names the files that would conflict. A rebase that would conflict isn't started.
+**Merge** merges another branch into the one that is checked out, rebases onto it, or stages its changes as one. The sheet first tries the merge without touching your files, and names the files that would conflict. A rebase isn't started when it would conflict, and one that stops at a conflict all the same is cancelled, which leaves the branch as it was.
 
 Conflicts are listed first in **File Status**. Each shows both versions of every place to solve: take one, take both, or open the file in your editor and choose **Mark as Solved**. Once every file is solved, **Commit Merge** finishes. **Cancel Merge** asks first, because what you have solved by then is lost. Merges, cherry-picks and reverts that were begun elsewhere can be finished here too; a rebase can't, so finish it in the terminal.
 
