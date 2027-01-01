@@ -157,6 +157,9 @@ extension RepositoryWriter {
       guard try !isEndedByCommit(at: directory) else {
         throw LogbookError.invalid("Something is being merged here. Commit it or cancel it first.")
       }
+      guard try head(of: directory) != nil else {
+        throw LogbookError.invalid("There is no commit here yet, and a stash needs one to start from.")
+      }
       try refuseNewInPlaceOfDeleted(at: directory)
       let before = try resolve("refs/stash", at: directory)
       // Git clears away the new files by a pattern of its own.

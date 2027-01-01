@@ -1360,6 +1360,9 @@ final class RepositorySyncTests: XCTestCase {
     try fixture.write("new\n", to: "folder/new")
     try undo(stash())
     XCTAssertEqual(try status(), [" D folder/file", " D kept", "?? folder/new"])
+
+    try git("switch", "--quiet", "--orphan", "empty")
+    assertRefuses("There is no commit here yet", try stash())
   }
 
   func testAStashIsAppliedAndDeleted() throws {
