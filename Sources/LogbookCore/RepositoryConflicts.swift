@@ -235,7 +235,7 @@ extension RepositoryWriter {
   /// Something that cancelling would clear away although it isn’t part of what is unfinished.
   func otherWork(besides unfinished: UnfinishedMerge.Kind, at directory: OwnedDirectory) throws -> String? {
     var changed = try reader.changedPaths(["--cached"], at: directory)
-    let merged = { (tip: String) in try reader.paths(ofMerging: tip, into: "HEAD", at: directory) }
+    let merged = { (tip: String) in try paths(ofMerging: tip, into: "HEAD", at: directory) }
     let picked = { (commit: String) in
       let arguments = ["show", "-z", "--format=", "--name-only", "--no-renames", "--no-ext-diff"] + RepositoryReader.commitOptions
       return RepositoryContentsParser.exactPaths(try reader.git(arguments + [commit, "--"], at: directory))

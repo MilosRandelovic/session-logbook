@@ -11,6 +11,7 @@ public struct RepositoryWriter: Sendable {
     let arguments: [String]
     let input: Data?
     let timeout: TimeInterval
+    var storage: ObjectStorage?
   }
 
   var capture: @Sendable (_ command: Command) throws -> SubprocessOutput
@@ -28,6 +29,7 @@ public struct RepositoryWriter: Sendable {
       environment["GIT_CEILING_DIRECTORIES"] = command.directory.url.deletingLastPathComponent().path
       // An app that isn’t started from a terminal doesn’t know where the programs that hooks start are usually installed.
       environment["PATH"] = [environment["PATH"] ?? "/usr/bin:/bin", "/opt/homebrew/bin", "/usr/local/bin"].joined(separator: ":")
+      if let storage = command.storage { environment.merge(storage.environment) { $1 } }
       return try SubprocessCapture(runtime: runtime).run(
         executable: URL(fileURLWithPath: "/usr/bin/git"), arguments: Self.fixedArguments + command.arguments, timeout: command.timeout,
         maximumOutputBytes: 64 * 1_024 * 1_024, workingDirectoryDescriptor: command.directory.descriptor, standardInput: command.input,
@@ -383,9 +385,12 @@ public struct RepositoryWriter: Sendable {
     return result.standardOutput
   }
 
-  func run(_ arguments: [String], input: Data? = nil, at directory: OwnedDirectory, timeout: TimeInterval = longestTime) throws
-    -> SubprocessOutput
-  { try capture(Command(directory: directory, arguments: arguments, input: input, timeout: timeout)) }
+  func run(
+    _ arguments: [String], input: Data? = nil, at directory: OwnedDirectory, timeout: TimeInterval = longestTime,
+    storage: ObjectStorage? = nil
+  ) throws -> SubprocessOutput {
+    try capture(Command(directory: directory, arguments: arguments, input: input, timeout: timeout, storage: storage))
+  }
 
   func failure(_ result: SubprocessOutput, at directory: OwnedDirectory) -> LogbookError {
     // Git says on standard output that there is nothing to commit.

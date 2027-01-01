@@ -771,6 +771,8 @@ struct ObjectStorage: Sendable {
   let folder: URL
   /// The objects of the repository.
   let existing: String
+
+  var environment: [String: String] { ["GIT_OBJECT_DIRECTORY": folder.path, "GIT_ALTERNATE_OBJECT_DIRECTORIES": existing] }
 }
 
 // Paths retain the established normalization policy; opaque Git branch bytes do not use String's canonical equality.

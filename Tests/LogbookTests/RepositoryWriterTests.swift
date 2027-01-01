@@ -742,7 +742,7 @@ final class RepositoryWriterTests: XCTestCase {
   }
 
   func testADiscardedFileWithAFilterOfTheUsersComesBack() throws {
-    let writer = try writer(configuration: "[filter \"upper\"]\n  clean = tr a-z A-Z\n  smudge = tr A-Z a-z\n")
+    let writer = try fixture.writer(configuration: "[filter \"upper\"]\n  clean = tr a-z A-Z\n  smudge = tr A-Z a-z\n")
     let place = fixture.place
     try fixture.write("file filter=upper\n", to: ".gitattributes")
     try fixture.write("old\n", to: "file")
@@ -763,22 +763,8 @@ final class RepositoryWriterTests: XCTestCase {
     XCTAssertEqual(fixture.text("README.md"), "new\n")
   }
 
-  /// As for a user who has this in their own configuration.
-  private func writer(configuration: String) throws -> RepositoryWriter {
-    let home = fixture.root.appendingPathComponent("home")
-    try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-    try Data(configuration.utf8).write(to: home.appendingPathComponent(".gitconfig"))
-    var environment = fixtureRuntime.environment
-    environment["GIT_CONFIG_GLOBAL"] = nil
-    environment["HOME"] = home.path
-    return RepositoryWriter(
-      runtime: LogbookRuntime(
-        now: fixtureRuntime.now, monotonicNow: fixtureRuntime.monotonicNow, wait: fixtureRuntime.wait, sleep: fixtureRuntime.sleep,
-        environment: environment))
-  }
-
   func testTheUsersOwnConfigurationCounts() throws {
-    let writer = try writer(configuration: "[user]\n  name = From Home\n  email = home@example.com\n")
+    let writer = try fixture.writer(configuration: "[user]\n  name = From Home\n  email = home@example.com\n")
     for key in ["user.name", "user.email"] { try runGit(["config", "--unset", key], at: fixture.repository) }
     try fixture.write("changed\n", to: "README.md")
     _ = try fixture.stage("README.md")
@@ -796,7 +782,7 @@ final class RepositoryWriterTests: XCTestCase {
     let move = { (writer: RepositoryWriter) in
       try writer.moveLines([0, 1], of: hunk, in: file, at: self.fixture.place.path, in: self.fixture.place.workspaces)
     }
-    let writer = try writer(configuration: "[filter \"upper\"]\n  clean = tr a-z A-Z\n")
+    let writer = try fixture.writer(configuration: "[filter \"upper\"]\n  clean = tr a-z A-Z\n")
     assertRefuses("file goes through the filter “upper”", try move(writer))
     _ = try writer.stage([file], at: fixture.place.path, in: fixture.place.workspaces)
     XCTAssertEqual(fixture.staged("file"), lines(1...9, changing: [1: "ONE", 9: "NINE"]))

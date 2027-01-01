@@ -232,12 +232,12 @@ extension RepositoryWriter {
 
   private func refuseFilesInTheWay(ofApplying stash: String, at directory: OwnedDirectory) throws {
     try refuseFilesInTheWay(ofChangesIn: [stash + "^1", stash], at: directory)
-    let paths: Set<Data>
-    do { paths = try reader.pathsWritten(merging: stash, into: "HEAD", since: stash + "^1", at: directory) } catch is LogbookError {
-      // Git before 2.40 can’t try a merge since a given commit. What could be in the way then needs a folder that was renamed.
+    let files: Set<Data>
+    do { files = try pathsWritten(merging: stash, into: "HEAD", since: stash + "^1", at: directory) } catch is CannotTryMerge {
+      // What could still be in the way needs a folder that was renamed.
       return
     }
-    try refuseFilesInTheWay(of: paths, at: directory)
+    try refuseFilesInTheWay(of: files, at: directory)
   }
 
   /// The files it has changes of, staged or not, and those that were new to Git.

@@ -491,6 +491,43 @@ final class RepositorySyncTests: XCTestCase {
     XCTAssertEqual(text("new/secret"), "mine\n")
   }
 
+  func testTheUsersOwnSettingsDecideWhichFilesAMergeWrites() throws {
+    for name in ["a", "b", "c"] { try fixture.write("\(name)\n", to: "old/\(name)") }
+    try fixture.write("1\n2\n3\n4\n", to: "secret")
+    try fixture.commit("Before")
+    try git("switch", "--quiet", "--create", "side")
+    try fixture.write("theirs\n", to: "old/secret")
+    try fixture.write("1\n2\n3\nfour\n", to: "secret")
+    try fixture.commit("Change the secrets")
+    try git("switch", "--quiet", "main")
+    try git("mv", "old", "new")
+    try git("mv", "secret", "example")
+    try fixture.write("secret\n", to: ".git/info/exclude")
+    try fixture.commit("Rename the folder and the file")
+    try fixture.write("mine\n", to: "old/secret")
+
+    let merge = { (writer: RepositoryWriter, method: MergeMethod) in
+      try writer.merge(.init(name: "side"), by: method, at: self.place.path, in: self.place.workspaces)
+    }
+    let withoutFolders = try fixture.writer(configuration: "[merge]\n  directoryRenames = false\n")
+    for method in [MergeMethod.merge, .squash] { assertRefuses("old/secret isn’t in Git", try merge(withoutFolders, method)) }
+    try FileManager.default.removeItem(at: fixture.repository.appendingPathComponent("old"))
+    try fixture.write("mine\n", to: "secret")
+    let withoutRenames = try fixture.writer(configuration: "[merge]\n  renames = false\n")
+    for method in [MergeMethod.merge, .squash] { assertRefuses("secret isn’t in Git", try merge(withoutRenames, method)) }
+    XCTAssertEqual(text("secret"), "mine\n")
+
+    try FileManager.default.removeItem(at: fixture.repository.appendingPathComponent("secret"))
+    XCTAssertEqual(try merge(withoutRenames, .merge), .conflicts)
+    try withoutRenames.cancel(XCTUnwrap(unfinished()), at: place.path, in: place.workspaces)
+    XCTAssertEqual(try status(), [], "All of it was a part of the merge")
+
+    for name in ["secret", "old/secret"] { try fixture.write("mine\n", to: name) }
+    _ = try merged("side")
+    XCTAssertEqual(text("example"), "1\n2\n3\nfour\n")
+    for name in ["secret", "old/secret"] { XCTAssertEqual(text(name), "mine\n") }
+  }
+
   func testTheFolderOfASubmoduleIsNotInTheWay() throws {
     try git("branch", "without")
     try git("-c", "protocol.file.allow=always", "submodule", "--quiet", "add", server.path, "module")
@@ -1195,6 +1232,20 @@ final class RepositorySyncTests: XCTestCase {
     try touch(3)
     try cancel(XCTUnwrap(unfinished()))
     XCTAssertEqual(text("other"), "main\n")
+    XCTAssertEqual(try status(), [])
+  }
+
+  func testAStashThatCanNotBeTriedFirstIsOnlyAppliedWhenGitIsTooOldForIt() throws {
+    try fixture.write("aside\n", to: "README.md")
+    _ = try stash()
+    let apply = { (status: Int32) in
+      try self.writer.answering { $0[0] == "merge-tree" ? status : nil }.apply(
+        self.stashes()[0], deleting: false, at: self.place.path, in: self.place.workspaces)
+    }
+    assertRefuses("told to fail", try apply(128))
+    XCTAssertEqual(text("README.md"), "initial\n")
+    XCTAssertEqual(try apply(129), .applied)
+    XCTAssertEqual(text("README.md"), "aside\n")
   }
 
   func testWhatAStashCouldNotBringBackIsNotPutAside() throws {

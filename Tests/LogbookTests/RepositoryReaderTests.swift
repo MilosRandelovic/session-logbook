@@ -3,7 +3,33 @@ import XCTest
 
 @testable import LogbookCore
 
+extension RepositoryWriter {
+  /// Git doesn’t run for the arguments that `status` has an answer for.
+  func answering(_ status: @escaping @Sendable (_ arguments: [String]) -> Int32?) -> RepositoryWriter {
+    var writer = self
+    writer.capture = { [capture] command in
+      guard let status = status(command.arguments) else { return try capture(command) }
+      return SubprocessOutput(status: status, standardOutput: Data(), standardError: Data("told to fail".utf8))
+    }
+    return writer
+  }
+}
+
 struct ReaderFixture {
+  /// As for a user who has this in their own configuration.
+  func writer(configuration: String) throws -> RepositoryWriter {
+    let home = root.appendingPathComponent("home")
+    try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+    try Data(configuration.utf8).write(to: home.appendingPathComponent(".gitconfig"))
+    var environment = fixtureRuntime.environment
+    environment["GIT_CONFIG_GLOBAL"] = nil
+    environment["HOME"] = home.path
+    return RepositoryWriter(
+      runtime: LogbookRuntime(
+        now: fixtureRuntime.now, monotonicNow: fixtureRuntime.monotonicNow, wait: fixtureRuntime.wait, sleep: fixtureRuntime.sleep,
+        environment: environment))
+  }
+
   let root: URL
   let repository: URL
   let workspace: WorkspaceRoot

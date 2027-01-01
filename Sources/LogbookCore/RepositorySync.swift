@@ -143,7 +143,7 @@ extension RepositoryWriter {
         throw LogbookError.invalid("Something is staged already. Commit it or unstage it first.")
       }
       let current = try self.branch(of: directory)
-      if method != .rebase { try refuseFilesInTheWay(of: reader.pathsWritten(merging: tip, into: head, at: directory), at: directory) }
+      if method != .rebase { try refuseFilesInTheWay(of: pathsWritten(merging: tip, into: head, at: directory), at: directory) }
       switch method {
       case .merge:
         // The message is made from the short name, which can also be that of something else, such as a tag.
@@ -183,7 +183,7 @@ extension RepositoryWriter {
     // A commit can add a file that a later one removes again, and that Git ignores since.
     let paths = ["log", "-z", "--format=", "--name-only", "--no-renames", "--no-ext-diff", "--no-show-signature", head, "^" + tip, "--"]
     try refuseFilesInTheWay(of: RepositoryContentsParser.exactPaths(git(paths, at: directory)), at: directory)
-    try refuseFilesInTheWay(of: reader.pathsWritten(merging: head, into: tip, at: directory), at: directory)
+    try refuseFilesInTheWay(of: pathsWritten(merging: head, into: tip, at: directory), at: directory)
     // The user can have Git move the other branches in between along, which undoing this wouldn’t move back.
     let result = try run(["-c", "rebase.updateRefs=false", "rebase", "--quiet", "--no-autosquash", tip], at: directory)
     guard result.status != 0 else { return }
