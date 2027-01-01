@@ -5,16 +5,18 @@ import SwiftUI
 struct RepositoriesView: View {
   let model: LogbookModel
   let browser: RepositoryBrowser
+  let editor: CheckoutEditor
   let open: (_ repository: RepositoryEntry, _ checkout: String) -> Void
   private let preferences: UserDefaults
   @AppStorage private var storedSidebar: Data
 
   init(
-    model: LogbookModel, browser: RepositoryBrowser, preferences: UserDefaults,
+    model: LogbookModel, browser: RepositoryBrowser, editor: CheckoutEditor, preferences: UserDefaults,
     open: @escaping (_ repository: RepositoryEntry, _ checkout: String) -> Void
   ) {
     self.model = model
     self.browser = browser
+    self.editor = editor
     self.open = open
     self.preferences = preferences
     self._storedSidebar = AppStorage(wrappedValue: Data(), "repositorySidebar", store: preferences)
@@ -37,7 +39,7 @@ struct RepositoriesView: View {
     } detail: {
       if let chosen {
         RepositoryDetailView(
-          model: model, browser: browser, preferences: preferences, repository: chosen,
+          model: model, browser: browser, editor: editor, preferences: preferences, repository: chosen,
           checkout: chosen.checkouts.first { $0.id == shown?.place }, open: { open(chosen, shown?.place ?? chosen.path) })
       } else {
         ContentUnavailableView(

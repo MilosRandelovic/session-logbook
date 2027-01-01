@@ -12,14 +12,18 @@ package struct ContentView: View {
   @Environment(\.openWindow) private var openWindow
   @Environment(\.openSettings) private var openSettings
 
-  package init(model: LogbookModel, preferences: UserDefaults, reader: RepositoryReader, tab: WindowTab = .repositories) {
-    self.init(model: model, preferences: preferences, tabs: OpenedTabs(reader: reader, preferences: preferences, selection: tab))
+  package init(
+    model: LogbookModel, preferences: UserDefaults, reader: RepositoryReader, writer: RepositoryWriter, tab: WindowTab = .repositories
+  ) {
+    self.init(
+      model: model, preferences: preferences, tabs: OpenedTabs(reader: reader, writer: writer, preferences: preferences, selection: tab))
   }
 
   init(model: LogbookModel, preferences: UserDefaults, tabs: OpenedTabs) {
     self.model = model
     self.preferences = preferences
     self._tabs = State(initialValue: tabs)
+    tabs.editor.changed = { [weak model] in model?.rescanAfterChange() }
   }
 
   package var body: some View {
@@ -28,11 +32,12 @@ package struct ContentView: View {
         tabs: tabs, workspaces: model.workspaces, repositories: model.repositories, isFullScreen: isFullScreen,
         search: { isSearching.toggle() })
       switch tabs.current(in: model.repositories) {
-      case .repositories: RepositoriesView(model: model, browser: tabs.browser, preferences: preferences) { tabs.open($0, at: $1) }
+      case .repositories:
+        RepositoriesView(model: model, browser: tabs.browser, editor: tabs.editor, preferences: preferences) { tabs.open($0, at: $1) }
       case .activity: ActivityView(model: model, preferences: preferences, collapsed: $collapsed) { tabs.open($0, showing: $1) }
       case .repository(let id):
         if let (tab, repository) = tabs.listed(in: model.repositories).first(where: { $0.tab.id == id }) {
-          RepositoryTabView(model: model, tab: tab, repository: repository, preferences: preferences).id(id)
+          RepositoryTabView(model: model, tab: tab, editor: tabs.editor, repository: repository, preferences: preferences).id(id)
         }
       }
     }.accessibilityHidden(isSearching).overlay { if isSearching { SearchPanel(model: model, choose: choose) { isSearching = false } } }

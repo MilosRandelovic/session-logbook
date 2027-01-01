@@ -267,7 +267,10 @@ import XCTest
     self.store = store
     let empty = makeModel()
     await empty.refresh()
-    window = HostedView(ContentView(model: empty, preferences: preferences, reader: RepositoryReader(runtime: fixtureRuntime)))
+    window = HostedView(
+      ContentView(
+        model: empty, preferences: preferences, reader: RepositoryReader(runtime: fixtureRuntime),
+        writer: RepositoryWriter(runtime: fixtureRuntime)))
     try await window.waitFor("No Workspaces")
     try Data("version: 1\nworkspaces: nope\n".utf8).write(to: store.fixtureConfiguration.fileURL)
     await empty.refresh()

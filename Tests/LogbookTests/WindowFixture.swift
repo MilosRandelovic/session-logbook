@@ -7,7 +7,9 @@ import XCTest
 
 /// The whole window with the Activity tab in front.
 @MainActor func activityWindow(model: LogbookModel, preferences: UserDefaults) -> ContentView {
-  ContentView(model: model, preferences: preferences, reader: RepositoryReader(runtime: fixtureRuntime), tab: .activity)
+  ContentView(
+    model: model, preferences: preferences, reader: RepositoryReader(runtime: fixtureRuntime),
+    writer: RepositoryWriter(runtime: fixtureRuntime), tab: .activity)
 }
 
 @MainActor func activityView(model: LogbookModel, preferences: UserDefaults) -> ActivityView {
@@ -280,7 +282,7 @@ import XCTest
 
   /// Afterwards the window refreshes the model itself, so a test makes its changes before.
   func open(reader: RepositoryReader = RepositoryReader(runtime: fixtureRuntime)) {
-    tabs = OpenedTabs(reader: reader, preferences: preferences)
+    tabs = OpenedTabs(reader: reader, writer: RepositoryWriter(runtime: fixtureRuntime), preferences: preferences)
     window = HostedView(ContentView(model: model, preferences: preferences, tabs: tabs))
   }
 }

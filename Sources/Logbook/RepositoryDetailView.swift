@@ -6,6 +6,7 @@ import SwiftUI
 struct RepositoryDetailView: View {
   let model: LogbookModel
   let browser: RepositoryBrowser
+  let editor: CheckoutEditor
   let preferences: UserDefaults
   let repository: RepositoryEntry
   /// Nil when the repository couldn’t be read.
@@ -27,8 +28,8 @@ struct RepositoryDetailView: View {
       Divider()
       if let checkout {
         PlaceView(
-          model: model, browser: browser, preferences: preferences, repository: repository, place: .checkout(checkout), isInOwnTab: false,
-          note: checkoutCount)
+          model: model, browser: browser, editor: editor, preferences: preferences, repository: repository, place: .checkout(checkout),
+          isInOwnTab: false, note: checkoutCount)
       } else {
         UnreadRepositoryView(repository: repository)
       }
@@ -81,6 +82,7 @@ struct UnreadRepositoryView: View {
 struct PlaceView: View {
   let model: LogbookModel
   @Bindable var browser: RepositoryBrowser
+  let editor: CheckoutEditor
   let preferences: UserDefaults
   let repository: RepositoryEntry
   let place: RepositoryPlace
@@ -124,8 +126,8 @@ struct PlaceView: View {
     case .changes:
       if let checkout = place.checkout, checkout.status.location == .inWorkspace {
         ChangesView(
-          browser: browser.uncommitted, source: .workingTree(checkout.id), checkout: checkout,
-          workspaces: model.workspaces, revision: model.scanRevision, date: date, preferences: preferences)
+          browser: browser.uncommitted, source: .workingTree(checkout.id), checkout: checkout, editor: editor, workspaces: model.workspaces,
+          revision: model.scanRevision, date: date, preferences: preferences)
       } else {
         ContentUnavailableView(
           place.checkout?.summary(at: date) ?? "", systemImage: "folder.badge.questionmark",

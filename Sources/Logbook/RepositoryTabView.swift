@@ -5,6 +5,7 @@ import SwiftUI
 struct RepositoryTabView: View {
   let model: LogbookModel
   let tab: RepositoryTab
+  let editor: CheckoutEditor
   let repository: RepositoryEntry
   private let preferences: UserDefaults
   @AppStorage private var storedSections: Data
@@ -14,9 +15,10 @@ struct RepositoryTabView: View {
     let defaultBranch: String?
   }
 
-  init(model: LogbookModel, tab: RepositoryTab, repository: RepositoryEntry, preferences: UserDefaults) {
+  init(model: LogbookModel, tab: RepositoryTab, editor: CheckoutEditor, repository: RepositoryEntry, preferences: UserDefaults) {
     self.model = model
     self.tab = tab
+    self.editor = editor
     self.repository = repository
     self.preferences = preferences
     self._storedSections = AppStorage(wrappedValue: Data(), "repositoryTabSections", store: preferences)
@@ -51,7 +53,9 @@ struct RepositoryTabView: View {
           if let checkout = place.checkout { CleanUpButton(model: model, checkout: checkout, repository: repository) }
         }
         Divider()
-        PlaceView(model: model, browser: tab.browser, preferences: preferences, repository: repository, place: place, isInOwnTab: true)
+        PlaceView(
+          model: model, browser: tab.browser, editor: editor, preferences: preferences, repository: repository, place: place,
+          isInOwnTab: true)
       case .session(let session):
         SessionView(session: session, repository: repository, date: date) { tab.show(.checkout($0), in: repository) }
       case .stash(let stash):

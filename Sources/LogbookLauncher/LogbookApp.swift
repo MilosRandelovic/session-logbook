@@ -62,6 +62,7 @@ import SwiftUI
     } else {
       ContentView(
         model: model, preferences: LiveDependencies.preferences, reader: LiveDependencies.repositoryReader,
+        writer: LiveDependencies.repositoryWriter,
         tab: ["LOGBOOK_SNAPSHOT_LENS", "LOGBOOK_SNAPSHOT_SEARCH"].contains { ProcessInfo.processInfo.environment[$0] != nil }
           ? .activity : .repositories
       ).frame(minWidth: 900, minHeight: 560).background(DevelopmentWindowSnapshotter()).onAppear {
@@ -76,9 +77,12 @@ import SwiftUI
       }
     }
     #else
-    ContentView(model: model, preferences: LiveDependencies.preferences, reader: LiveDependencies.repositoryReader).frame(
-      minWidth: 900, minHeight: 560
-    ).onAppear { if !didOfferHarnessIntegrations { showIntegrationOnboarding = true } }.sheet(isPresented: $showIntegrationOnboarding) {
+    ContentView(
+      model: model, preferences: LiveDependencies.preferences, reader: LiveDependencies.repositoryReader,
+      writer: LiveDependencies.repositoryWriter
+    ).frame(minWidth: 900, minHeight: 560).onAppear { if !didOfferHarnessIntegrations { showIntegrationOnboarding = true } }.sheet(
+      isPresented: $showIntegrationOnboarding
+    ) {
       HarnessOnboardingView(model: integrations) {
         didOfferHarnessIntegrations = true
         showIntegrationOnboarding = false

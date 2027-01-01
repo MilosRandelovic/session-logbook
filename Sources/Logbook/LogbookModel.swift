@@ -184,6 +184,7 @@ struct CleanupPresentation: Identifiable {
   private(set) var lastDiscoveryAt: Date?
   private var scanPersistenceError: String?
   private var lastScanBasis: ScanBasis?
+  @ObservationIgnored private var hasChangedDuringScan = false
   enum InventorySource { case store, scan }
   @ObservationIgnored var inventoryPrepared: (@Sendable (InventorySource) -> Void)?
   @ObservationIgnored var beforeScanPublication: (() -> Void)?
@@ -375,11 +376,15 @@ struct CleanupPresentation: Identifiable {
     }
   }
 
+  /// Scans after the user changed a repository here. A scan that is under way can have read it before that, so another one follows.
+  func rescanAfterChange() { if isDiscovering { hasChangedDuringScan = true } else { startAction { [self] in await rescan() } } }
+
   func rescan() async {
     guard !isDiscovering else { return }
     isDiscovering = true
     defer { isDiscovering = false }
     scanLoop: while !Task.isCancelled {
+      hasChangedDuringScan = false
       let roots = workspaces
       guard !roots.isEmpty else {
         discoveredWork = []
@@ -474,7 +479,7 @@ struct CleanupPresentation: Identifiable {
       discoveryIssues = scan.0.issues + scan.1.issues
       lastDiscoveryAt = now()
       lastScanBasis = scannedBasis
-      return
+      guard hasChangedDuringScan else { return }
     }
   }
 

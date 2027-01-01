@@ -51,6 +51,7 @@ package enum LiveDependencies {
   }
 
   package static var repositoryReader: RepositoryReader { RepositoryReader(runtime: runtime) }
+  package static var repositoryWriter: RepositoryWriter { RepositoryWriter(runtime: runtime) }
 
   @MainActor package static func makeModel() -> LogbookModel {
     let runtime = runtime

@@ -12,6 +12,7 @@ package enum WindowTab: Hashable {
 @MainActor @Observable final class OpenedTabs {
   var selection: WindowTab
   let browser: RepositoryBrowser
+  let editor: CheckoutEditor
   /// One that was opened from outside the window, until it is found.
   var folder: URL?
   private(set) var repositories: [RepositoryTab]
@@ -19,11 +20,12 @@ package enum WindowTab: Hashable {
   private let preferences: UserDefaults
   private static let key = "openedRepositories"
 
-  init(reader: RepositoryReader, preferences: UserDefaults, selection: WindowTab = .repositories) {
+  init(reader: RepositoryReader, writer: RepositoryWriter, preferences: UserDefaults, selection: WindowTab = .repositories) {
     self.reader = reader
     self.preferences = preferences
     self.selection = selection
     browser = RepositoryBrowser(reader: reader)
+    editor = CheckoutEditor(reader: reader, writer: writer)
     repositories = (preferences.stringArray(forKey: Self.key) ?? []).map { RepositoryTab(id: $0, reader: reader) }
   }
 

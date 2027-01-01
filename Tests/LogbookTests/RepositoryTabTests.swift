@@ -140,7 +140,10 @@ final class SessionActivityTests: XCTestCase {
     preferences = try XCTUnwrap(UserDefaults(suiteName: directory.appendingPathComponent("preferences").path))
   }
 
-  private func makeTabs() -> OpenedTabs { OpenedTabs(reader: RepositoryReader(runtime: fixtureRuntime), preferences: preferences) }
+  private func makeTabs() -> OpenedTabs {
+    OpenedTabs(
+      reader: RepositoryReader(runtime: fixtureRuntime), writer: RepositoryWriter(runtime: fixtureRuntime), preferences: preferences)
+  }
   private func names(_ tabs: OpenedTabs, in entries: [RepositoryEntry]) -> [String] { tabs.listed(in: entries).map(\.repository.name) }
 
   func testOpensARepositoryOnceAndRemembersIt() throws {
@@ -252,7 +255,8 @@ final class SessionActivityTests: XCTestCase {
     var places: [CGFloat] = []
     for count in [2, 40] {
       let preferences = try XCTUnwrap(UserDefaults(suiteName: directory.appendingPathComponent("\(count)").path))
-      let tabs = OpenedTabs(reader: RepositoryReader(runtime: fixtureRuntime), preferences: preferences)
+      let tabs = OpenedTabs(
+        reader: RepositoryReader(runtime: fixtureRuntime), writer: RepositoryWriter(runtime: fixtureRuntime), preferences: preferences)
       for repository in repositories.prefix(count) { tabs.open(repository) }
       let strip = WindowTabStrip(tabs: tabs, workspaces: [], repositories: repositories, isFullScreen: false, search: {})
       let window = HostedView(strip, width: 900, height: 60)

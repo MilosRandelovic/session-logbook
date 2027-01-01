@@ -1,0 +1,335 @@
+import AppKit
+import SwiftUI
+import XCTest
+
+@testable import Logbook
+@testable import LogbookCore
+
+/// Staging and committing in the worktree of `app`, which has the new file `notes.txt`.
+@MainActor final class CheckoutEditorTests: RepositoryWindowTestCase {
+  private let reader = RepositoryReader(runtime: fixtureRuntime)
+  private let undoManager = UndoManager()
+  private var editor: CheckoutEditor { tabs.editor }
+
+  override func setUp() async throws {
+    try await super.setUp()
+    tabs = OpenedTabs(reader: reader, writer: RepositoryWriter(runtime: fixtureRuntime), preferences: preferences)
+  }
+
+  private func write(_ text: String, to name: String) throws { try Data(text.utf8).write(to: URL(fileURLWithPath: work + "/" + name)) }
+  private func text(_ name: String) -> String? { try? String(contentsOfFile: work + "/" + name, encoding: .utf8) }
+  private func status() throws -> [String] {
+    String(decoding: try fixtureGit(["status", "--porcelain"], at: URL(fileURLWithPath: work)), as: UTF8.self).split(separator: "\n").map(
+      String.init)
+  }
+  private func subjects() throws -> [String] {
+    String(decoding: try fixtureGit(["log", "--format=%s"], at: URL(fileURLWithPath: work)), as: UTF8.self).split(separator: "\n").map(
+      String.init)
+  }
+  private func perform(_ action: CheckoutEditor.Action) async { await editor.perform(action, in: work, of: model.workspaces)?.value }
+  private func undo() async { await editor.undo(in: work, of: model.workspaces)?.value }
+  private func file(_ name: String, isStaged: Bool = false) throws -> ChangedFile {
+    try XCTUnwrap(reader.changes(at: work, in: model.workspaces).first { $0.id == .init(path: name, isStaged: isStaged) }, name)
+  }
+  private func hunk(_ file: ChangedFile) throws -> FileDifference.Hunk {
+    guard case .text(let hunks) = try reader.difference(of: file, at: work, in: model.workspaces) else {
+      throw LogbookError.invalid("No text")
+    }
+    return try XCTUnwrap(hunks.first)
+  }
+
+  // MARK: What is kept
+
+  func testSaysWhatWasDiscardedAndCommittedAndTakesItBack() async throws {
+    var changes = 0
+    editor.changed = { changes += 1 }
+    try write("changed\n", to: "README.md")
+    try write("one\ntwo\nthree\n", to: "notes.txt")
+
+    let notes = try file("notes.txt")
+    await perform(.discardLines([0, 2], of: try hunk(notes), in: notes))
+    XCTAssertEqual(editor[work].announcement?.text, "Discarded 2 lines in notes.txt")
+    XCTAssertEqual(text("notes.txt"), "two\n")
+    await perform(.discard([notes]))
+    XCTAssertEqual(editor[work].announcement?.text, "Discarded notes.txt")
+    await undo()
+    XCTAssertNil(editor[work].announcement)
+    await perform(.discard(try reader.changes(at: work, in: model.workspaces)))
+    XCTAssertEqual(editor[work].announcement?.text, "Discarded 2 files")
+    await undo()
+    XCTAssertEqual(changes, 5)
+
+    await perform(.stage([try file("README.md")]))
+    XCTAssertNil(editor[work].announcement, "It can be seen in the lists")
+    XCTAssertEqual(changes, 5, "The rest of the window shows nothing of it")
+    editor[work].message = "Subject\n\nBody"
+    await perform(.commit)
+    XCTAssertEqual(editor[work].announcement?.text, "Committed “Subject”")
+    XCTAssertEqual(editor[work].message, "")
+    XCTAssertEqual(try subjects(), ["Subject", "Initial commit"])
+    await undo()
+    XCTAssertEqual(editor[work].message, "Subject\n\nBody", "It is there to edit again")
+    XCTAssertEqual(try status(), ["M  README.md", "?? notes.txt"])
+    await undo()
+    await undo()
+    XCTAssertEqual(text("notes.txt"), "one\ntwo\nthree\n")
+    XCTAssertEqual(try status(), [" M README.md", "?? notes.txt"])
+    XCTAssertEqual(editor[work].steps, [])
+    await undo()
+    XCTAssertNil(editor[work].failure, "Nothing is left to undo")
+  }
+
+  func testAMessageThatWasBegunStaysWhenACommitFailsOrIsUndone() async throws {
+    editor[work].message = "Too early"
+    await perform(.commit)
+    XCTAssertTrue(editor[work].failure?.contains("nothing added to commit") == true, editor[work].failure ?? "")
+    XCTAssertEqual(editor[work].message, "Too early")
+    XCTAssertEqual(editor[app], .init(), "Another checkout has its own")
+    await perform(.stage([try file("notes.txt")]))
+    XCTAssertNil(editor[work].failure)
+    await perform(.commit)
+    editor[work].message = "The next one"
+    await undo()
+    XCTAssertEqual(editor[work].message, "The next one")
+  }
+
+  func testAFailedUndoCanBeTriedAgain() async throws {
+    await perform(.discard([try file("notes.txt")]))
+    try write("theirs\n", to: "notes.txt")
+    await undo()
+    XCTAssertEqual(editor[work].failure, "notes.txt has changed since, so this can’t be undone.")
+    XCTAssertNotNil(editor[work].announcement)
+    try FileManager.default.removeItem(atPath: work + "/notes.txt")
+    await undo()
+    XCTAssertEqual(text("notes.txt"), "one\ntwo\n")
+  }
+
+  func testAmendingBringsTheLastMessageBack() async throws {
+    let head = try XCTUnwrap(model.repositories.first?.worktrees.first?.status.head)
+    await editor.amend(true, last: head, in: work, of: model.workspaces)?.value
+    XCTAssertEqual(editor[work].message, "Initial commit")
+    editor[work].message = "Mine"
+    _ = editor.amend(false, last: head, in: work, of: model.workspaces)
+    await editor.amend(true, last: head, in: work, of: model.workspaces)?.value
+    XCTAssertEqual(editor[work].message, "Mine", "A message that was begun stays")
+    await perform(.commit)
+    XCTAssertEqual(try subjects(), ["Mine"])
+    XCTAssertEqual(editor[work].announcement?.text, "Changed the last commit")
+    XCTAssertFalse(editor[work].isAmending)
+  }
+
+  func testNothingBeforeTheEndOfAMergeCanBeUndone() async throws {
+    let at = URL(fileURLWithPath: work)
+    try write("mine\n", to: "README.md")
+    try runGit(["commit", "-q", "-am", "Mine"], at: at)
+    try runGit(["checkout", "-q", "-b", "side", "HEAD~1"], at: at)
+    try write("theirs\n", to: "README.md")
+    try runGit(["commit", "-q", "-am", "Theirs"], at: at)
+    XCTAssertThrowsError(try runGit(["merge", "work"], at: at))
+    editor.show(work, of: model.workspaces, undoManager: undoManager)
+    try write("both\n", to: "README.md")
+    await perform(.stage([ChangedFile(path: "README.md", kind: .modified)]))
+    XCTAssertTrue(undoManager.canUndo)
+    editor[work].message = "Merge"
+    await perform(.commit)
+    XCTAssertEqual(editor[work].announcement, .init(text: "Committed “Merge”", step: nil))
+    XCTAssertEqual(editor[work].steps, [])
+    XCTAssertFalse(undoManager.canUndo)
+  }
+
+  func testOneThingIsDoneAtATime() async throws {
+    let first = editor.perform(.stage([try file("notes.txt")]), in: work, of: model.workspaces)
+    XCTAssertTrue(editor[work].isWorking)
+    XCTAssertNil(editor.perform(.commit, in: work, of: model.workspaces))
+    await first?.value
+    XCTAssertFalse(editor[work].isWorking)
+  }
+
+  func testTheEditMenuUndoesOnlyWhatIsShown() async throws {
+    editor.show(work, of: model.workspaces, undoManager: undoManager)
+    await perform(.stage([try file("notes.txt")]))
+    XCTAssertEqual(undoManager.undoActionName, "Stage")
+    await perform(.unstage([try file("notes.txt", isStaged: true)]))
+    XCTAssertEqual(undoManager.undoActionName, "Unstage")
+    editor.show(app, of: model.workspaces, undoManager: undoManager)
+    XCTAssertFalse(undoManager.canUndo, "Nobody would see what it does")
+    editor.show(work, of: model.workspaces, undoManager: undoManager)
+    XCTAssertEqual(undoManager.undoActionName, "Unstage")
+    undoManager.undo()
+    try await waitUntil { self.editor[self.work].steps.count == 1 && !self.editor[self.work].isWorking }
+    XCTAssertEqual(try status(), ["A  notes.txt"])
+    editor.show(nil, of: model.workspaces, undoManager: undoManager)
+    XCTAssertFalse(undoManager.canUndo)
+  }
+
+  // MARK: The window
+
+  private func openFileStatus() async throws {
+    window = HostedView(ContentView(model: model, preferences: preferences, tabs: tabs))
+    try await window.press("worktree-\(work)")
+    browser.section = .changes
+  }
+
+  func testStagesAndCommitsInTheWindow() async throws {
+    try await openFileStatus()
+    try await window.press("toggle-file-notes.txt")
+    try await window.waitFor("toggle-staged-notes.txt")
+    try await waitUntil { self.window.isSelected("staged-notes.txt") }
+    XCTAssertEqual(window.text(of: "staged-count"), ["1 of 1 file staged"])
+    XCTAssertEqual(try status(), ["A  notes.txt"])
+    try await window.press("commit")
+    XCTAssertEqual(try subjects(), ["Initial commit"], "Without a message there is nothing to press")
+    editor[work].message = "Add notes"
+    try await waitUntil { self.window.pressCommand("\r") }
+    try await window.waitFor("Nothing to Commit")
+    try await window.waitFor("Committed “Add notes”")
+    XCTAssertEqual(try subjects(), ["Add notes", "Initial commit"])
+    // The badges come from the scan.
+    try await waitUntil { self.model.repositories.first?.worktrees.first?.status.aheadOfDefault == 1 }
+    try await window.press("undo")
+    try await window.waitFor("staged-notes.txt")
+    try await waitUntil { self.editor[self.work].message == "Add notes" }
+    try await window.press("unstage-all")
+    try await window.waitFor("file-notes.txt")
+    XCTAssertEqual(try status(), ["?? notes.txt"])
+  }
+
+  func testStagesAndDiscardsLinesInTheWindow() async throws {
+    try await openFileStatus()
+    try await window.waitFor("Stage Hunk")
+    try await window.press("line-0-1")
+    try await window.waitFor("Discard 1 Line")
+    try await window.press("Stage 1 Line")
+    try await window.waitFor("staged-notes.txt")
+    XCTAssertEqual(try status(), ["AM notes.txt"])
+    XCTAssertEqual(window.text(of: "staged-count"), ["1 of 1 file staged"])
+    XCTAssertNil(window.element("Stage 1 Line"), "Another difference starts without picked lines")
+    try await window.press("staged-notes.txt")
+    try await window.waitFor("Unstage Hunk")
+    XCTAssertNil(window.element("discard-hunk-0"), "What is staged is unstaged first")
+    try await window.press("file-notes.txt")
+    try await window.press("discard-hunk-0")
+    try await window.waitFor("Discarded 1 line in notes.txt")
+    XCTAssertEqual(text("notes.txt"), "two\n")
+  }
+
+  func testAFileWithoutLinesHasButtonsOfItsOwn() async throws {
+    try Data([0, 1, 2]).write(to: URL(fileURLWithPath: work + "/notes.txt"))
+    try await openFileStatus()
+    try await window.press("stage-file")
+    try await window.waitFor("staged-notes.txt")
+    try await waitUntil { self.window.element("stage-file") != nil && self.window.element("discard-file") == nil }
+    try await window.press("stage-file")
+    try await window.waitFor("file-notes.txt")
+    try await window.press("discard-file")
+    try await window.waitFor("Nothing to Commit")
+    try await window.press("undo")
+    try await window.waitFor("file-notes.txt")
+  }
+
+  func testTheMenuOfAFileAndTheSpaceBar() async throws {
+    try await openFileStatus()
+    try await window.moveKeyboard(to: "file-notes.txt")
+    window.type(" ")
+    try await window.waitFor("staged-notes.txt")
+    try await waitUntil { !self.editor[self.work].isWorking }
+    try await window.choose("Unstage", from: "staged-notes.txt")
+    try await window.choose("Discard New File", from: "file-notes.txt")
+    try await window.waitFor("Discarded notes.txt")
+    XCTAssertNil(text("notes.txt"))
+  }
+
+  func testAConflictIsNotStagedByAccident() async throws {
+    let at = URL(fileURLWithPath: work)
+    for (branch, text) in [("work", "mine\n"), ("side", "theirs\n")] {
+      try runGit(["checkout", "-q", "-B", branch, "main"], at: at)
+      try write(text, to: "README.md")
+      try runGit(["commit", "-q", "-am", branch], at: at)
+    }
+    XCTAssertThrowsError(try runGit(["merge", "work"], at: at))
+    await model.rescan()
+    try await openFileStatus()
+    try await window.press("file-README.md")
+    try await window.waitFor("<<<<<<< HEAD")
+    XCTAssertNil(window.element("stage-hunk-0"))
+    window.type(" ")
+    try await window.press("toggle-file-README.md")
+    try await window.press("stage-all")
+    try await window.waitFor("staged-notes.txt")
+    XCTAssertEqual(try status(), ["UU README.md", "A  notes.txt"])
+  }
+
+  func testAFailureIsShownUntilItIsDismissedAndTheLastCommitCanBeAmended() async throws {
+    try await openFileStatus()
+    editor[work].message = "Empty"
+    await perform(.commit)
+    try await window.waitFor("edit-failure")
+    try await window.press("dismiss-failure")
+    try await waitUntil { self.window.element("edit-failure") == nil }
+    editor[work].message = ""
+    try await window.press("amend")
+    try await waitUntil { self.editor[self.work].message == "Initial commit" }
+    editor[work].message = "First"
+    try await window.press("commit")
+    try await window.waitFor("Changed the last commit")
+    XCTAssertEqual(try subjects(), ["First"])
+  }
+
+  func testSaysWhyACommitCannotBeUndoneWhenNothingIsLeftToCommit() async throws {
+    await perform(.stage([try file("notes.txt")]))
+    editor[work].message = "Add notes"
+    await perform(.commit)
+    try runGit(["update-ref", "refs/remotes/origin/work", "HEAD"], at: URL(fileURLWithPath: work))
+    try await openFileStatus()
+    try await window.waitFor("Nothing to Commit")
+    try await window.press("undo")
+    try await window.waitFor("The commit is on a remote already, so others can have it.")
+  }
+
+  func testTheHistoryOnlyShowsTheUncommittedChanges() async throws {
+    try await openFileStatus()
+    browser.section = .history
+    try await window.press("history-uncommitted:\(work)")
+    try await window.waitFor("Not Staged")
+    try await window.waitFor("Copy")
+    for name in ["toggle-file-notes.txt", "stage-hunk-0", "stage-all", "commit-message"] { XCTAssertNil(window.element(name), name) }
+  }
+}
+
+final class LineSelectionTests: XCTestCase {
+  private let lines: [FileDifference.Line] = "-+ ++- ".map { .init(kind: $0 == "+" ? .added : $0 == "-" ? .removed : .context, text: "") }
+
+  private func picked(_ clicks: (Int, LineSelection.Extent)..., in hunk: Int = 0) -> Set<Int> {
+    var selection = LineSelection()
+    for (index, extent) in clicks { selection.pick(index, in: hunk, of: lines, extent) }
+    return selection.lines(in: hunk)
+  }
+
+  func testClicksPickChangedLinesOnly() {
+    XCTAssertEqual(picked((1, .only)), [1])
+    XCTAssertEqual(picked((1, .only), (3, .only)), [3])
+    XCTAssertEqual(picked((1, .only), (1, .only)), [], "A second click takes it back")
+    XCTAssertEqual(picked((2, .only)), [])
+    XCTAssertEqual(picked((1, .only), (2, .only)), [], "A click beside them lets go of all")
+    XCTAssertEqual(picked((1, .only), (2, .also)), [1])
+    XCTAssertEqual(picked((1, .also), (4, .also)), [1, 4])
+    XCTAssertEqual(picked((1, .also), (4, .also), (1, .also)), [4])
+    XCTAssertEqual(picked((9, .only)), [])
+  }
+
+  func testARangeRunsFromTheLastLineThatWasClicked() {
+    XCTAssertEqual(picked((1, .only), (4, .through)), [1, 3, 4])
+    XCTAssertEqual(picked((4, .only), (0, .through)), [0, 1, 3, 4])
+    XCTAssertEqual(picked((4, .only), (0, .through), (5, .through)), [4, 5])
+    XCTAssertEqual(picked((3, .through)), [3])
+    XCTAssertEqual(picked((3, .through), (5, .through)), [3, 4, 5])
+  }
+
+  func testLinesArePickedInOneHunkAtATime() {
+    var selection = LineSelection()
+    selection.pick(1, in: 0, of: lines, .only)
+    selection.pick(4, in: 1, of: lines, .through)
+    XCTAssertEqual(selection.lines(in: 0), [])
+    XCTAssertEqual(selection.lines(in: 1), [4])
+  }
+}

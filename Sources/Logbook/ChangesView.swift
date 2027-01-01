@@ -10,15 +10,19 @@ struct ChangesView: View {
   var heading = ""
   /// The checkout whose uncommitted changes these are.
   var checkout: CheckoutEntry?
+  /// What stages and commits them, where that is offered.
+  var editor: CheckoutEditor?
   let workspaces: [WorkspaceRoot]
   let revision: Int
   let date: Date
   let preferences: UserDefaults
   @FocusState private var isListFocused: Bool
+  @Environment(\.undoManager) private var undoManager
 
   private struct ContentsKey: Equatable {
     let source: ChangesBrowser.Source?
     let revision: Int
+    let edits: Int
   }
 
   private struct DifferenceKey: Equatable {
@@ -26,11 +30,39 @@ struct ChangesView: View {
     let file: ChangedFile?
     let base: String?
     let revision: Int
+    let edits: Int
   }
 
+  private var edits: Int { editor.flatMap { editor in checkout.map { editor[$0.id].revision } } ?? 0 }
   private var contents: ChangesBrowser.Contents? { browser.contents.value(for: source) }
 
   var body: some View {
+    VStack(spacing: 0) {
+      panes.overlay(alignment: .bottom) {
+        if let editor, let checkout { AnnouncementBar(editor: editor, path: checkout.id, workspaces: workspaces).padding(14) }
+      }
+      if let editor, let checkout {
+        let (failure, files) = (editor[checkout.id].failure, contents?.files ?? [])
+        if failure != nil || !files.isEmpty { Divider() }
+        // Undoing a commit can fail when nothing is left to commit.
+        if let failure {
+          FailureNote(text: failure) { editor.dismissFailure(in: checkout.id) }.padding(.horizontal, 14).padding(.top, 12).padding(
+            .bottom, files.isEmpty ? 12 : 0)
+        }
+        if !files.isEmpty { CommitArea(editor: editor, checkout: checkout, files: files, workspaces: workspaces) }
+      }
+    }.background(Color.detailBackground).task(
+      id: ContentsKey(source: source, revision: source?.canChange == true ? revision : 0, edits: edits)
+    ) { await browser.load(source, in: workspaces) }.task(
+      id: DifferenceKey(
+        source: browser.contents.subject, file: browser.file, base: browser.base,
+        revision: browser.contents.subject?.canChange == true ? revision : 0, edits: edits)
+    ) { await browser.loadDifference(in: workspaces) }.onChange(of: editor == nil ? nil : checkout?.id, initial: true) { _, path in
+      editor?.show(path, of: workspaces, undoManager: undoManager)
+    }.onDisappear { editor?.show(nil, of: workspaces, undoManager: undoManager) }
+  }
+
+  private var panes: some View {
     Group {
       if let contents, contents.files.isEmpty, contents.commit == nil, commits.isEmpty {
         nothing.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -41,13 +73,7 @@ struct ChangesView: View {
           difference.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
       }
-    }.background(Color.detailBackground).task(id: ContentsKey(source: source, revision: source?.canChange == true ? revision : 0)) {
-      await browser.load(source, in: workspaces)
-    }.task(
-      id: DifferenceKey(
-        source: browser.contents.subject, file: browser.file, base: browser.base,
-        revision: browser.contents.subject?.canChange == true ? revision : 0)
-    ) { await browser.loadDifference(in: workspaces) }
+    }
   }
 
   /// Those that a comparison is about. They can undo each other, and then no file is left.
@@ -71,9 +97,9 @@ struct ChangesView: View {
           LazyVStack(alignment: .leading, spacing: 1) {
             if case .workingTree = source {
               let (staged, unstaged) = (contents.files.filter(\.isStaged), contents.files.filter { !$0.isStaged })
-              listHeading("Staged", "\(staged.count)")
+              listHeading("Staged", "\(staged.count)", all: staged)
               rows(staged)
-              listHeading("Not Staged", "\(unstaged.count)").padding(.top, 8)
+              listHeading("Not Staged", "\(unstaged.count)", all: unstaged.filter { $0.kind != .conflicted }).padding(.top, 8)
               rows(unstaged)
             } else {
               if let commit = contents.commit {
@@ -91,6 +117,10 @@ struct ChangesView: View {
           browser.file?.id
         } pick: {
           browser.pickedFile = $0
+        }.onKeyPress(.space) {
+          guard let file = browser.file, let edit, file.kind != .conflicted else { return .ignored }
+          toggle(file, edit)
+          return .handled
         }
       }
     } else {
@@ -100,17 +130,41 @@ struct ChangesView: View {
 
   private func rows(_ files: [ChangedFile]) -> some View {
     ForEach(files) { file in
-      ChangedFileRow(file: file, isSelected: browser.file?.id == file.id) {
+      ChangedFileRow(
+        file: file, isSelected: browser.file?.id == file.id, isBusy: isBusy, toggle: edit.map { edit in { toggle(file, edit) } },
+        discard: edit.flatMap { edit in file.canBeDiscarded ? { edit(.discard([file])) } : nil }
+      ) {
         isListFocused = true
         browser.pickedFile = file.id
       }
     }
   }
 
-  private func listHeading(_ title: String, _ count: String) -> some View {
+  private typealias Edit = (_ action: CheckoutEditor.Action) -> Void
+
+  /// Nil where the changes are only to be looked at.
+  private var edit: Edit? {
+    guard let editor, let checkout else { return nil }
+    return { editor.perform($0, in: checkout.id, of: workspaces) }
+  }
+
+  private var isBusy: Bool { checkout.map { editor?[$0.id].isWorking == true } ?? false }
+
+  /// The file stays in view on the other side, where its whole change can now be.
+  private func toggle(_ file: ChangedFile, _ edit: Edit) {
+    guard !isBusy else { return }
+    if browser.file?.id == file.id { browser.pickedFile = .init(path: file.path, isStaged: !file.isStaged) }
+    edit(file.isStaged ? .unstage([file]) : .stage([file]))
+  }
+
+  private func listHeading(_ title: String, _ count: String, all files: [ChangedFile] = []) -> some View {
     HStack {
       Text(title).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
       Spacer()
+      if let edit, let first = files.first {
+        Button(first.isStaged ? "Unstage All" : "Stage All") { edit(first.isStaged ? .unstage(files) : .stage(files)) }.buttonStyle(.link)
+          .disabled(isBusy).accessibilityIdentifier(first.isStaged ? "unstage-all" : "stage-all")
+      }
       Text(count).foregroundStyle(.secondary)
     }.font(.callout).padding(.horizontal, 6).padding(.vertical, 6)
   }
@@ -126,7 +180,8 @@ struct ChangesView: View {
     VStack(spacing: 0) {
       if let checkout, checkout.isActive(at: date) { WorkingBar(checkout: checkout, date: date) }
       if contents != nil, let source, let file = browser.file {
-        DifferenceView(file: file, subject: .init(source: source, file: file.id), difference: browser.difference)
+        DifferenceView(
+          file: file, subject: .init(source: source, file: file.id), difference: browser.difference, isBusy: isBusy, edit: edit)
       } else {
         Color.clear
       }
@@ -195,11 +250,39 @@ private struct CommitRow: View {
 private struct ChangedFileRow: View {
   let file: ChangedFile
   let isSelected: Bool
+  let isBusy: Bool
+  /// Stages or unstages it, where that is offered.
+  let toggle: (() -> Void)?
+  let discard: (() -> Void)?
   let select: () -> Void
 
   var body: some View {
+    HStack(spacing: 0) {
+      if let toggle {
+        Toggle(file.path, isOn: Binding(get: { file.isStaged }, set: { _ in toggle() })).toggleStyle(.checkbox).labelsHidden().disabled(
+          isBusy || file.kind == .conflicted
+        ).help(
+          file.kind == .conflicted
+            ? "Solve the conflict first" : file.isStaged ? "Leave out of the next commit" : "Stage for the next commit"
+        ).accessibilityLabel("Staged: \(file.path)").accessibilityIdentifier("toggle-" + file.identifier).padding(.leading, 6)
+      }
+      content
+    }.background(isSelected ? Color.accentColor.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 6)).contextMenu {
+      if let toggle { Button(file.isStaged ? "Unstage" : "Stage", action: toggle).disabled(isBusy || file.kind == .conflicted) }
+      if let discard {
+        Button(file.kind == .untracked ? "Discard New \(file.isFolder ? "Folder" : "File")" : "Discard Changes", action: discard).disabled(
+          isBusy)
+      }
+    }
+  }
+
+  private var letter: some View {
+    Text(file.kind.letter).font(.callout.weight(.semibold).monospaced()).foregroundStyle(file.kind.color).frame(width: 14)
+  }
+
+  private var content: some View {
     HStack(spacing: 7) {
-      Text(file.kind.letter).font(.callout.weight(.semibold).monospaced()).foregroundStyle(file.kind.color).frame(width: 14)
+      if toggle == nil { letter }
       ViewThatFits(in: .horizontal) {
         HStack(spacing: 7) {
           Text(file.name).fixedSize()
@@ -210,12 +293,12 @@ private struct ChangedFileRow: View {
       }.lineLimit(1)
       Spacer(minLength: 4)
       if let lines = file.lines { LineCounts(lines: lines) }
-    }.padding(.horizontal, 6).frame(height: 26).background(
-      isSelected ? Color.accentColor.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 6)
-    ).contentShape(Rectangle()).onTapGesture(perform: select).help(file.previousPath.map { "\($0) → \(file.path)" } ?? file.path)
-      .accessibilityElement(children: .ignore).accessibilityLabel("\(file.path), \(file.kind.name)\(file.isStaged ? ", staged" : "")")
+      if toggle != nil { letter }
+    }.padding(.horizontal, 6).frame(height: 26).contentShape(Rectangle()).onTapGesture(perform: select).help(
+      file.previousPath.map { "\($0) → \(file.path)" } ?? file.path
+    ).accessibilityElement(children: .ignore).accessibilityLabel("\(file.path), \(file.kind.name)\(file.isStaged ? ", staged" : "")")
       .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton).accessibilityAction { select() }.accessibilityIdentifier(
-        (file.isStaged ? "staged-" : "file-") + file.path)
+        file.identifier)
   }
 }
 
@@ -230,6 +313,9 @@ private struct LineCounts: View {
 }
 
 extension ChangedFile {
+  var identifier: String { (isStaged ? "staged-" : "file-") + path }
+  /// Only what isn’t staged can be discarded, and a conflict has two sides to choose from.
+  var canBeDiscarded: Bool { !isStaged && kind != .conflicted }
   /// Git ends the path of a new folder with a slash, which is no part of its name.
   var name: String { path.pathComponents.last ?? path }
   var folder: String { path.pathComponents.dropLast().joined(separator: "/") }
@@ -288,6 +374,11 @@ private struct DifferenceView: View {
   let file: ChangedFile
   let subject: ChangesBrowser.FileSubject
   let difference: Loader<ChangesBrowser.FileSubject, FileDifference>
+  let isBusy: Bool
+  let edit: ((_ action: CheckoutEditor.Action) -> Void)?
+
+  /// It has buttons of its own only when there are no lines to put them on.
+  private var hasLines: Bool { if case .text(let hunks) = difference.value(for: subject) { !hunks.isEmpty } else { false } }
 
   var body: some View {
     VStack(spacing: 0) {
@@ -296,13 +387,20 @@ private struct DifferenceView: View {
         Text(file.subtitle).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
         Spacer()
         if let lines = file.lines { LineCounts(lines: lines) }
+        if let edit, !hasLines, file.kind != .conflicted, difference.value(for: subject) != nil {
+          Group {
+            if file.canBeDiscarded { Button("Discard") { edit(.discard([file])) }.accessibilityIdentifier("discard-file") }
+            Button(file.isStaged ? "Unstage" : "Stage") { edit(file.isStaged ? .unstage([file]) : .stage([file])) }.accessibilityIdentifier(
+              "stage-file")
+          }.controlSize(.small).disabled(isBusy)
+        }
       }.padding(.horizontal, 14).frame(height: 38)
       if let failure = difference.failure(for: subject) {
         ContentUnavailableView("Couldn’t Be Read", systemImage: "exclamationmark.triangle", description: Text(failure))
       } else {
         switch difference.value(for: subject) {
         case .text(let hunks) where hunks.isEmpty: note(file.kind.emptyDifference)
-        case .text(let hunks): HunkList(hunks: hunks)
+        case .text(let hunks): HunkList(file: file, hunks: hunks, isBusy: isBusy, edit: file.kind == .conflicted ? nil : edit)
         case .binary: note("This file isn’t text, so its changes can’t be shown.")
         case .tooLarge: note("This change is too large to show.")
         case .folder(let paths): folder(paths)
@@ -324,22 +422,26 @@ private struct DifferenceView: View {
 
 /// One row per line, so that a long file only builds the lines on screen.
 private struct HunkList: View {
+  let file: ChangedFile
   let hunks: [FileDifference.Hunk]
+  let isBusy: Bool
+  let edit: ((_ action: CheckoutEditor.Action) -> Void)?
+  @State private var selection = LineSelection()
 
   private struct Row: Identifiable {
     enum Kind {
-      case heading(FileDifference.Hunk)
-      case line(FileDifference.Line)
+      case heading
+      case line(Int)
       case end
     }
     let id: Int
+    let hunk: Int
     let kind: Kind
   }
 
   private var rows: [Row] {
-    hunks.flatMap { hunk in [Row.Kind.heading(hunk)] + hunk.lines.map(Row.Kind.line) + [.end] }.enumerated().map {
-      Row(id: $0.offset, kind: $0.element)
-    }
+    hunks.indices.flatMap { hunk in ([.heading] + hunks[hunk].lines.indices.map(Row.Kind.line) + [.end]).map { (hunk, $0) } }.enumerated()
+      .map { Row(id: $0.offset, hunk: $0.element.0, kind: $0.element.1) }
   }
 
   var body: some View {
@@ -347,28 +449,69 @@ private struct HunkList: View {
       LazyVStack(alignment: .leading, spacing: 0) {
         ForEach(rows) { row in
           switch row.kind {
-          case .heading(let hunk): heading(hunk)
-          case .line(let line): DifferenceLine(line: line).modifier(HunkEdge())
+          case .heading: heading(row.hunk)
+          case .line(let index): line(index, in: row.hunk).modifier(HunkEdge())
           case .end:
             UnevenRoundedRectangle(bottomLeadingRadius: 7, bottomTrailingRadius: 7).stroke(Color(nsColor: .separatorColor)).frame(height: 8)
               .mask(alignment: .bottom) { Rectangle().padding(.top, 1).padding([.horizontal, .bottom], -1) }.padding(.bottom, 12)
           }
         }
       }.padding(.horizontal, 14)
+    }.onChange(of: file.id) { selection = LineSelection() }.onChange(of: hunks) { selection = LineSelection() }
+  }
+
+  @ViewBuilder private func line(_ index: Int, in hunk: Int) -> some View {
+    let (lines, picked) = (hunks[hunk].lines, selection.lines(in: hunk))
+    let line = DifferenceLine(line: lines[index])
+    if edit == nil {
+      line
+    } else {
+      let isPicked = picked.contains(index)
+      line.overlay {
+        if isPicked {
+          // One outline around neighbouring lines.
+          Rectangle().strokeBorder(Color.accentColor, lineWidth: 1.5).padding(.top, picked.contains(index - 1) ? -2 : 0).padding(
+            .bottom, picked.contains(index + 1) ? -2 : 0
+          ).clipped()
+        }
+      }.contentShape(Rectangle()).onTapGesture {
+        let modifiers = NSEvent.modifierFlags
+        selection.pick(index, in: hunk, of: lines, modifiers.contains(.shift) ? .through : modifiers.contains(.command) ? .also : .only)
+      }.accessibilityAddTraits(lines[index].kind == .context ? [] : isPicked ? [.isButton, .isSelected] : .isButton).accessibilityAction {
+        selection.pick(index, in: hunk, of: lines, .also)
+      }.accessibilityIdentifier("line-\(hunk)-\(index)")
     }
   }
 
-  private func heading(_ hunk: FileDifference.Hunk) -> some View {
-    HStack {
+  private func copy(_ hunk: FileDifference.Hunk) {
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(hunk.patchText, forType: .string)
+  }
+
+  @ViewBuilder private func buttons(_ index: Int, _ edit: @escaping (_ action: CheckoutEditor.Action) -> Void) -> some View {
+    let hunk = hunks[index]
+    let picked = selection.lines(in: index)
+    let lines = picked.isEmpty ? Set(hunk.lines.indices) : picked
+    let what = picked.isEmpty ? "Hunk" : picked.count.counted("Line")
+    if file.canBeDiscarded {
+      Button(picked.isEmpty ? "Discard" : "Discard \(what)") { edit(.discardLines(lines, of: hunk, in: file)) }.accessibilityIdentifier(
+        "discard-hunk-\(index)")
+    }
+    Button("\(file.isStaged ? "Unstage" : "Stage") \(what)") { edit(.moveLines(lines, of: hunk, in: file)) }.accessibilityIdentifier(
+      "stage-hunk-\(index)")
+  }
+
+  private func heading(_ index: Int) -> some View {
+    let hunk = hunks[index]
+    return HStack {
       Text(hunk.title).font(.callout.monospaced()).foregroundStyle(.secondary).lineLimit(1)
       Spacer()
-      Button("Copy") {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(hunk.patchText, forType: .string)
-      }.controlSize(.small)
+      if let edit { buttons(index, edit).controlSize(.small).disabled(isBusy) } else { Button("Copy") { copy(hunk) }.controlSize(.small) }
     }.padding(.horizontal, 10).frame(height: 32).background(
       Color(nsColor: .underPageBackgroundColor).opacity(0.5), in: UnevenRoundedRectangle(topLeadingRadius: 7, topTrailingRadius: 7)
-    ).overlay { UnevenRoundedRectangle(topLeadingRadius: 7, topTrailingRadius: 7).stroke(Color(nsColor: .separatorColor)) }
+    ).overlay { UnevenRoundedRectangle(topLeadingRadius: 7, topTrailingRadius: 7).stroke(Color(nsColor: .separatorColor)) }.contextMenu {
+      Button("Copy") { copy(hunk) }
+    }
   }
 }
 
