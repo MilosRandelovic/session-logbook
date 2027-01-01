@@ -440,15 +440,32 @@ final class ReviewWindowTests: RepositoryWindowTestCase {
     try await setChecks(["true"])
     let checkout = try XCTUnwrap(model.repositories.first { $0.path == app }?.checkouts.first { $0.id == work })
     try commit("newer\n", to: "a.txt", "Newer", at: work)
-    try Data().write(to: URL(fileURLWithPath: work).appendingPathComponent("new.txt"))
+    for (name, text) in [("new.txt", ""), ("a.txt", "staged\n")] { try Data(text.utf8).write(to: URL(fileURLWithPath: work + "/" + name)) }
+    try runGit(["add", "a.txt"], at: URL(fileURLWithPath: work))
+    try Data("later\n".utf8).write(to: URL(fileURLWithPath: work + "/a.txt"))
     preferences.set([entry("app").id: ["true"]], forKey: CheckModel.approvalKey)
     await model.checks.request(["true"], in: checkout, of: entry("app"), workspaces: model.workspaces, preferences: preferences)?.value
     let head = GitOutput.line(from: try fixtureGit(["rev-parse", "HEAD"], at: URL(fileURLWithPath: work)))
-    let changes = try RepositoryReader(runtime: fixtureRuntime).changes(at: work, in: model.workspaces)
     XCTAssertEqual(try store.checkRun(in: work)?.head, head)
-    XCTAssertEqual(try store.checkRun(in: work)?.changeCount, changes.count)
+    XCTAssertEqual(try store.checkRun(in: work)?.changeCount, 3, "A file is one, however much of it is staged")
     await model.checks.request(["true"], in: checkout, of: entry("app"), workspaces: [], preferences: preferences)?.value
     XCTAssertEqual(model.checks.runs[work]?.failures.count, 1, "Nobody can say what they would be about")
+  }
+
+  func testAnOlderResultDoesNotReplaceOneThatIsNew() async throws {
+    try await setChecks(["true"])
+    preferences.set([entry("app").id: ["true"]], forKey: CheckModel.approvalKey)
+    let checkout = try XCTUnwrap(model.repositories.first { $0.path == app }?.checkouts.first { $0.id == work })
+    try store.save(CheckRun(checkout: work, head: "0123456789", startedAt: fixtureRuntime.now(), commands: ["old"]))
+    let loading = Task { await model.checks.load(work) }
+    // It has asked the database by then, and has no answer yet.
+    let running = Task {
+      model.checks.request(["true"], in: checkout, of: entry("app"), workspaces: model.workspaces, preferences: preferences)
+    }
+    await loading.value
+    await running.value?.value
+    XCTAssertEqual(model.checks.runs[work]?.results.map(\.command), ["true"])
+    XCTAssertEqual(try store.checkRun(in: work)?.results.map(\.outcome), [.ended(0)])
   }
 
   func testStopsTheChecks() async throws {

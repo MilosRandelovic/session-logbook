@@ -110,6 +110,11 @@ public struct ChangedFile: Identifiable, Hashable, Sendable {
   }
 }
 
+extension [ChangedFile] {
+  /// A file of which only a part is staged is there twice.
+  public var pathCount: Int { Set(map { Data($0.path.utf8) }).count }
+}
+
 public enum FileDifference: Equatable, Sendable {
   case text([Hunk])
   case binary

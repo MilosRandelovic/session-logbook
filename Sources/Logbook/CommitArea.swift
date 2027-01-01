@@ -53,7 +53,7 @@ struct CommitArea: View {
     guard conflicts.isEmpty else {
       return "Solve \(conflicts.count == 1 ? conflicts[0].name : conflicts.count.counted("file")) to \(isMerging ? "finish" : "commit")"
     }
-    return "\(stagedCount) of \(Set(contents.files.map(\.path)).count.counted("file")) staged"
+    return "\(stagedCount) of \(contents.files.pathCount.counted("file")) staged"
   }
 
   private var message: some View {

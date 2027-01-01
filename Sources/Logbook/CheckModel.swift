@@ -37,9 +37,12 @@ import Observation
 
   /// Reads how they went last, unless they are running.
   func load(_ checkout: String) async {
+    guard !running.contains(checkout) else { return }
+    let known = runs[checkout]
     do {
       var run = try await ownedBackgroundTask(priority: .userInitiated) { [store] in try store.checkRun(in: checkout) }
-      guard !running.contains(checkout) else { return }
+      // They can have been started since, and be over already.
+      guard runs[checkout] == known else { return }
       let unfinished = run?.results.indices.filter { run?.results[$0].outcome == nil } ?? []
       for index in unfinished { run?.results[index].outcome = .stopped }
       runs[checkout] = run
@@ -97,7 +100,7 @@ import Observation
   private func readSubject(of path: String, in workspaces: [WorkspaceRoot]) async -> Bool {
     do {
       let (head, changeCount) = try await ownedBackgroundTask(priority: .userInitiated) { [reader] in
-        (try reader.head(at: path, in: workspaces), try reader.changes(at: path, in: workspaces).count)
+        (try reader.head(at: path, in: workspaces), try reader.changes(at: path, in: workspaces).pathCount)
       }
       runs[path]?.head = head ?? ""
       runs[path]?.changeCount = changeCount
