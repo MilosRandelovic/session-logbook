@@ -35,7 +35,7 @@ final class GitReferenceIdentityTests: XCTestCase {
     let dirtyDate = evaluatedAt.addingTimeInterval(-30)
     try FileManager.default.setAttributes([.modificationDate: dirtyDate], ofItemAtPath: repository.appendingPathComponent("README.md").path)
     let root = WorkspaceRoot(id: "selected", path: fixture.directory.path, name: "selected", addedAt: .distantPast)
-    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    var discovery = folderDiscovery(runtime: fixtureRuntime)
     discovery.now = { evaluatedAt }
     let scan = discovery.scan(in: [root])
     XCTAssertEqual(
@@ -60,7 +60,7 @@ final class GitReferenceIdentityTests: XCTestCase {
     try nativeGit(["commit", "--allow-empty", "-m", "Open control"], at: repository)
     try nativeGit(["switch", "main"], at: repository)
     let root = WorkspaceRoot(id: "selected", path: fixture.directory.path, name: "selected", addedAt: .distantPast)
-    let scan = GitDiscovery(runtime: fixtureRuntime).scan(in: [root])
+    let scan = folderDiscovery(runtime: fixtureRuntime).scan(in: [root])
     XCTAssertFalse(
       scan.items.contains { Data($0.branch.utf8) == Data(merged.utf8) },
       "Native merged reference must suppress the literal merged branch despite tag decoys")
@@ -83,7 +83,7 @@ final class GitReferenceIdentityTests: XCTestCase {
     try nativeGit(["commit", "--allow-empty", "-m", "Open control"], at: repository)
     try nativeGit(["switch", branch], at: repository)
     let root = WorkspaceRoot(id: "selected", path: fixture.directory.path, name: "selected", addedAt: .distantPast)
-    let scan = GitDiscovery(runtime: fixtureRuntime).scan(in: [root])
+    let scan = folderDiscovery(runtime: fixtureRuntime).scan(in: [root])
     XCTAssertFalse(
       scan.items.contains { Data($0.branch.utf8) == Data(branch.utf8) },
       "Native origin default must suppress the literal clean default despite branch and tag decoys")
@@ -173,12 +173,12 @@ extension GitReferenceIdentityTests {
     try runGit(["switch", "main"], at: repository)
     try runGit(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/heads/main"], at: repository)
     let root = WorkspaceRoot(id: "root", path: fixture.directory.path, name: "root", addedAt: .distantPast)
-    let foreign = GitDiscovery(runtime: fixtureRuntime).scan(in: [root])
+    let foreign = folderDiscovery(runtime: fixtureRuntime).scan(in: [root])
     XCTAssertEqual(foreign.diagnostics, ["Default branch reference has an unexpected namespace in \(repository.path)"])
     XCTAssertEqual(foreign.items.map { Data($0.branch.utf8) }, [Data("open-control".utf8)])
     try runGit(["update-ref", "refs/remotes/origin/main", "refs/heads/main"], at: repository)
     try runGit(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"], at: repository)
-    let valid = GitDiscovery(runtime: fixtureRuntime).scan(in: [root])
+    let valid = folderDiscovery(runtime: fixtureRuntime).scan(in: [root])
     XCTAssertEqual(valid.items.map { Data($0.branch.utf8) }, foreign.items.map { Data($0.branch.utf8) })
     XCTAssertTrue(valid.diagnostics.isEmpty, "\(valid.diagnostics)")
   }
@@ -195,7 +195,7 @@ extension GitReferenceIdentityTests {
     try runGit(["commit", "--allow-empty", "-m", "Open control"], at: repository)
     try runGit(["switch", "main"], at: repository)
     let root = WorkspaceRoot(id: "root", path: fixture.directory.path, name: "root", addedAt: .distantPast)
-    let scan = GitDiscovery(runtime: fixtureRuntime).scan(in: [root])
+    let scan = folderDiscovery(runtime: fixtureRuntime).scan(in: [root])
     XCTAssertEqual(scan.items.map { Data($0.branch.utf8) }, [Data("open-control".utf8)])
     XCTAssertTrue(scan.diagnostics.isEmpty, "\(scan.diagnostics)")
   }

@@ -94,7 +94,7 @@ struct UnicodeGitFixture {
   }
 
   func scan() -> DiscoveryScan<DiscoveredWork> {
-    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    var discovery = folderDiscovery(runtime: fixtureRuntime)
     discovery.now = { evaluatedAt }
     return discovery.scan(in: [workspace])
   }
@@ -140,7 +140,7 @@ final class UnicodeGitProducerTests: XCTestCase {
         try UnicodeGitFixture.git(["status", "--porcelain=v1", "-z", "--untracked-files=normal"], at: fixture.repository),
         Data(("?? " + name + "\0").utf8))
       let paths = UnicodeGitSamples()
-      var discovery = GitDiscovery(runtime: fixtureRuntime)
+      var discovery = folderDiscovery(runtime: fixtureRuntime)
       discovery.now = { fixture.evaluatedAt }
       discovery.dirtyPathWillInspect = { _ = paths.recordReference(Data($0.utf8)) }
       let scan = discovery.scan(in: [fixture.workspace])
@@ -273,7 +273,7 @@ final class UnicodeGitProducerTests: XCTestCase {
       XCTAssertTrue(control.isDirty)
       XCTAssertNotNil(control.workingTreeActivityAt)
       let head = try UnicodeGitFixture.git(["rev-parse", "HEAD"], at: fixture.repository)
-      var discovery = GitDiscovery(runtime: fixtureRuntime)
+      var discovery = folderDiscovery(runtime: fixtureRuntime)
       discovery.now = { fixture.evaluatedAt }
       let capture = discovery.capture
       let samples = UnicodeGitSamples()
@@ -444,7 +444,7 @@ final class UnicodeGitProducerTests: XCTestCase {
       XCTAssertEqual(control.worktreePath, fixture.repository.path)
       let head = try UnicodeGitFixture.git(["rev-parse", "HEAD"], at: fixture.repository)
       let samples = UnicodeGitSamples()
-      var discovery = GitDiscovery(runtime: fixtureRuntime, maximumDepth: 1)
+      var discovery = folderDiscovery(runtime: fixtureRuntime, maximumDepth: 1)
       discovery.now = { fixture.evaluatedAt }
       let capture = discovery.capture
       discovery.capture = { query in

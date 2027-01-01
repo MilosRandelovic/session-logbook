@@ -169,13 +169,16 @@ public struct WorkspaceRoot: Identifiable, Codable, Hashable, Sendable {
   public var lastScannedAt: Date?
   public var aliases: [String] = []
   public var requiresReselection: Bool = false
+  /// Absolute paths of the repositories the configuration lists here, in its order. Discovery looks at these and nowhere else.
+  public var repositories: [String] = []
 
-  private enum CodingKeys: String, CodingKey { case id, path, name, addedAt, lastScannedAt, aliases, requiresReselection }
+  private enum CodingKeys: String, CodingKey { case id, path, name, addedAt, lastScannedAt, aliases, requiresReselection, repositories }
 
   public init(
     id: String, path: String, name: String, addedAt: Date, lastScannedAt: Date? = nil, aliases: [String] = [],
-    requiresReselection: Bool = false
+    requiresReselection: Bool = false, repositories: [String] = []
   ) {
+    self.repositories = repositories
     self.id = id
     self.path = path
     self.name = name
@@ -192,7 +195,8 @@ public struct WorkspaceRoot: Identifiable, Codable, Hashable, Sendable {
       name: try values.decode(String.self, forKey: .name), addedAt: try values.decode(Date.self, forKey: .addedAt),
       lastScannedAt: try values.decodeIfPresent(Date.self, forKey: .lastScannedAt),
       aliases: try values.decodeIfPresent([String].self, forKey: .aliases) ?? [],
-      requiresReselection: try values.decodeIfPresent(Bool.self, forKey: .requiresReselection) ?? false)
+      requiresReselection: try values.decodeIfPresent(Bool.self, forKey: .requiresReselection) ?? false,
+      repositories: try values.decodeIfPresent([String].self, forKey: .repositories) ?? [])
   }
 }
 

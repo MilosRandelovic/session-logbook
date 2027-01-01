@@ -142,7 +142,7 @@ final class ScanTimestampTransactionTests: XCTestCase {
     try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
     _ = try store.addWorkspace(path: nested.path)
     let model = LogbookModel(
-      runtime: fixtureRuntime.replacingNow({ scannedAt }), store: store, discovery: GitDiscovery(runtime: fixtureRuntime),
+      runtime: fixtureRuntime.replacingNow({ scannedAt }), store: store, discovery: folderDiscovery(runtime: fixtureRuntime),
       harnessActivityDiscovery: HarnessActivityDiscovery(
         runtime: fixtureRuntime, codexSessionsURL: directory.appendingPathComponent("absent-codex"),
         claudeProjectsURL: directory.appendingPathComponent("absent-claude")))

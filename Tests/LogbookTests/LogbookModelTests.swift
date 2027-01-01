@@ -266,6 +266,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
       try FileManager.default.createDirectory(at: path, withIntermediateDirectories: false)
       _ = try seed.addWorkspace(path: path.path)
     }
+    try seed.writeFixtureConfiguration()
     let earlier = StoreConnectionGate(runtime: fixtureRuntime)
     let latest = StoreConnectionGate(runtime: fixtureRuntime)
     let writes = SnapshotReadCount()
@@ -314,17 +315,19 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
       try FileManager.default.createDirectory(at: path, withIntermediateDirectories: false)
       _ = try seed.addWorkspace(path: path.path)
     }
+    try seed.writeFixtureConfiguration()
     let gate = StoreConnectionGate(runtime: fixtureRuntime)
     let failOnce = DispatchSemaphore(value: 0)
     let reads = SnapshotReadCount()
     let store = LogbookStore(
       runtime: fixtureRuntime, databaseURL: seed.databaseURL,
       testHooks: LogbookStoreTestHooks(
+        snapshotRootsRead: { reads.increment() },
         connectionPrepared: { database in
           guard failOnce.wait(timeout: .now()) == .success else { return }
           gate.pauseIfArmed()
           XCTAssertEqual(sqlite3_exec(database, "PRAGMA query_only = ON", nil, nil, nil), SQLITE_OK)
-        }, beforeReadStep: { _, kind in if kind == .workspaces { reads.increment() } }))
+        }))
     let model = LogbookModel(
       runtime: fixtureRuntime, store: store, discovery: StubDiscovery(items: []), harnessActivityDiscovery: StubHarnessActivityDiscovery())
     await model.refresh()
@@ -375,29 +378,28 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
       try FileManager.default.createDirectory(at: path, withIntermediateDirectories: false)
       return try seed.addWorkspace(path: path.path)
     }
+    try seed.writeFixtureConfiguration()
     let writeGate = StoreConnectionGate(runtime: fixtureRuntime)
     let recoveryGate = StoreConnectionGate(runtime: fixtureRuntime)
     let failOnce = DispatchSemaphore(value: 0)
-    let workspaceReads = SnapshotReadCount()
+    let snapshotReads = SnapshotReadCount()
     let store = LogbookStore(
       runtime: fixtureRuntime.replacingNow({ date }), databaseURL: seed.databaseURL,
       testHooks: LogbookStoreTestHooks(
+        snapshotRootsRead: {
+          snapshotReads.increment()
+          recoveryGate.pauseIfArmed()
+        },
         connectionPrepared: { database in
           guard failOnce.wait(timeout: .now()) == .success else { return }
           writeGate.pauseIfArmed()
           XCTAssertEqual(sqlite3_exec(database, "PRAGMA query_only = ON", nil, nil, nil), SQLITE_OK)
-        },
-        beforeReadStep: { _, kind in
-          if kind == .workspaces {
-            workspaceReads.increment()
-            recoveryGate.pauseIfArmed()
-          }
         }))
     let model = LogbookModel(
       runtime: fixtureRuntime.replacingNow({ date }), store: store, discovery: StubDiscovery(items: []),
       harnessActivityDiscovery: StubHarnessActivityDiscovery())
     await model.refresh()
-    let baselineReads = workspaceReads.value
+    let baselineReads = snapshotReads.value
     let latestOrder = [roots[2].id, roots[0].id, roots[1].id]
     writeGate.arm()
     if phase == .duringRecovery { recoveryGate.arm() }
@@ -419,7 +421,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
       XCTAssertEqual(try seed.listWorkspaces().map(\.id), latestOrder)
       XCTAssertEqual(model.workspaces.map(\.id), latestOrder, "An obsolete recovery must not replace the latest optimistic order")
       if phase == .beforeRecovery {
-        XCTAssertEqual(workspaceReads.value, baselineReads, "An obsolete failed reorder must not issue any recovery read")
+        XCTAssertEqual(snapshotReads.value, baselineReads, "An obsolete failed reorder must not issue any recovery read")
       }
     } catch {
       writeGate.resume.signal()
@@ -438,6 +440,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
       try FileManager.default.createDirectory(at: path, withIntermediateDirectories: false)
       return try seed.addWorkspace(path: path.path)
     }
+    try seed.writeFixtureConfiguration()
     let gate = StoreConnectionGate(runtime: fixtureRuntime)
     let entries = SnapshotReadCount()
     let earlyConnection = expectation(description: "Later reorder must not enter storage while its predecessor is held")
@@ -487,6 +490,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
       for root in roots { try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false) }
       let first = try seed.addWorkspace(path: roots[0].path)
       let second = try seed.addWorkspace(path: roots[1].path)
+      try seed.writeFixtureConfiguration()
       let claim = try registerWork(in: seed, repositoryPath: roots[0].path)
       let gate = StoreConnectionGate(runtime: fixtureRuntime)
       let store = LogbookStore(
@@ -1098,6 +1102,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
     let parent = try store.addWorkspace(path: directory.path)
     let child = try store.addWorkspace(path: nested.path)
+    try store.writeFixtureConfiguration()
     let discovery = DiscoveredWork(
       workspaceID: parent.id, repositoryPath: nested.appendingPathComponent("repo").path, repositoryName: "repo",
       branch: "feature/retained", lastCommitSubject: "Work")
@@ -1458,6 +1463,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     let (store, directory) = try makeTemporaryStore(now: fixtureRuntime.now)
     defer { try? FileManager.default.removeItem(at: directory) }
     let workspace = try store.addWorkspace(path: directory.path)
+    try store.writeFixtureConfiguration()
     let discovery = CountingDiscovery(items: [
       DiscoveredWork(
         workspaceID: workspace.id, repositoryPath: directory.path, repositoryName: "repo", branch: "main", lastCommitSubject: "Work")
@@ -1480,6 +1486,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     let (store, directory) = try makeTemporaryStore(now: fixtureRuntime.now)
     defer { try? FileManager.default.removeItem(at: directory) }
     let workspace = try store.addWorkspace(path: directory.path)
+    try store.writeFixtureConfiguration()
     let discovery = PausedDiscovery(
       item: DiscoveredWork(
         workspaceID: workspace.id, repositoryPath: directory.path, repositoryName: "repo", branch: "main", lastCommitSubject: "Work"))
@@ -1801,6 +1808,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
   func testFailedReorderRecoveryInvalidatesInventoryForChangedGrants() async throws {
     let fixture = try await makeFixture(refresh: false)
     defer { try? FileManager.default.removeItem(at: fixture.directory) }
+    try fixture.store.writeFixtureConfiguration()
     let gate = StoreConnectionGate(runtime: fixtureRuntime)
     defer { gate.resume.signal() }
     let failOnce = DispatchSemaphore(value: 0)
@@ -1883,6 +1891,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
   func testWorkspaceMutationsPersistAndCleanSelection() async throws {
     let fixture = try await makeFixture()
     defer { try? FileManager.default.removeItem(at: fixture.directory) }
+    try fixture.store.writeFixtureConfiguration()
     let model = fixture.model
     let third = fixture.directory.appendingPathComponent("third", isDirectory: true)
     try FileManager.default.createDirectory(at: third, withIntermediateDirectories: true)
@@ -2070,6 +2079,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     try FileManager.default.createDirectory(at: second, withIntermediateDirectories: true)
     let workspace = try store.addWorkspace(path: root.path)
+    try store.writeFixtureConfiguration()
     let discovery = AliasChangeDiscovery(workspaceID: workspace.id, repositoryPath: root.appendingPathComponent("repo").path)
     let model = LogbookModel(
       runtime: fixtureRuntime, store: store, discovery: discovery, harnessActivityDiscovery: StubHarnessActivityDiscovery())

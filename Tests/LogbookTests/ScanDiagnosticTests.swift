@@ -38,7 +38,7 @@ final class GitScanDiagnosticTests: XCTestCase {
       if staged { try UnicodeGitFixture.git(["add", "-u"], at: fixture.repository) }
       let porcelain = try UnicodeGitFixture.git(["status", "--porcelain=v1", "-z"], at: fixture.repository)
       XCTAssertEqual(String(decoding: porcelain, as: UTF8.self), staged ? "D  nested/removed.txt\0" : " D nested/removed.txt\0")
-      var discovery = GitDiscovery(runtime: fixtureRuntime)
+      var discovery = folderDiscovery(runtime: fixtureRuntime)
       discovery.now = { fixture.evaluatedAt }
       discovery.dirtyPathWillInspect = { path in XCTFail("Deletion must not attempt metadata inspection: \(path)") }
       let scan = discovery.scan(in: [fixture.workspace])
@@ -62,7 +62,7 @@ final class GitScanDiagnosticTests: XCTestCase {
     try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: file.path)
     let porcelain = try UnicodeGitFixture.git(["status", "--porcelain=v1", "-z"], at: fixture.repository)
     XCTAssertEqual(String(decoding: porcelain, as: UTF8.self), "D  recreated.txt\0?? recreated.txt\0")
-    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    var discovery = folderDiscovery(runtime: fixtureRuntime)
     discovery.now = { fixture.evaluatedAt }
     let scan = discovery.scan(in: [fixture.workspace])
     XCTAssertEqual(scan.items.first?.workingTreeActivityAt, date)
@@ -88,7 +88,7 @@ final class GitScanDiagnosticTests: XCTestCase {
       XCTAssertEqual(
         String(decoding: porcelain, as: UTF8.self),
         change == "addition" ? "AD file.txt\0" : change == "modification" ? "MD file.txt\0" : "RD renamed.txt\0file.txt\0")
-      let scan = GitDiscovery(runtime: fixtureRuntime).scan(in: [fixture.workspace])
+      let scan = folderDiscovery(runtime: fixtureRuntime).scan(in: [fixture.workspace])
       XCTAssertTrue(scan.items.first?.isDirty == true)
       XCTAssertNil(scan.items.first?.workingTreeActivityAt)
       XCTAssertTrue(scan.issues.isEmpty, "\(change): \(scan.diagnostics)")
@@ -99,7 +99,7 @@ final class GitScanDiagnosticTests: XCTestCase {
     let fixture = try UnicodeGitFixture()
     defer { fixture.remove() }
     for status in [" M", "DD", "UD", "DU", "XX"] {
-      var discovery = GitDiscovery(runtime: fixtureRuntime)
+      var discovery = folderDiscovery(runtime: fixtureRuntime)
       let capture = discovery.capture
       discovery.capture = { query in
         if query.arguments.first == "status" {
@@ -123,7 +123,7 @@ final class GitScanDiagnosticTests: XCTestCase {
     try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
     try Data("dirty".utf8).write(to: file)
     try UnicodeGitFixture.git(["add", "--", "sources/file.swift"], at: fixture.repository)
-    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    var discovery = folderDiscovery(runtime: fixtureRuntime)
     discovery.dirtyDirectoryOpening = DirectoryChildOpeningOperations(open: { _, _, _ in
       errno = EACCES
       return -1
@@ -141,7 +141,7 @@ final class GitScanDiagnosticTests: XCTestCase {
     defer { fixture.remove() }
     let missing = fixture.directory.appendingPathComponent("missing")
     let root = WorkspaceRoot(id: "missing", path: missing.path, name: "Missing", addedAt: fixture.evaluatedAt)
-    let scan = GitDiscovery(runtime: fixtureRuntime).scan(in: [root])
+    let scan = folderDiscovery(runtime: fixtureRuntime).scan(in: [root])
     XCTAssertTrue(scan.items.isEmpty)
     XCTAssertEqual(scan.issues.count, 1)
     XCTAssertEqual(scan.issues.first?.kind, .inventory)

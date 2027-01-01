@@ -33,7 +33,7 @@ final class ScanOmissionTests: XCTestCase {
       let path = repository.appendingPathComponent(destination)
       try Data("destination".utf8).write(to: path)
       try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: path.path)
-      var discovery = GitDiscovery(runtime: fixtureRuntime)
+      var discovery = folderDiscovery(runtime: fixtureRuntime)
       let capture = discovery.capture
       discovery.capture = { query in
         if query.arguments.first == "status" {
@@ -180,7 +180,7 @@ final class ScanOmissionTests: XCTestCase {
   }
 
   private func fixtureDiscovery(_ fixture: UnicodeGitFixture, excluding checkout: URL) -> GitDiscovery {
-    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    var discovery = folderDiscovery(runtime: fixtureRuntime)
     discovery.now = { fixture.evaluatedAt }
     discovery.enumerateDirectory = { directory in
       try directory.entries().filter { macOSRootAlias(directory.url.path) != fixture.directory.path || $0 != checkout.lastPathComponent }
@@ -204,10 +204,10 @@ final class ScanOmissionTests: XCTestCase {
     try initializeRepository(at: base, branch: "feature/work")
     for index in 0..<256 { try Data("dirty\n".utf8).write(to: base.appendingPathComponent("dirty-\(index).txt")) }
     let root = WorkspaceRoot(id: "root", path: base.path, name: "root", addedAt: fixtureRuntime.now())
-    let baseline = GitDiscovery(runtime: fixtureRuntime).scan(in: [root])
+    let baseline = folderDiscovery(runtime: fixtureRuntime).scan(in: [root])
     XCTAssertTrue(baseline.items.contains { $0.isDirty && $0.workingTreeActivityAt != nil })
     let queries = ScanQueryCounter()
-    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    var discovery = folderDiscovery(runtime: fixtureRuntime)
     let capture = discovery.capture
     discovery.capture = { query in
       let output = try capture(query)
@@ -298,7 +298,7 @@ final class ScanOmissionTests: XCTestCase {
     try FileManager.default.createDirectory(at: untracked, withIntermediateDirectories: true)
     try Data("untracked\n".utf8).write(to: untracked.appendingPathComponent("file"))
     let root = WorkspaceRoot(id: "root", path: repository.path, name: "root", addedAt: fixtureRuntime.now())
-    let scan = GitDiscovery(runtime: fixtureRuntime).scan(in: [root])
+    let scan = folderDiscovery(runtime: fixtureRuntime).scan(in: [root])
     let item = try XCTUnwrap(scan.items.first { $0.repositoryPath == canonicalPath(repository) && $0.branch == "main" })
     XCTAssertTrue(item.isDirty)
     XCTAssertNil(item.workingTreeActivityAt, "Directories cannot infer a regular dirty-file date")
@@ -307,7 +307,7 @@ final class ScanOmissionTests: XCTestCase {
     let date = Date(timeIntervalSince1970: 1_000)
     try Data("regular\n".utf8).write(to: regular)
     try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: regular.path)
-    let control = GitDiscovery(runtime: fixtureRuntime).scan(in: [root])
+    let control = folderDiscovery(runtime: fixtureRuntime).scan(in: [root])
     XCTAssertEqual(
       control.items.first { $0.repositoryPath == canonicalPath(repository) && $0.branch == "main" }?.workingTreeActivityAt, date)
     XCTAssertTrue(control.diagnostics.contains("Could not read modification dates for 2 dirty paths in \(repository.path)"))
@@ -322,7 +322,7 @@ final class ScanOmissionTests: XCTestCase {
     try runGit(["worktree", "add", "--detach", detached.path, "HEAD"], at: repository)
     try Data("dirty\n".utf8).write(to: detached.appendingPathComponent("README.md"))
     let workspace = WorkspaceRoot(id: "root", path: base.path, name: "root", addedAt: fixtureRuntime.now())
-    var baseline = GitDiscovery(runtime: fixtureRuntime)
+    var baseline = folderDiscovery(runtime: fixtureRuntime)
     baseline.enumerateDirectory = { directory in try directory.entries().filter { directory.url.path != base.path || $0 != "b-detached" } }
     let control = baseline.scan(in: [workspace])
     let positive = try XCTUnwrap(control.items.first { $0.branch.hasPrefix("detached@") })
@@ -373,7 +373,7 @@ final class ScanOmissionTests: XCTestCase {
     try runGit(["worktree", "add", "-b", branch, attached.path], at: repository)
     try Data("dirty\n".utf8).write(to: attached.appendingPathComponent("README.md"))
     let workspace = WorkspaceRoot(id: "root", path: base.path, name: "root", addedAt: fixtureRuntime.now())
-    var baseline = GitDiscovery(runtime: fixtureRuntime)
+    var baseline = folderDiscovery(runtime: fixtureRuntime)
     baseline.enumerateDirectory = { directory in try directory.entries().filter { directory.url.path != base.path || $0 != "b-attached" } }
     let positive = try XCTUnwrap(baseline.scan(in: [workspace]).items.first { $0.branch == branch })
     XCTAssertTrue(positive.isDirty)
@@ -422,7 +422,7 @@ final class ScanOmissionTests: XCTestCase {
     try initializeRepository(at: valid, branch: "feature/valid")
     try FileManager.default.createSymbolicLink(
       at: failed.appendingPathComponent(".git"), withDestinationURL: outside.appendingPathComponent(".git"))
-    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    var discovery = folderDiscovery(runtime: fixtureRuntime)
     let capture = discovery.capture
     discovery.capture = { query in
       if query.directory.url.path == failed.path { XCTFail("Symlinked marker reached Git") }
@@ -440,7 +440,7 @@ final class ScanOmissionTests: XCTestCase {
     let valid = base.appendingPathComponent("z-valid")
     try initializeRepository(at: failed)
     try initializeRepository(at: valid, branch: "feature/valid")
-    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    var discovery = folderDiscovery(runtime: fixtureRuntime)
     let capture = discovery.capture
     discovery.capture = { query in
       if query.directory.url.path == failed.path && query.arguments.first == "status" {
@@ -461,7 +461,7 @@ final class ScanOmissionTests: XCTestCase {
     try FileManager.default.createDirectory(at: failed, withIntermediateDirectories: true)
     try initializeRepository(at: valid)
     try runGit(["checkout", "-b", "feature/valid"], at: valid)
-    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    var discovery = folderDiscovery(runtime: fixtureRuntime)
     discovery.markerInformation = { directory in
       if directory.url.path == failed.path {
         throw NSError(domain: "ScanOmissionTests", code: 1, userInfo: [NSLocalizedDescriptionKey: "injected marker failure"])
@@ -483,7 +483,7 @@ final class ScanOmissionTests: XCTestCase {
     try Data("entry".utf8).write(to: failed.appendingPathComponent("entry"))
     try initializeRepository(at: valid)
     try runGit(["checkout", "-b", "feature/valid"], at: valid)
-    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    var discovery = folderDiscovery(runtime: fixtureRuntime)
     let probe = NativeEnumerationProbe(.errorAtEOF)
     discovery.enumerateDirectory = { directory in
       if directory.url.path == failed.path {
@@ -685,9 +685,9 @@ final class ScanOmissionTests: XCTestCase {
     try runGit(["worktree", "add", "-b", "feature", linked.path], at: repository)
     try Data("dirty\n".utf8).write(to: linked.appendingPathComponent("dirty.txt"))
     let root = WorkspaceRoot(id: "workspace", path: workspace.path, name: "workspace", addedAt: fixtureRuntime.now())
-    let control = GitDiscovery(runtime: fixtureRuntime).scan(in: [root])
+    let control = folderDiscovery(runtime: fixtureRuntime).scan(in: [root])
     XCTAssertTrue(control.items.contains { $0.branch == "feature" && $0.isDirty })
-    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    var discovery = folderDiscovery(runtime: fixtureRuntime)
     let capture = discovery.capture
     discovery.capture = { query in
       let result = try capture(query)
@@ -743,7 +743,7 @@ final class ScanOmissionTests: XCTestCase {
     try FileManager.default.createDirectory(at: missing, withIntermediateDirectories: true)
     try initializeRepository(at: valid)
     try runGit(["checkout", "-b", "feature/valid"], at: valid)
-    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    var discovery = folderDiscovery(runtime: fixtureRuntime)
     discovery.entryWillInspect = { entry in if entry.path == missing.path { try? FileManager.default.removeItem(at: missing) } }
     let scan = discovery.scan(in: [WorkspaceRoot(id: "root", path: base.path, name: "root", addedAt: fixtureRuntime.now())])
     XCTAssertTrue(scan.diagnostics.contains { $0.contains("Entry changed during workspace scan: \(missing.path)") })
@@ -863,7 +863,7 @@ final class ScanOmissionTests: XCTestCase {
     try initializeRepository(at: workspace.appendingPathComponent("repo"))
     let root = WorkspaceRoot(id: "root", path: workspace.path, name: "root", addedAt: fixtureRuntime.now())
     XCTAssertTrue(root.hasStablePath)
-    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    var discovery = folderDiscovery(runtime: fixtureRuntime)
     discovery.workspaceWillOpen = { selected in
       try? FileManager.default.moveItem(at: selected, to: base.appendingPathComponent("moved-workspace"))
     }
@@ -881,7 +881,7 @@ final class ScanOmissionTests: XCTestCase {
     try initializeRepository(at: repository)
     let missingDefault = base.appendingPathComponent("missing-default")
     let missingDetached = base.appendingPathComponent("missing-detached")
-    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    var discovery = folderDiscovery(runtime: fixtureRuntime)
     let capture = discovery.capture
     discovery.capture = { query in
       if query.arguments == ["worktree", "list", "--porcelain"] {
@@ -910,7 +910,7 @@ final class ScanOmissionTests: XCTestCase {
     let detached = base.appendingPathComponent("detached")
     try initializeRepository(at: repository)
     for path in [attached, detached] { try FileManager.default.createDirectory(at: path, withIntermediateDirectories: true) }
-    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    var discovery = folderDiscovery(runtime: fixtureRuntime)
     let capture = discovery.capture
     discovery.capture = { query in
       if query.arguments == ["worktree", "list", "--porcelain"] {
@@ -953,7 +953,7 @@ final class ScanOmissionTests: XCTestCase {
     ]
     let expectedDiagnostic = "Git returned an empty or malformed worktree inventory in \(repository.path)."
     for output in malformed {
-      var discovery = GitDiscovery(runtime: fixtureRuntime)
+      var discovery = folderDiscovery(runtime: fixtureRuntime)
       let capture = discovery.capture
       discovery.capture = { query in
         if query.arguments == ["worktree", "list", "--porcelain"] {
@@ -975,7 +975,7 @@ final class ScanOmissionTests: XCTestCase {
     try initializeRepository(at: repository)
     try Data("dirty\n".utf8).write(to: repository.appendingPathComponent("dirty.txt"))
     let outside = base.deletingLastPathComponent().appendingPathComponent("external-worktree-metadata")
-    let headOutput = try GitDiscovery(runtime: fixtureRuntime).capture(
+    let headOutput = try folderDiscovery(runtime: fixtureRuntime).capture(
       GitDiscoveryQuery(directory: try OwnedDirectory.open(path: repository.path), arguments: ["rev-parse", "HEAD"]))
     XCTAssertEqual(headOutput.status, 0)
     let head = try XCTUnwrap(String(data: headOutput.standardOutput, encoding: .utf8)).trimmingCharacters(in: .newlines)
@@ -995,7 +995,7 @@ final class ScanOmissionTests: XCTestCase {
       bare
 
       """
-    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    var discovery = folderDiscovery(runtime: fixtureRuntime)
     let capture = discovery.capture
     discovery.capture = { query in
       if query.arguments == ["worktree", "list", "--porcelain"] {
@@ -1027,10 +1027,10 @@ final class ScanOmissionTests: XCTestCase {
     try Data("reported dirty\n".utf8).write(to: reported.appendingPathComponent("README.md"))
     try Data("replacement dirty\n".utf8).write(to: replacement.appendingPathComponent("README.md"))
     let root = WorkspaceRoot(id: "root", path: workspace.path, name: "root", addedAt: fixtureRuntime.now())
-    let control = GitDiscovery(runtime: fixtureRuntime).scan(in: [root])
+    let control = folderDiscovery(runtime: fixtureRuntime).scan(in: [root])
     XCTAssertTrue(control.items.contains { $0.branch == "feature/reported" && $0.isDirty })
     XCTAssertTrue(control.items.contains { $0.branch == "main" && $0.isDirty })
-    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    var discovery = folderDiscovery(runtime: fixtureRuntime)
     let capture = discovery.capture
     discovery.capture = { query in
       let output = try capture(query)
@@ -1062,7 +1062,7 @@ final class ScanOmissionTests: XCTestCase {
     let reported = link.appendingPathComponent("missing/checkout")
     XCTAssertFalse(pathIsInsideWorkspace(reported.path, workspaces: [workspace.path]))
     let output = "worktree \(reported.path)\nHEAD \(String(repeating: "a", count: 40))\nbranch refs/heads/main\n\n"
-    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    var discovery = folderDiscovery(runtime: fixtureRuntime)
     let capture = discovery.capture
     discovery.capture = { query in
       if query.arguments == ["worktree", "list", "--porcelain"] {

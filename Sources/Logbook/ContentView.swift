@@ -227,7 +227,7 @@ package struct ContentView: View {
     case .ready: .green
     case .scanning: .blue
     case .incomplete, .activityLimited: .orange
-    case .storageError: .red
+    case .storageError, .configurationError: .red
     }
   }
 
@@ -516,7 +516,7 @@ package struct ContentView: View {
   private func chooseWorkspace() {
     let panel = NSOpenPanel()
     panel.title = "Add Workspace Folders"
-    panel.message = "Logbook scans only the folders you choose for Git repositories and worktrees."
+    panel.message = "Logbook adds each folder as a workspace, with the Git repositories it finds inside."
     panel.prompt = "Add Workspace"
     panel.canChooseFiles = false
     panel.canChooseDirectories = true
@@ -649,7 +649,7 @@ struct WorkspaceSidebarButton: View {
 
   private var showsDropIndicator: Bool { isDropTarget && draggedWorkspaceID != nil && draggedWorkspaceID != workspace.id }
   private func pathLabel(needsReselection: Bool, isUnavailable: Bool) -> String {
-    if needsReselection { return "Needs Reselection · \(displayPath)" }
+    if needsReselection { return "Not on This Mac · \(displayPath)" }
     if isUnavailable { return "Unavailable · \(displayPath)" }
     return displayPath
   }
@@ -674,9 +674,9 @@ struct WorkspaceSidebarButton: View {
         workspace.path == "/"
           ? "This legacy workspace resolves to the filesystem root. Remove it and add a narrower folder."
           : needsReselection
-            ? "This workspace needs authorization. Add the folder again to reselect it, or remove it."
+            ? "This folder isn’t on this Mac. Logbook uses it as soon as it appears."
             : isUnavailable
-              ? "This selected folder is unavailable or no longer at its authorized path. Restore the original folder or connection; reselect it only to authorize a different target."
+              ? "This selected folder is unavailable or no longer at its authorized path. Restore the original folder or connection; remove the workspace and add it again only to authorize a different target."
               : "Drag to reorder"
       ).simultaneousGesture(
         DragGesture(minimumDistance: 1).onChanged { _ in draggedWorkspaceID = workspace.id }.onEnded { _ in draggedWorkspaceID = nil }
@@ -1384,7 +1384,7 @@ private struct StatusBadge: View {
 
 extension WorkStatus { var displayName: String { rawValue.capitalized } }
 
-private extension String { var abbreviatedPath: String { (self as NSString).abbreviatingWithTildeInPath } }
+extension String { var abbreviatedPath: String { (self as NSString).abbreviatingWithTildeInPath } }
 
 private extension PullRequestState {
   var color: Color {

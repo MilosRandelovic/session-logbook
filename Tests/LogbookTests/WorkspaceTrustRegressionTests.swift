@@ -482,7 +482,7 @@ final class WorkspaceTrustRegressionTests: XCTestCase {
     try initializeRepository(at: repository)
     try runGit(["branch", "feature/merged"], at: repository)
     let root = WorkspaceRoot(id: "root", path: directory.path, name: "root", addedAt: fixtureRuntime.now())
-    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    var discovery = folderDiscovery(runtime: fixtureRuntime)
     let capture = discovery.capture
     discovery.capture = { query in
       if query.arguments.prefix(2) == ["worktree", "list"] {
@@ -519,9 +519,9 @@ final class WorkspaceTrustRegressionTests: XCTestCase {
     try Data("dirty\n".utf8).write(to: valid.appendingPathComponent("README.md"))
     try Data().write(to: ancestor.appendingPathComponent("z-trigger"))
     let workspace = WorkspaceRoot(id: "root", path: root.path, name: "root", addedAt: fixtureRuntime.now())
-    let control = GitDiscovery(runtime: fixtureRuntime).scan(in: [workspace])
+    let control = folderDiscovery(runtime: fixtureRuntime).scan(in: [workspace])
     XCTAssertEqual(Set(control.items.map(\.repositoryName)), Set(["repo", "z-valid"]))
-    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    var discovery = folderDiscovery(runtime: fixtureRuntime)
     discovery.entryWillInspect = { entry in
       guard entry.path == ancestor.appendingPathComponent("z-trigger").path else { return }
       try? FileManager.default.moveItem(at: ancestor, to: moved)

@@ -14,7 +14,7 @@ final class DirtyPathProofTests: XCTestCase {
     try UnicodeGitFixture.git(["add", "--", "sources/nested/file.swift"], at: fixture.repository)
     let date = fixture.evaluatedAt.addingTimeInterval(-60)
     try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: file.path)
-    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    var discovery = folderDiscovery(runtime: fixtureRuntime)
     discovery.now = { fixture.evaluatedAt }
     let workspace = WorkspaceRoot(id: "selected", path: fixture.repository.path, name: "repo", addedAt: fixture.evaluatedAt)
     let scan = discovery.scan(in: [workspace])
@@ -139,7 +139,7 @@ final class DirtyPathProofTests: XCTestCase {
         }
       } catch { XCTFail("Controlled dirty ancestry relocation failed: \(error)") }
     }
-    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    var discovery = folderDiscovery(runtime: fixtureRuntime)
     discovery.now = { fixture.evaluatedAt }
     let metadataRead = DispatchSemaphore(value: 0)
     discovery.dirtyInformationRead = { metadataRead.signal() }
@@ -248,7 +248,7 @@ final class DirtyPathProofTests: XCTestCase {
     XCTAssertEqual(directories.count, 256)
     XCTAssertTrue(directories.values.allSatisfy(\.matchesCurrentPath))
     try UnicodeGitFixture.git(["add", "."], at: fixture.repository)
-    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    var discovery = folderDiscovery(runtime: fixtureRuntime)
     discovery.now = { fixture.evaluatedAt }
     let scan = discovery.scan(in: [fixture.workspace])
     let metadata = try XCTUnwrap(scan.items.first { $0.branch == "main" })

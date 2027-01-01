@@ -67,6 +67,7 @@ enum SidebarScanStatus: Equatable {
   case incomplete([String])
   case activityLimited([String])
   case storageError(String)
+  case configurationError(String)
 
   var title: String {
     switch self {
@@ -76,6 +77,7 @@ enum SidebarScanStatus: Equatable {
     case .incomplete: "Scan incomplete"
     case .activityLimited: "Activity limited"
     case .storageError: "Storage error"
+    case .configurationError: "Configuration needs attention"
     }
   }
 
@@ -87,6 +89,8 @@ enum SidebarScanStatus: Equatable {
     case .incomplete(let diagnostics): diagnostics.joined(separator: "\n")
     case .activityLimited(let diagnostics): diagnostics.joined(separator: "\n")
     case .storageError(let message): message
+    case .configurationError(let message):
+      "\(message)\nLogbook is still using the workspaces it loaded before. Open Settings → Workspaces to correct the file."
     }
   }
 }
@@ -171,6 +175,9 @@ struct CleanupPresentation: Identifiable {
   @ObservationIgnored private var cleanupTask: Task<Void, Never>?
   @ObservationIgnored var maintenance: LocalGitMaintenance
   @ObservationIgnored private let runtime: LogbookRuntime
+  @ObservationIgnored private let configuration: ConfigurationStore
+  @ObservationIgnored private let findRepositories: @Sendable (_ folder: URL) throws -> [String]
+  private(set) var configurationError: String?
   @ObservationIgnored var cleanupInspectionFinished: (@Sendable () -> Void)?
   private(set) var isRefreshing = false
   private(set) var isDiscovering = false
@@ -192,8 +199,11 @@ struct CleanupPresentation: Identifiable {
 
   package init(
     runtime: LogbookRuntime, store: LogbookStore, discovery: any WorkDiscovering, harnessActivityDiscovery: any HarnessActivityDiscovering,
+    configuration: ConfigurationStore, findRepositories: @escaping @Sendable (_ folder: URL) throws -> [String],
     reviewService: ClaimReviewService? = nil
   ) {
+    self.configuration = configuration
+    self.findRepositories = findRepositories
     self.reviewService = reviewService
     self.runtime = runtime
     self.store = store
@@ -209,6 +219,7 @@ struct CleanupPresentation: Identifiable {
   private var hasCurrentScan: Bool { lastDiscoveryAt != nil && lastDiscoveryRoots == discoveryRootIdentity(workspaces) }
   var sidebarScanStatus: SidebarScanStatus {
     if let errorMessage = errorMessage ?? scanPersistenceError { return .storageError(errorMessage) }
+    if let configurationError { return .configurationError(configurationError) }
     if workspaces.isEmpty { return .unconfigured }
     if isDiscovering { return .scanning }
     guard hasCurrentScan else { return .incomplete(["No completed scan for the current workspaces; reload to retry."]) }
@@ -362,6 +373,10 @@ struct CleanupPresentation: Identifiable {
     guard !isRefreshing else { return }
     isRefreshing = true
     defer { isRefreshing = false }
+    do {
+      try await ownedBackgroundTask { [store, configuration] in try configuration.synchronize(store) }
+      configurationError = nil
+    } catch is CancellationError { return } catch { configurationError = error.localizedDescription }
     do {
       try await refreshStoreSnapshot()
       if let selectedWorkspaceID, !workspaces.contains(where: { $0.id == selectedWorkspaceID }) { self.selectedWorkspaceID = nil }
@@ -710,28 +725,47 @@ struct CleanupPresentation: Identifiable {
     }
   }
 
+  /// Adds each folder to the configuration with the repositories found below it, because a workspace holds only what the file lists.
   func addWorkspaces(_ urls: [URL]) {
+    changeConfiguration { [findRepositories] configuration in
+      try urls.reduce(into: []) { edits, url in
+        let added = edits.compactMap { edit -> LogbookConfiguration.Workspace? in
+          if case .addWorkspace(let value) = edit { value } else { nil }
+        }
+        let workspaces = configuration.workspaces + added
+        guard !workspaces.contains(where: { $0.usesFolder(url) }) else { return }
+        edits.append(.addWorkspace(try .init(folder: url, besides: workspaces, findRepositories: findRepositories)))
+      }
+    }
+  }
+
+  func removeWorkspace(_ workspace: WorkspaceRoot) {
+    changeConfiguration { configuration in
+      configuration.workspaces.contains { $0.name == workspace.name } ? [.removeWorkspace(workspace.name)] : []
+    }
+  }
+
+  private func changeConfiguration(_ edits: @escaping @Sendable (_ configuration: LogbookConfiguration) throws -> [ConfigurationEdit]) {
     startAction { [self] in
       do {
-        try await ownedBackgroundTask { [store] in for url in urls { _ = try store.addWorkspace(path: url.path) } }
+        try await writeConfiguration(edits)
         try await refreshStoreSnapshot()
+        discoveredWork.removeAll { discovery in !workspaces.contains { WorkspaceInventory.contains(discovery, in: $0) } }
+        if let selectedWorkspaceID, !workspaces.contains(where: { $0.id == selectedWorkspaceID }) { self.selectedWorkspaceID = nil }
         errorMessage = nil
         await rescan()
       } catch is CancellationError {} catch { if !Task.isCancelled { errorMessage = error.localizedDescription } }
     }
   }
 
-  func removeWorkspace(_ workspace: WorkspaceRoot) {
-    startAction { [self] in
-      do {
-        try await ownedBackgroundTask { [store] in try store.removeWorkspace(id: workspace.id) }
-        try await refreshStoreSnapshot()
-        discoveredWork.removeAll { discovery in !workspaces.contains { WorkspaceInventory.contains(discovery, in: $0) } }
-        if selectedWorkspaceID == workspace.id { selectedWorkspaceID = nil }
-        errorMessage = nil
-        await rescan()
-      } catch is CancellationError {} catch { if !Task.isCancelled { errorMessage = error.localizedDescription } }
+  private func writeConfiguration(_ edits: @escaping @Sendable (_ configuration: LogbookConfiguration) throws -> [ConfigurationEdit])
+    async throws
+  {
+    try await ownedBackgroundTask { [store, configuration] in
+      try configuration.update(edits)
+      try configuration.synchronize(store)
     }
+    configurationError = nil
   }
 
   package func removeSelectedWorkspace() {
@@ -747,7 +781,7 @@ struct CleanupPresentation: Identifiable {
     let insertion = max(0, min(reordered.count, destination - removedBeforeDestination))
     reordered.insert(contentsOf: moving, at: insertion)
     workspaces = reordered
-    let orderedIDs = workspaces.map(\.id)
+    let orderedNames = workspaces.map(\.name)
     let precedingOrder = workspaceOrderTask
     let orderID = UUID()
     workspaceOrderID = orderID
@@ -761,7 +795,16 @@ struct CleanupPresentation: Identifiable {
       await precedingOrder?.value
       do {
         try Task.checkCancellation()
-        try await ownedBackgroundTask { [store] in try store.reorderWorkspaces(ids: orderedIDs) }
+        try await writeConfiguration { configuration in
+          // Workspaces the file gained since the drag keep their place after the ones that were moved.
+          var names = configuration.workspaces.map(\.name)
+          return orderedNames.filter(names.contains).enumerated().compactMap { index, name in
+            guard names[index] != name else { return nil }
+            names.removeAll { $0 == name }
+            names.insert(name, at: index)
+            return .moveWorkspace(name, to: index)
+          }
+        }
         guard workspaceOrderID == orderID, !Task.isCancelled else { return }
         errorMessage = nil
       } catch is CancellationError {} catch {

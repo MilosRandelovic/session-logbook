@@ -2,7 +2,11 @@ import Darwin
 import Foundation
 
 public struct GitDiscovery: Sendable {
+  /// Where a scan gets its repositories: the list in the configuration, or a walk through the folders.
+  enum RepositorySource: Sendable { case listed, folders }
+
   public let maximumDepth: Int
+  var repositorySource = RepositorySource.listed
   var now: @Sendable () -> Date
   var workspaceWillOpen: (@Sendable (_ workspace: URL) -> Void)?
   var workingTreeWillOpen: (@Sendable (_ workingTree: URL) -> Void)?
@@ -87,7 +91,7 @@ public struct GitDiscovery: Sendable {
     for (workspace, root, ancestors) in workspaceAncestries {
       diagnostics.scope = .workspace(workspace.path)
       guard !Task.isCancelled else { break }
-      let repositories = visitRepositories(in: root, ancestors: ancestors, depth: 0, diagnostics: diagnostics) { repository in
+      let visit: (_ repository: OwnedDirectory) -> [StagedWork] = { repository in
         let items = inspect(
           repository: repository, workspace: workspace, allWorkspacePaths: workspacePaths, workspaceAliases: workspaceAliases,
           workspaceDirectories: workspaceDirectories, evaluatedAt: evaluatedAt, diagnostics: diagnostics)
@@ -97,6 +101,11 @@ public struct GitDiscovery: Sendable {
         }
         return items
       }
+      let repositories =
+        switch repositorySource {
+        case .listed: visitListed(workspace.repositories, in: root, ancestors: ancestors, diagnostics: diagnostics, body: visit)
+        case .folders: visitRepositories(in: root, ancestors: ancestors, depth: 0, diagnostics: diagnostics, body: visit)
+        }
       guard root.matchesCurrentPath, !Task.isCancelled else {
         diagnostics.record("Workspace changed during scan: \(workspace.path)")
         continue
@@ -171,6 +180,40 @@ public struct GitDiscovery: Sendable {
     let branchOrder = left.branch.localizedStandardCompare(right.branch)
     if branchOrder != .orderedSame { return branchOrder == .orderedAscending }
     return left.id < right.id
+  }
+
+  /// Every repository below a folder, for offering them when the user adds a workspace or repositories to one.
+  public func repositories(below folder: URL) throws -> [String] {
+    let root = try OwnedDirectory.open(path: folder.resolvingSymlinksInPath().path)
+    let found = visitRepositories(in: root, ancestors: [], depth: 0, diagnostics: ScanDiagnostics()) { _ in [] }
+    try Task.checkCancellation()
+    let prefix = root.url.path + "/"
+    return found.compactMap { $0.ancestors.last?.url.path }.filter { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) }
+      .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+  }
+
+  private func visitListed(
+    _ paths: [String], in root: OwnedDirectory, ancestors: [OwnedDirectory], diagnostics: ScanDiagnostics,
+    body: (_ repository: OwnedDirectory) -> [StagedWork]
+  ) -> [StagedRepository] {
+    paths.flatMap { path -> [StagedRepository] in
+      guard !Task.isCancelled else { return [] }
+      // A listed repository that isn’t on this Mac has no local work, so its absence leaves nothing out of the scan.
+      guard FileManager.default.fileExists(atPath: path) else { return [] }
+      do {
+        let ancestry = try root.descendantAncestry(to: path)
+        guard let repository = ancestry.last else { return [] }
+        guard try (markerInformation?(repository) ?? repository.information(named: ".git")) != nil else {
+          diagnostics.record("\(path) is listed in the configuration but isn’t a Git repository.", scope: .repository(path))
+          return []
+        }
+        return visitRepositories(
+          in: repository, ancestors: ancestors + ancestry.dropLast(), depth: maximumDepth, diagnostics: diagnostics, body: body)
+      } catch {
+        diagnostics.record("Could not open repository \(path): \(error.localizedDescription)", scope: .repository(path))
+        return []
+      }
+    }
   }
 
   private func visitRepositories(

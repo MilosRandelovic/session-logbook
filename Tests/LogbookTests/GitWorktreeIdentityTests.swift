@@ -12,7 +12,7 @@ final class GitWorktreeIdentityTests: XCTestCase {
     try initialize(at: repository, branch: "feature/tied")
     try git(["worktree", "add", "--force", linked.path, "feature/tied"], at: repository)
     let workspace = root(fixture)
-    let scan = GitDiscovery(runtime: fixtureRuntime).scan(in: [workspace])
+    let scan = folderDiscovery(runtime: fixtureRuntime).scan(in: [workspace])
     XCTAssertEqual(scan.diagnostics, [])
     XCTAssertEqual(scan.items.count, 2, "Native tied checkout control must retain both discoveries")
     let first = try XCTUnwrap(scan.items.first)
@@ -43,7 +43,7 @@ final class GitWorktreeIdentityTests: XCTestCase {
     let evaluatedAt = Date(timeIntervalSince1970: 2_000_000_000)
     let secondDate = evaluatedAt.addingTimeInterval(-30)
     try FileManager.default.setAttributes([.modificationDate: secondDate], ofItemAtPath: linked.appendingPathComponent("dirty.txt").path)
-    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    var discovery = folderDiscovery(runtime: fixtureRuntime)
     discovery.now = { evaluatedAt }
     let scan = discovery.scan(in: [workspace])
     XCTAssertEqual(scan.diagnostics, [])
@@ -147,7 +147,7 @@ final class GitWorktreeIdentityTests: XCTestCase {
     try git(["switch", "-c", label], at: repository)
     try git(["worktree", "add", "--detach", linked.path, "HEAD"], at: repository)
     let workspace = root(fixture)
-    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    var discovery = folderDiscovery(runtime: fixtureRuntime)
     discovery.now = { Date(timeIntervalSince1970: 2_000_000_000) }
     let scan = discovery.scan(in: [workspace])
     XCTAssertEqual(scan.diagnostics, [])

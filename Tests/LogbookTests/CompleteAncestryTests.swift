@@ -96,7 +96,7 @@ final class CompleteAncestryTests: XCTestCase {
     let branch = try AncestryFixture.query(["symbolic-ref", "--quiet", "--short", "HEAD"], directory: leaf)
     let commit = try AncestryFixture.query(["rev-parse", "HEAD"], directory: leaf)
     let workspace = WorkspaceRoot(id: "root", path: fixture.root.path, name: "root", addedAt: .distantPast)
-    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    var discovery = folderDiscovery(runtime: fixtureRuntime)
     discovery.enumerateDirectory = { directory in
       try directory.entries().filter { !directory.hasSameIdentity(as: fixture.rootDirectory) || $0 != "a-parent" }
     }
@@ -216,7 +216,7 @@ final class CompleteAncestryTests: XCTestCase {
       WorkspaceRoot(id: "root", path: fixture.root.path, name: "root", addedAt: .distantPast),
       WorkspaceRoot(id: "sibling", path: sibling.path, name: "sibling", addedAt: .distantPast),
     ]
-    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    var discovery = folderDiscovery(runtime: fixtureRuntime)
     let control = discovery.scan(in: workspaces)
     XCTAssertTrue(control.diagnostics.isEmpty, "\(control.diagnostics)")
     XCTAssertTrue(control.items.contains { $0.worktreePath == fixture.checkout.path })
@@ -289,7 +289,7 @@ final class CompleteAncestryTests: XCTestCase {
     let branch = try AncestryFixture.query(["symbolic-ref", "--quiet", "--short", "HEAD"], directory: leaf)
     let commit = try AncestryFixture.query(["rev-parse", "HEAD"], directory: leaf)
     let workspace = WorkspaceRoot(id: "root", path: fixture.root.path, name: "root", addedAt: .distantPast)
-    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    var discovery = folderDiscovery(runtime: fixtureRuntime)
     // The linked checkout is inspected only through the main repository's inventory.
     discovery.enumerateDirectory = { directory in
       try directory.entries().filter { !directory.hasSameIdentity(as: fixture.rootDirectory) || $0 != "a-parent" }
@@ -356,7 +356,7 @@ final class CompleteAncestryTests: XCTestCase {
       for path in [target, sibling] { try Data("dirty\n".utf8).write(to: path.appendingPathComponent("README.md")) }
       let targetDirectory = try OwnedDirectory.open(path: target.path)
       let workspace = WorkspaceRoot(id: "root", path: root.path, name: "root", addedAt: .distantPast)
-      var discovery = GitDiscovery(runtime: fixtureRuntime)
+      var discovery = folderDiscovery(runtime: fixtureRuntime)
       let control = discovery.scan(in: [workspace])
       XCTAssertTrue(control.diagnostics.isEmpty, "\(control.diagnostics)")
       let positive = try XCTUnwrap(control.items.first { $0.worktreePath == target.path })
@@ -443,7 +443,7 @@ final class CompleteAncestryTests: XCTestCase {
       let independentCommit = try AncestryFixture.query(["rev-parse", "HEAD"], directory: independentDirectory)
       let overlapping = fixture.workspaces(narrow: fixture.parent, narrowFirst: narrowFirst)
       let workspaces = overlapping + [WorkspaceRoot(id: "independent", path: independent.path, name: "independent", addedAt: .distantPast)]
-      var discovery = GitDiscovery(runtime: fixtureRuntime)
+      var discovery = folderDiscovery(runtime: fixtureRuntime)
       // Only the narrow grant inspects this checkout in the unchanged control.
       discovery.enumerateDirectory = { directory in
         try directory.entries().filter { !directory.hasSameIdentity(as: fixture.rootDirectory) || $0 != "a-parent" }
@@ -533,7 +533,7 @@ final class CompleteAncestryTests: XCTestCase {
         fixture.workspaces(narrow: fixture.parent, narrowFirst: narrowFirst) + [
           WorkspaceRoot(id: "independent", path: independent.path, name: "independent", addedAt: .distantPast)
         ]
-      var discovery = GitDiscovery(runtime: fixtureRuntime)
+      var discovery = folderDiscovery(runtime: fixtureRuntime)
       // The broad grant omits the overlap so only the narrow grant can inspect the affected checkout.
       discovery.enumerateDirectory = { directory in
         try directory.entries().filter { !directory.hasSameIdentity(as: fixture.rootDirectory) || $0 != "a-parent" }
@@ -618,7 +618,7 @@ final class CompleteAncestryTests: XCTestCase {
     try initializeRepository(at: sibling, branch: "feature/sibling")
     for path in [fixture.checkout, sibling] { try Data("dirty\n".utf8).write(to: path.appendingPathComponent("README.md")) }
     let workspace = WorkspaceRoot(id: "root", path: fixture.root.path, name: "root", addedAt: .distantPast)
-    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    var discovery = folderDiscovery(runtime: fixtureRuntime)
     discovery.enumerateDirectory = { try $0.entries().sorted() }
     let control = discovery.scan(in: [workspace])
     XCTAssertTrue(control.diagnostics.isEmpty, "\(control.diagnostics)")
@@ -671,7 +671,7 @@ final class CompleteAncestryTests: XCTestCase {
     let secondBranch = try AncestryFixture.query(["symbolic-ref", "--quiet", "--short", "HEAD"], directory: secondDirectory)
     let secondCommit = try AncestryFixture.query(["rev-parse", "HEAD"], directory: secondDirectory)
     let workspace = WorkspaceRoot(id: "root", path: fixture.root.path, name: "root", addedAt: .distantPast)
-    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    var discovery = folderDiscovery(runtime: fixtureRuntime)
     discovery.enumerateDirectory = { try $0.entries().sorted() }
     let control = discovery.scan(in: [workspace])
     XCTAssertTrue(control.diagnostics.isEmpty, "\(control.diagnostics)")
@@ -750,7 +750,7 @@ final class CompleteAncestryTests: XCTestCase {
     let siblingAdministration = try OwnedDirectory.open(path: sibling.appendingPathComponent(".git").path)
     let siblingHead = AncestryFixture.headIdentity(try XCTUnwrap(siblingAdministration.information(named: "HEAD")))
     let workspace = WorkspaceRoot(id: "root", path: fixture.root.path, name: "root", addedAt: .distantPast)
-    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    var discovery = folderDiscovery(runtime: fixtureRuntime)
     discovery.enumerateDirectory = { try $0.entries().sorted() }
     let control = discovery.scan(in: [workspace])
     XCTAssertTrue(control.diagnostics.isEmpty, "\(control.diagnostics)")
@@ -858,7 +858,7 @@ final class CompleteAncestryTests: XCTestCase {
     try Data("dirty\n".utf8).write(to: sibling.appendingPathComponent("README.md"))
     let siblingDirectory = try OwnedDirectory.open(path: sibling.path)
     let workspace = WorkspaceRoot(id: "root", path: root.path, name: "root", addedAt: .distantPast)
-    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    var discovery = folderDiscovery(runtime: fixtureRuntime)
     discovery.enumerateDirectory = { try $0.entries().sorted() }
     try Data("dirty\n".utf8).write(to: checkout.appendingPathComponent("README.md"))
     let visible = discovery.scan(in: [workspace])
@@ -962,7 +962,7 @@ final class CompleteAncestryTests: XCTestCase {
       let linkedAdmin = try OwnedDirectory.open(path: canonicalWorkspacePath(linkedAdminPath))
       let linkedHeadIdentity = AncestryFixture.headIdentity(try XCTUnwrap(linkedAdmin.information(named: "HEAD")))
       let workspaces = fixture.workspaces(narrow: linked, narrowFirst: narrowFirst)
-      var discovery = GitDiscovery(runtime: fixtureRuntime)
+      var discovery = folderDiscovery(runtime: fixtureRuntime)
       discovery.enumerateDirectory = { directory in
         try directory.entries().filter { directory.url.lastPathComponent != "workspace" || $0 != "a-parent" }
       }
@@ -1074,7 +1074,7 @@ final class CompleteAncestryTests: XCTestCase {
       try Data("dirty\n".utf8).write(to: sibling.appendingPathComponent("README.md"))
       let narrowDirectory = try OwnedDirectory.open(path: narrow.path)
       let workspaces = fixture.workspaces(narrow: narrow, narrowFirst: narrowFirst)
-      var discovery = GitDiscovery(runtime: fixtureRuntime, maximumDepth: 2)
+      var discovery = folderDiscovery(runtime: fixtureRuntime, maximumDepth: 2)
       let broadOnly = discovery.scan(in: workspaces.filter { $0.id == "broad" })
       XCTAssertFalse(broadOnly.items.contains { $0.repositoryPath == fixture.checkout.path })
       let control = discovery.scan(in: workspaces)

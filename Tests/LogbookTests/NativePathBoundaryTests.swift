@@ -192,7 +192,7 @@ final class NativePathBoundaryTests: XCTestCase {
         at: ownedDecoratedPath(repository.path), inside: fixture.directory.path,
         budget: ObservationBudget(timeSource: fixtureRuntime.monotonicNow, busyWait: fixtureRuntime.wait)))
     XCTAssertEqual(checkout.path, URL(fileURLWithPath: repository.path).standardizedFileURL.path)
-    let scan = GitDiscovery(runtime: fixtureRuntime).scan(in: [root(fixture.directory.path)])
+    let scan = folderDiscovery(runtime: fixtureRuntime).scan(in: [root(fixture.directory.path)])
     XCTAssertEqual(scan.items.first { $0.repositoryPath == canonicalPath(repository) }?.worktreePath, canonicalPath(repository))
     XCTAssertTrue(scan.diagnostics.isEmpty, "\(scan.diagnostics)")
   }
@@ -293,7 +293,7 @@ final class NativePathBoundaryTests: XCTestCase {
     let alias = fixture.directory.appendingPathComponent("alias")
     try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: repository)
     let decoratedAlias = try ownedDecoratedPath(alias.path)
-    var discovery = GitDiscovery(runtime: fixtureRuntime)
+    var discovery = folderDiscovery(runtime: fixtureRuntime)
     discovery.capture = { query in
       let result = try captureFixtureGit(query.arguments, directory: query.directory)
       guard query.arguments == ["worktree", "list", "--porcelain"], result.status == 0 else { return result }
@@ -311,7 +311,7 @@ final class NativePathBoundaryTests: XCTestCase {
     let scan = discovery.scan(in: [root(repository.path, aliases: [try ownedDecoratedPath(alias.path)])])
     XCTAssertEqual(scan.items.first?.worktreePath, canonicalPath(repository), "Git selected alias checkout retained")
     XCTAssertFalse(scan.items.first?.isOutsideWorkspace ?? true)
-    let direct = GitDiscovery(runtime: fixtureRuntime).scan(in: [root(fixture.directory.path)])
+    let direct = folderDiscovery(runtime: fixtureRuntime).scan(in: [root(fixture.directory.path)])
     XCTAssertEqual(direct.items.first?.worktreePath, canonicalPath(repository), "Git decorated descendant checkout retained")
     XCTAssertTrue(scan.diagnostics.isEmpty, "\(scan.diagnostics)")
     XCTAssertTrue(direct.diagnostics.isEmpty, "\(direct.diagnostics)")

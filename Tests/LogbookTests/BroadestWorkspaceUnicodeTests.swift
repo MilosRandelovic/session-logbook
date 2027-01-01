@@ -33,7 +33,7 @@ final class BroadestWorkspaceUnicodeTests: XCTestCase {
       XCTAssertEqual(broad.path.count, narrow.path.count)
       let roots = narrowFirst ? [narrow, broad] : [broad, narrow]
       let workspaces = roots.map { WorkspaceRoot(id: $0.path, path: $0.path, name: $0.lastPathComponent, addedAt: .distantPast) }
-      var discovery = GitDiscovery(runtime: fixtureRuntime)
+      var discovery = folderDiscovery(runtime: fixtureRuntime)
       let control = discovery.scan(in: workspaces)
       XCTAssertTrue(control.items.contains { $0.repositoryPath == repository.path && $0.branch == "feature/unicode" })
       XCTAssertTrue(control.diagnostics.isEmpty, "\(control.diagnostics)")

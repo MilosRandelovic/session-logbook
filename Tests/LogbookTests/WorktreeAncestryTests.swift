@@ -30,7 +30,7 @@ final class WorktreeAncestryTests: XCTestCase {
       let branch = try query(["symbolic-ref", "--quiet", "--short", "HEAD"])
       let common = try query(["rev-parse", "--path-format=absolute", "--git-common-dir"])
       let workspace = WorkspaceRoot(id: "root", path: root.path, name: "root", addedAt: fixtureRuntime.now())
-      var discovery = GitDiscovery(runtime: fixtureRuntime)
+      var discovery = folderDiscovery(runtime: fixtureRuntime)
       discovery.enumerateDirectory = { directory in
         try directory.entries().filter { !inventoryOnly || directory.url.path != root.path || $0 != "a-parent" }
       }

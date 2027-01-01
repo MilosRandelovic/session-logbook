@@ -275,6 +275,8 @@ enum MCPWireFixture {
     ] { environment.removeValue(forKey: key) }
     environment.merge(invocation.environment) { _, new in new }
     environment["LOGBOOK_DATABASE_PATH"] = invocation.databasePath
+    environment["LOGBOOK_CONFIG_PATH"] =
+      URL(fileURLWithPath: invocation.databasePath).deletingLastPathComponent().appendingPathComponent("config.yml").path
     environment["CFFIXED_USER_HOME"] = home.path
     let executable = Bundle(for: MCPServerTests.self).bundleURL.deletingLastPathComponent().appendingPathComponent("logbook-mcp")
     let options = DescriptorProcessOptions()

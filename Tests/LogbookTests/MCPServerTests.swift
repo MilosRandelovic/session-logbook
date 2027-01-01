@@ -224,6 +224,7 @@ final class MCPServerTests: XCTestCase {
     let administration = unselected.appendingPathComponent(".git")
     let configuration = fixture.url.appendingPathComponent("poison.config")
     try Data("[core]\n\tworktree = \(unselected.path)\n".utf8).write(to: configuration)
+    try store.writeFixtureConfiguration()
     let environment = [
       "LOGBOOK_DATABASE_PATH": database.path, "GIT_DIR": administration.path, "GIT_WORK_TREE": unselected.path,
       "GIT_COMMON_DIR": administration.path, "GIT_INDEX_FILE": administration.appendingPathComponent("index").path,
@@ -291,6 +292,7 @@ final class MCPServerTests: XCTestCase {
     let store = LogbookStore(runtime: fixtureRuntime, databaseURL: database)
     _ = try store.addWorkspace(path: selected.path)
     let owner = try registerWork(in: store, sessionID: "owner", repositoryPath: authorized.path, branch: "feature/authorized")
+    try store.writeFixtureConfiguration()
     for source in ["HOME", "XDG"] {
       let home = fixture.url.appendingPathComponent(source)
       try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false)
@@ -378,7 +380,7 @@ final class MCPServerTests: XCTestCase {
     let runtime = LogbookRuntime(
       now: fixtureRuntime.now, monotonicNow: fixtureRuntime.monotonicNow, wait: fixtureRuntime.wait, sleep: fixtureRuntime.sleep,
       environment: environment)
-    let discovery = try GitDiscovery(runtime: runtime).capture(GitDiscoveryQuery(directory: directory, arguments: arguments))
+    let discovery = try folderDiscovery(runtime: runtime).capture(GitDiscoveryQuery(directory: directory, arguments: arguments))
     XCTAssertEqual(discovery.status, 1, "Actual GitDiscovery default must isolate owned user configuration")
     XCTAssertTrue(discovery.standardOutput.isEmpty)
     let checkout = try GitCheckoutDiscovery(runtime: runtime).capture(
@@ -460,13 +462,14 @@ final class MCPServerTests: XCTestCase {
       } else {
         oldAliasClaim = nil
       }
-      let baseline = GitDiscovery(runtime: fixtureRuntime).scan(in: try store.listWorkspaces())
+      let baseline = folderDiscovery(runtime: fixtureRuntime).scan(in: try store.listWorkspaces())
       XCTAssertTrue(baseline.items.contains { $0.branch == "main" && $0.isDirty && $0.detectedActivityAt != nil })
       XCTAssertNotNil(
         ActivityReconciler().merge(
           items: [claim], discoveries: baseline.items, harnessActivity: [], workspaces: try store.listWorkspaces(),
           evaluatedAt: fixtureRuntime.now()
         ).first?.observedActivityAt)
+      try store.writeFixtureConfiguration()
       try runGit(["config", "core.fsmonitor", hook.path], at: repository)
       let arguments: [String: Any] = changeAlias ? ["repositoryPath": alias.appendingPathComponent("repo").path] : [:]
       let requestData = Data(
@@ -724,7 +727,7 @@ final class MCPServerTests: XCTestCase {
     let harness = HarnessActivityDiscovery(runtime: fixtureRuntime, codexSessionsURL: codex, claudeProjectsURL: claude)
     let model = LogbookModel(
       runtime: fixtureRuntime.replacingNow({ evaluatedAt }), store: store,
-      discovery: GitDiscovery(runtime: fixtureRuntime.replacingNow({ evaluatedAt })), harnessActivityDiscovery: harness)
+      discovery: folderDiscovery(runtime: fixtureRuntime.replacingNow({ evaluatedAt })), harnessActivityDiscovery: harness)
     await model.refresh()
     XCTAssertNil(model.errorMessage)
     XCTAssertTrue(model.discoveryDiagnostics.isEmpty)
@@ -748,6 +751,7 @@ final class MCPServerTests: XCTestCase {
       XCTAssertEqual(entry["drifted"] as? Bool, appItem.isDrifted(at: evaluatedAt))
     }
     XCTAssertNotNil(inferredEntry["harnessActivityAt"])
+    try store.writeFixtureConfiguration()
     let response = try runMCP(
       lines: [request(id: 1, method: "tools/call", params: ["name": "list_work", "arguments": [:]])], databaseURL: databaseURL)
     let wireResult = try result(for: 1, in: response)
@@ -806,6 +810,34 @@ final class MCPServerTests: XCTestCase {
     XCTAssertTrue(listing.standardError.contains("Workspace is unavailable"))
   }
 
+  func testRunningServerLoadsEachConfigurationChangeAndReportsAFileItCannotUse() throws {
+    let directory = try makeTemporaryDirectory(prefix: "MCPConfiguration")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let repository = directory.appendingPathComponent("workspace/repo")
+    try initializeRepository(at: repository, branch: "feature/listed")
+    let store = LogbookStore(runtime: fixtureRuntime, databaseURL: directory.appendingPathComponent("logbook.sqlite3"))
+    let configuration = store.fixtureConfiguration
+    func list() throws -> [String: Any] {
+      let harness = HarnessActivityDiscovery(
+        runtime: fixtureRuntime, codexSessionsURL: directory, claudeProjectsURL: directory, grokSessionsURL: directory)
+      let responses = try runNativeMCP(
+        lines: [request(id: 1, method: "tools/call", params: ["name": "list_work", "arguments": [:]])], store: store, harness: harness,
+        now: fixtureRuntime.now)
+      return try XCTUnwrap(try result(for: 1, in: responses)["structuredContent"] as? [String: Any])
+    }
+    XCTAssertEqual(try list()["scanDiagnostics"] as? [String], ["No workspaces configured; local discovery was not run."])
+    try configuration.update { _ in
+      [.addWorkspace(.init(name: "w", root: repository.deletingLastPathComponent().path, repositories: [.init(name: "repo")]))]
+    }
+    XCTAssertEqual(try list()["scanComplete"] as? Bool, true)
+    XCTAssertEqual(try store.listWorkspaces().map { $0.repositories == [$0.path + "/repo"] }, [true])
+    try Data("version: 1\nworkspaces:\n  - nome: w\n".utf8).write(to: configuration.fileURL)
+    let broken = try list()
+    XCTAssertEqual(broken["scanComplete"] as? Bool, false)
+    XCTAssertTrue((broken["scanDiagnostics"] as? [String])?.first?.contains("Line 3: “nome” isn’t a setting here") == true, "\(broken)")
+    XCTAssertEqual(try store.listWorkspaces().map(\.name), ["w"])
+  }
+
   func testMutationsSkipFullWorkspaceDiscoveryWhileListWorkRunsIt() throws {
     let directory = try makeTemporaryDirectory(prefix: "MCPMutationDiscovery")
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -818,7 +850,9 @@ final class MCPServerTests: XCTestCase {
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: hook.path)
     try runGit(["config", "core.fsmonitor", hook.path], at: repository)
     let databaseURL = directory.appendingPathComponent("logbook.sqlite3")
-    _ = try LogbookStore(runtime: fixtureRuntime, databaseURL: databaseURL).addWorkspace(path: repository.deletingLastPathComponent().path)
+    let store = LogbookStore(runtime: fixtureRuntime, databaseURL: databaseURL)
+    _ = try store.addWorkspace(path: repository.deletingLastPathComponent().path)
+    try store.writeFixtureConfiguration()
     let registered = try callTool(
       "register_work",
       arguments: ["sessionId": "owner", "harness": "codex", "repositoryPath": repository.path, "branch": "main", "summary": "Work"],

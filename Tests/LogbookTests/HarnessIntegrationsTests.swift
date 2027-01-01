@@ -1,9 +1,9 @@
 import Darwin
 import Foundation
-import LogbookCore
 import XCTest
 
 @testable import Logbook
+@testable import LogbookCore
 
 // The lock guards mutable call records and access returns copies; the Sendable response closure is immutable after initialization.
 final class StubCommandRunner: CommandRunning, @unchecked Sendable {

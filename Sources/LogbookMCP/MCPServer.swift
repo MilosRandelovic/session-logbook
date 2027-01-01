@@ -477,6 +477,7 @@ func toolResult<Payload: Encodable>(summary: String, payload: Payload, isError: 
 package struct MCPServer {
   var inputBufferObserved: (@Sendable (_ count: Int) -> Void)?
   let store: LogbookStore
+  private let configuration: ConfigurationStore
   let environment: [String: String]
   let now: @Sendable () -> Date
   let discovery: any WorkDiscovering
@@ -494,12 +495,13 @@ package struct MCPServer {
   let queueCodexMessage: (@Sendable (_ sessionID: String, _ notice: String) throws -> Bool)?
 
   package init(
-    store: LogbookStore, environment: [String: String], now: @escaping @Sendable () -> Date, discovery: any WorkDiscovering,
-    harnessActivityDiscovery: any HarnessActivityDiscovering, writeResponse: @escaping @Sendable (_ data: Data) -> Void,
-    serverVersion: String, channelEnabled: Bool = false, grokMonitorExecutable: URL? = nil,
-    queueCodexMessage: (@Sendable (_ sessionID: String, _ notice: String) throws -> Bool)? = nil
+    store: LogbookStore, configuration: ConfigurationStore, environment: [String: String], now: @escaping @Sendable () -> Date,
+    discovery: any WorkDiscovering, harnessActivityDiscovery: any HarnessActivityDiscovering,
+    writeResponse: @escaping @Sendable (_ data: Data) -> Void, serverVersion: String, channelEnabled: Bool = false,
+    grokMonitorExecutable: URL? = nil, queueCodexMessage: (@Sendable (_ sessionID: String, _ notice: String) throws -> Bool)? = nil
   ) {
     self.store = store
+    self.configuration = configuration
     self.environment = environment
     self.now = now
     self.discovery = discovery
@@ -631,6 +633,7 @@ package struct MCPServer {
   }
 
   private mutating func callTool(id: JSONValue, name: String, arguments: JSONValue?) {
+    synchronizeConfiguration()
     do {
       let evaluatedAt = now()
       switch name {
@@ -740,18 +743,28 @@ package struct MCPServer {
     }
   }
 
+  /// Loads a configuration file that changed since the last call. The result says why the file could not be used, in which case the workspaces
+  /// loaded before stay in effect.
+  @discardableResult private func synchronizeConfiguration() -> String? {
+    do {
+      try configuration.synchronize(store)
+      return nil
+    } catch { return "The configuration file could not be loaded, so earlier workspaces are in use. \(error.localizedDescription)" }
+  }
+
   private func effectiveItems(evaluatedAt: Date, repositoryPath: String?) throws -> DiscoveryScan<WorkItem> {
+    let configurationProblem = synchronizeConfiguration()
     let snapshot = try store.snapshot(repositoryPath: repositoryPath)
     let items = snapshot.items
     let workspaces = snapshot.workspaces
     guard !workspaces.isEmpty else {
       return DiscoveryScan(
         items: matchingRepository(items, path: snapshot.repositoryPath),
-        diagnostics: ["No workspaces configured; local discovery was not run."])
+        diagnostics: [configurationProblem, "No workspaces configured; local discovery was not run."].compactMap { $0 })
     }
     let gitScan = discovery.scan(in: workspaces)
     let harnessScan = harnessActivityDiscovery.scan(in: workspaces, since: evaluatedAt.addingTimeInterval(-WorkItem.staleInterval))
-    var diagnostics = gitScan.diagnostics + harnessScan.diagnostics
+    var diagnostics = [configurationProblem].compactMap { $0 } + gitScan.diagnostics + harnessScan.diagnostics
     let current = try store.snapshot(repositoryPath: repositoryPath)
     guard discoveryRootIdentity(workspaces) == discoveryRootIdentity(current.workspaces) else {
       diagnostics.append("Workspaces changed during local discovery; retry list_work.")

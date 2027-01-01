@@ -194,21 +194,21 @@ private struct CountSidebarDiscovery: WorkDiscovering {
       let label = try XCTUnwrap(stringValue(element, selector: labelSelector))
       let help = try XCTUnwrap(stringValue(element, selector: helpSelector))
       if path == "/" {
-        XCTAssertTrue(label.contains("Needs Reselection"), label)
+        XCTAssertTrue(label.contains("Not on This Mac"), label)
         XCTAssertEqual(help, "This legacy workspace resolves to the filesystem root. Remove it and add a narrower folder.")
       } else if requiresReselection {
-        XCTAssertTrue(label.contains("Needs Reselection"), label)
-        XCTAssertEqual(help, "This workspace needs authorization. Add the folder again to reselect it, or remove it.")
+        XCTAssertTrue(label.contains("Not on This Mac"), label)
+        XCTAssertEqual(help, "This folder isn’t on this Mac. Logbook uses it as soon as it appears.")
       } else if path == missing.path || path == redirected.path {
         XCTAssertTrue(label.contains("Project"), label)
         XCTAssertTrue(label.contains("Unavailable"), label)
         XCTAssertEqual(
           help,
-          "This selected folder is unavailable or no longer at its authorized path. Restore the original folder or connection; reselect it only to authorize a different target."
+          "This selected folder is unavailable or no longer at its authorized path. Restore the original folder or connection; remove the workspace and add it again only to authorize a different target."
         )
       } else {
         XCTAssertTrue(label.contains("Project"), label)
-        XCTAssertFalse(label.contains("Needs Reselection"), label)
+        XCTAssertFalse(label.contains("Not on This Mac"), label)
         XCTAssertEqual(help, "Drag to reorder")
       }
     }

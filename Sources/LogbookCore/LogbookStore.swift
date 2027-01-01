@@ -290,7 +290,12 @@ public final class LogbookStore: Sendable {
     }
   }
 
-  @discardableResult public func addWorkspace(path: String) throws -> WorkspaceRoot {
+  @discardableResult func addWorkspace(path: String) throws -> WorkspaceRoot {
+    try withDatabase { database in try withImmediateTransaction(database) { try selectWorkspace(database, path: path) } }
+  }
+
+  /// Resolves the folder once and grants what it resolves to. Later changes to a link in the path do not move the grant.
+  private func selectWorkspace(_ database: OpaquePointer, path: String) throws -> WorkspaceRoot {
     let expandedPath = NSString(string: path).expandingTildeInPath
     let lexicalPath = URL(fileURLWithPath: expandedPath).standardizedFileURL.path
     let canonicalPath = URL(fileURLWithPath: expandedPath).standardizedFileURL.resolvingSymlinksInPath().path
@@ -299,58 +304,111 @@ public final class LogbookStore: Sendable {
     guard FileManager.default.fileExists(atPath: canonicalPath, isDirectory: &isDirectory), isDirectory.boolValue else {
       throw LogbookError.invalid("Workspace must be an existing directory")
     }
-
-    return try withDatabase { database in
-      try withImmediateTransaction(database) {
-        if let existing = try fetchWorkspace(database, path: canonicalPath) {
-          if existing.requiresReselection {
-            try execute(database, sql: "DELETE FROM workspace_aliases WHERE workspace_id = ?", values: [existing.id])
-          }
-          if let prior = try fetchWorkspace(database, path: lexicalPath), prior.requiresReselection, prior.id != existing.id {
-            try execute(
-              database,
-              sql:
-                "UPDATE workspaces SET sort_order = MIN(sort_order, (SELECT sort_order FROM workspaces WHERE id = ?)), added_at = MIN(added_at, ?) WHERE id = ?",
-              values: [prior.id, prior.addedAt.timeIntervalSince1970, existing.id])
-            try execute(database, sql: "DELETE FROM workspaces WHERE id = ?", values: [prior.id])
-          }
-          try execute(
-            database,
-            sql: "UPDATE workspaces SET requires_reselection = 0, last_scanned_at = NULL WHERE id = ? AND requires_reselection = 1",
-            values: [existing.id])
-          try recordWorkspaceAlias(database, lexicalPath: lexicalPath, workspace: existing)
-          var workspace = try fetchWorkspace(database, path: canonicalPath) ?? existing
-          workspace.requiresReselection = false
-          workspace.aliases = try workspaceAliases(database, id: existing.id)
-          try canonicalizeStoredClaims(database)
-          return workspace
-        }
-        if let prior = try fetchWorkspace(database, path: lexicalPath), prior.requiresReselection {
-          try execute(database, sql: "DELETE FROM workspace_aliases WHERE workspace_id = ?", values: [prior.id])
-          try execute(
-            database, sql: "UPDATE workspaces SET path = ?, requires_reselection = 0, last_scanned_at = NULL WHERE id = ?",
-            values: [canonicalPath, prior.id])
-          var workspace = WorkspaceRoot(id: prior.id, path: canonicalPath, name: prior.name, addedAt: prior.addedAt)
-          try recordWorkspaceAlias(database, lexicalPath: lexicalPath, workspace: workspace)
-          workspace.aliases = try workspaceAliases(database, id: prior.id)
-          try canonicalizeStoredClaims(database)
-          return workspace
-        }
-        let workspace = WorkspaceRoot(
-          id: UUID().uuidString.lowercased(), path: canonicalPath, name: URL(fileURLWithPath: canonicalPath).lastPathComponent,
-          addedAt: now())
-        let sortOrder =
-          Int(try scalarString(database, sql: "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM workspaces", values: []) ?? "0") ?? 0
+    if let existing = try fetchWorkspace(database, path: canonicalPath) {
+      if existing.requiresReselection {
+        try execute(database, sql: "DELETE FROM workspace_aliases WHERE workspace_id = ?", values: [existing.id])
+      }
+      if let prior = try fetchWorkspace(database, path: lexicalPath), prior.requiresReselection, prior.id != existing.id {
         try execute(
-          database, sql: "INSERT INTO workspaces (id, path, name, added_at, last_scanned_at, sort_order) VALUES (?, ?, ?, ?, NULL, ?)",
-          values: [workspace.id, workspace.path, workspace.name, workspace.addedAt.timeIntervalSince1970, sortOrder])
-        try recordWorkspaceAlias(database, lexicalPath: lexicalPath, workspace: workspace)
-        var storedWorkspace = workspace
-        storedWorkspace.aliases = try workspaceAliases(database, id: workspace.id)
-        try canonicalizeStoredClaims(database)
-        return storedWorkspace
+          database,
+          sql:
+            "UPDATE workspaces SET sort_order = MIN(sort_order, (SELECT sort_order FROM workspaces WHERE id = ?)), added_at = MIN(added_at, ?) WHERE id = ?",
+          values: [prior.id, prior.addedAt.timeIntervalSince1970, existing.id])
+        try execute(database, sql: "DELETE FROM workspaces WHERE id = ?", values: [prior.id])
+      }
+      try execute(
+        database, sql: "UPDATE workspaces SET requires_reselection = 0, last_scanned_at = NULL WHERE id = ? AND requires_reselection = 1",
+        values: [existing.id])
+      try recordWorkspaceAlias(database, lexicalPath: lexicalPath, workspace: existing)
+      var workspace = try fetchWorkspace(database, path: canonicalPath) ?? existing
+      workspace.requiresReselection = false
+      workspace.aliases = try workspaceAliases(database, id: existing.id)
+      try canonicalizeStoredClaims(database)
+      return workspace
+    }
+    if let prior = try fetchWorkspace(database, path: lexicalPath), prior.requiresReselection {
+      try execute(database, sql: "DELETE FROM workspace_aliases WHERE workspace_id = ?", values: [prior.id])
+      try execute(
+        database, sql: "UPDATE workspaces SET path = ?, requires_reselection = 0, last_scanned_at = NULL WHERE id = ?",
+        values: [canonicalPath, prior.id])
+      var workspace = WorkspaceRoot(id: prior.id, path: canonicalPath, name: prior.name, addedAt: prior.addedAt)
+      try recordWorkspaceAlias(database, lexicalPath: lexicalPath, workspace: workspace)
+      workspace.aliases = try workspaceAliases(database, id: prior.id)
+      try canonicalizeStoredClaims(database)
+      return workspace
+    }
+    let workspace = WorkspaceRoot(
+      id: UUID().uuidString.lowercased(), path: canonicalPath, name: URL(fileURLWithPath: canonicalPath).lastPathComponent, addedAt: now())
+    let sortOrder = Int(try scalarString(database, sql: "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM workspaces", values: []) ?? "0") ?? 0
+    try execute(
+      database, sql: "INSERT INTO workspaces (id, path, name, added_at, last_scanned_at, sort_order) VALUES (?, ?, ?, ?, NULL, ?)",
+      values: [workspace.id, workspace.path, workspace.name, workspace.addedAt.timeIntervalSince1970, sortOrder])
+    try recordWorkspaceAlias(database, lexicalPath: lexicalPath, workspace: workspace)
+    var storedWorkspace = workspace
+    storedWorkspace.aliases = try workspaceAliases(database, id: workspace.id)
+    try canonicalizeStoredClaims(database)
+    return storedWorkspace
+  }
+
+  /// Makes the stored workspaces match the configuration in one transaction. A folder that was already granted keeps its identity and its grant.
+  /// One that isn’t on this Mac is kept without a grant, so it is shown but never read, and is granted by a later call once it is there.
+  public func apply(_ configuration: LogbookConfiguration) throws {
+    try withDatabase { database in
+      let unchanged = try withTransaction(database, begin: "BEGIN") { Self.matches(configuration, stored: try fetchWorkspaces(database)) }
+      guard !unchanged else { return }
+      try withImmediateTransaction(database) {
+        var kept: Set<String> = []
+        for (order, workspace) in configuration.workspaces.enumerated() {
+          let root = LogbookConfiguration.expandedPath(workspace.root)
+          let granted = try fetchWorkspaces(database).first { !$0.requiresReselection && Self.isGrant($0, for: root) }
+          let stored = try granted ?? grantIfPresent(database, root: root, name: workspace.name)
+          guard kept.insert(stored.id).inserted else {
+            throw ConfigurationError(line: nil, message: "“\(workspace.name)” uses the same folder as another workspace.")
+          }
+          try execute(
+            database, sql: "UPDATE workspaces SET name = ?, sort_order = ? WHERE id = ?", values: [workspace.name, order, stored.id])
+          try execute(database, sql: "DELETE FROM workspace_repositories WHERE workspace_id = ?", values: [stored.id])
+          for (position, repository) in workspace.repositories.enumerated() {
+            try execute(
+              database, sql: "INSERT INTO workspace_repositories (workspace_id, path, sort_order) VALUES (?, ?, ?)",
+              values: [stored.id, stored.path + "/" + repository.name, position])
+          }
+        }
+        for workspace in try fetchWorkspaces(database) where !kept.contains(workspace.id) {
+          try execute(database, sql: "DELETE FROM workspaces WHERE id = ?", values: [workspace.id])
+        }
       }
     }
+  }
+
+  private static func isGrant(_ workspace: WorkspaceRoot, for root: String) -> Bool {
+    ([workspace.path] + workspace.aliases).contains { $0.utf8.elementsEqual(root.utf8) }
+  }
+
+  private static func isFolder(_ path: String) -> Bool {
+    var isDirectory: ObjCBool = false
+    return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && isDirectory.boolValue
+  }
+
+  private static func matches(_ configuration: LogbookConfiguration, stored: [WorkspaceRoot]) -> Bool {
+    guard stored.count == configuration.workspaces.count else { return false }
+    return zip(stored, configuration.workspaces).allSatisfy { workspace, configured in
+      let root = LogbookConfiguration.expandedPath(configured.root)
+      return workspace.name == configured.name && isGrant(workspace, for: root)
+        && workspace.repositories == configured.repositories.map { workspace.path + "/" + $0.name }
+        && !(workspace.requiresReselection && isFolder(root))
+    }
+  }
+
+  private func grantIfPresent(_ database: OpaquePointer, root: String, name: String) throws -> WorkspaceRoot {
+    if Self.isFolder(root) { return try selectWorkspace(database, path: root) }
+    if let waiting = try fetchWorkspaces(database).first(where: { Self.isGrant($0, for: root) }) { return waiting }
+    let workspace = WorkspaceRoot(id: UUID().uuidString.lowercased(), path: root, name: name, addedAt: now(), requiresReselection: true)
+    try execute(
+      database,
+      sql: "INSERT INTO workspaces (id, path, name, added_at, last_scanned_at, requires_reselection) VALUES (?, ?, ?, ?, NULL, 1)",
+      values: [workspace.id, workspace.path, workspace.name, workspace.addedAt.timeIntervalSince1970])
+    return workspace
   }
 
   public func listWorkspaces() throws -> [WorkspaceRoot] { try withDatabase { database in try fetchWorkspaces(database) } }
@@ -412,28 +470,10 @@ public final class LogbookStore: Sendable {
       guard result == SQLITE_ROW else { throw databaseError(database) }
       var workspace = decodeWorkspace(statement)
       workspace.aliases = try workspaceAliases(database, id: workspace.id)
+      workspace.repositories = try workspaceRepositories(database, id: workspace.id)
       workspaces.append(workspace)
     }
     return workspaces
-  }
-
-  public func removeWorkspace(id: String) throws {
-    try withDatabase { database in try execute(database, sql: "DELETE FROM workspaces WHERE id = ?", values: [id]) }
-  }
-
-  public func reorderWorkspaces(ids: [String]) throws {
-    try withDatabase { database in
-      try executeRaw(database, sql: "BEGIN IMMEDIATE")
-      do {
-        for (index, id) in ids.enumerated() {
-          try execute(database, sql: "UPDATE workspaces SET sort_order = ? WHERE id = ?", values: [index, id])
-        }
-        try executeRaw(database, sql: "COMMIT")
-      } catch {
-        try? executeRaw(database, sql: "ROLLBACK")
-        throw error
-      }
-    }
   }
 
   public func markWorkspaceScanned(id: String, at date: Date? = nil) throws { try markWorkspacesScanned(ids: [id], at: date ?? now()) }
@@ -752,6 +792,11 @@ public final class LogbookStore: Sendable {
       sql:
         "CREATE TABLE IF NOT EXISTS workspace_aliases (path TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE)"
     )
+    try executeRaw(
+      database,
+      sql:
+        "CREATE TABLE IF NOT EXISTS workspace_repositories (workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, path TEXT NOT NULL, sort_order INTEGER NOT NULL, PRIMARY KEY (workspace_id, path))"
+    )
     if try schemaVersion(database) < 2 {
       try withImmediateTransaction(database) {
         let currentVersion = try schemaVersion(database)
@@ -912,8 +957,15 @@ public final class LogbookStore: Sendable {
   }
 
   private func workspaceAliases(_ database: OpaquePointer, id: String) throws -> [String] {
+    try workspacePaths(database, id: id, sql: "SELECT path FROM workspace_aliases WHERE workspace_id = ? ORDER BY path")
+  }
+
+  private func workspaceRepositories(_ database: OpaquePointer, id: String) throws -> [String] {
+    try workspacePaths(database, id: id, sql: "SELECT path FROM workspace_repositories WHERE workspace_id = ? ORDER BY sort_order")
+  }
+
+  private func workspacePaths(_ database: OpaquePointer, id: String, sql: String) throws -> [String] {
     var statement: OpaquePointer?
-    let sql = "SELECT path FROM workspace_aliases WHERE workspace_id = ? ORDER BY path"
     guard sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK, let statement else { throw databaseError(database) }
     defer { sqlite3_finalize(statement) }
     try bind(id, at: 1, to: statement, database: database)
