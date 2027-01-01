@@ -629,6 +629,9 @@ import XCTest
     XCTAssertFalse(canAmend(.init(name: "origin/side"), nil))
     XCTAssertTrue(canAmend(nil, 1))
     XCTAssertFalse(canAmend(nil, 0))
+    let explanation = { (head: String) in CheckoutStatus(path: "/a", branch: "side", head: head, aheadOfDefault: 0).amendExplanation }
+    XCTAssertEqual(explanation("000"), "There is no commit yet")
+    XCTAssertTrue(explanation("1").hasPrefix("A remote or the default branch has"))
   }
 
   func testSaysWhyACommitCannotBeUndoneWhenNothingIsLeftToCommit() async throws {

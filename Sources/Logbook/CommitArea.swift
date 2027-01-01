@@ -32,9 +32,7 @@ struct CommitArea: View {
                 if $0 { editor.amend(checkout.status.head, in: checkout.id, of: workspaces) } else { editor.stopAmending(in: checkout.id) }
               })
           ).toggleStyle(.checkbox).disabled(state.isWorking || !checkout.status.canAmend && !state.isAmending).help(
-            checkout.status.canAmend
-              ? "Put what is staged into the last commit"
-              : "A remote or the default branch has the last commit already, so others can have it"
+            checkout.status.amendExplanation
           ).accessibilityIdentifier("amend")
         }
         Button(contents.unfinished?.commitTitle ?? "Commit") {
@@ -72,8 +70,14 @@ struct CommitArea: View {
 }
 
 extension CheckoutStatus {
-  /// A commit that is on a remote or on the default branch as well stays as it is, because others can have it.
+  /// A commit that is known to be on a remote, or to be the one that the branch began from, stays as it is.
   var canAmend: Bool { hasCommits && (upstream.map { $0.isGone || $0.ahead > 0 } ?? true) && aheadOfDefault != 0 }
+
+  var amendExplanation: String {
+    guard hasCommits else { return "There is no commit yet" }
+    return canAmend
+      ? "Put what is staged into the last commit" : "A remote or the default branch has the last commit already, so others can have it"
+  }
 }
 
 private extension UnfinishedMerge {
