@@ -51,8 +51,7 @@ struct RepositoryTabView: View {
           if let checkout = place.checkout { CleanUpButton(model: model, checkout: checkout, repository: repository) }
         }
         Divider()
-        PlaceView(
-          model: model, browser: tab.browser, preferences: preferences, repository: repository, place: place, isInOwnTab: true)
+        PlaceView(model: model, browser: tab.browser, preferences: preferences, repository: repository, place: place, isInOwnTab: true)
       case .session(let session):
         SessionView(session: session, repository: repository, date: date) { tab.show(.checkout($0), in: repository) }
       case .stash(let stash):
@@ -138,10 +137,11 @@ private struct RepositoryTabSidebar: View {
   }
 
   private var failures: [String] {
-    let browser = tab.browser
+    let (browser, subject) = (tab.browser, RepositoryBrowser.subject(of: repository))
     return [
-      browser.branches.failure.map { "Branches couldn’t be read. \($0)" },
-      browser.stashes.failure.map { "Stashes couldn’t be read. \($0)" }, browser.tags.failure.map { "Tags couldn’t be read. \($0)" },
+      browser.branches.failure(for: subject).map { "Branches couldn’t be read. \($0)" },
+      browser.stashes.failure(for: subject).map { "Stashes couldn’t be read. \($0)" },
+      browser.tags.failure(for: subject).map { "Tags couldn’t be read. \($0)" },
     ].compactMap { $0 }
   }
 

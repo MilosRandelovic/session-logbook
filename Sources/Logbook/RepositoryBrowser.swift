@@ -64,6 +64,9 @@ import Observation
   /// The chosen view, or the history of something that doesn’t have it.
   func shownSection(of offered: [Section]) -> Section { offered.contains(section) ? section : .history }
 
+  /// What the branches, stashes and tags are about.
+  static func subject(of repository: RepositoryEntry) -> Subject { Subject(repository: repository.id) }
+
   /// Every checkout of a repository has the same history.
   static func historySubject(of place: RepositoryPlace, in repository: RepositoryEntry) -> Subject {
     Subject(repository: repository.id, place: place.checkout == nil ? place.id : nil)
@@ -82,7 +85,7 @@ import Observation
   func loadBranches(of repository: RepositoryEntry, in workspaces: [WorkspaceRoot]) async {
     guard let path = repository.readablePath(preferring: repository.path) else { return branches.clear() }
     let (reader, defaultBranch) = (reader, repository.status?.defaultBranch)
-    await branches.load(Subject(repository: repository.id)) { try reader.branches(at: path, in: workspaces, defaultBranch: defaultBranch) }
+    await branches.load(Self.subject(of: repository)) { try reader.branches(at: path, in: workspaces, defaultBranch: defaultBranch) }
   }
 }
 
@@ -98,13 +101,13 @@ extension RepositoryBrowser {
   private func loadStashes(of repository: RepositoryEntry, in workspaces: [WorkspaceRoot]) async {
     guard let path = repository.readablePath(preferring: repository.path) else { return stashes.clear() }
     let reader = reader
-    await stashes.load(Subject(repository: repository.id)) { try reader.stashes(at: path, in: workspaces) }
+    await stashes.load(Self.subject(of: repository)) { try reader.stashes(at: path, in: workspaces) }
   }
 
   private func loadTags(of repository: RepositoryEntry, in workspaces: [WorkspaceRoot]) async {
     guard let path = repository.readablePath(preferring: repository.path) else { return tags.clear() }
     let reader = reader
-    await tags.load(Subject(repository: repository.id)) { try reader.tags(at: path, in: workspaces) }
+    await tags.load(Self.subject(of: repository)) { try reader.tags(at: path, in: workspaces) }
   }
 }
 
@@ -147,9 +150,13 @@ extension RepositoryBrowser {
 
   init(reader: RepositoryReader) { self.reader = reader }
 
+  private var loaded: Contents? { contents.value(for: contents.subject) }
+  /// Where the branch that is compared left the default branch.
+  var base: String? { loaded?.comparison?.base }
+
   /// The picked file, or the first one while nothing is picked or the picked one is gone.
   var file: ChangedFile? {
-    let files = contents.value?.files ?? []
+    let files = loaded?.files ?? []
     return files.first { $0.id == pickedFile } ?? files.first
   }
 
@@ -177,7 +184,7 @@ extension RepositoryBrowser {
 
   func loadDifference(in workspaces: [WorkspaceRoot]) async {
     guard let source = contents.subject, let file else { return difference.clear() }
-    let (reader, base) = (reader, contents.value?.comparison?.base)
+    let (reader, base) = (reader, base)
     await difference.load(FileSubject(source: source, file: file.id)) {
       switch source {
       case .commit(let commit, let path): try reader.difference(of: file, fromCommit: commit, at: path, in: workspaces)

@@ -98,7 +98,7 @@ package enum WindowTab: Hashable {
 
   func show(_ item: RepositoryOutline.Item, in repository: RepositoryEntry) {
     picked = item
-    if case .branch(let id) = item, browser.branches.value == nil {
+    if case .branch(let id) = item, browser.branches.value(for: RepositoryBrowser.subject(of: repository)) == nil {
       // It is shown as soon as the branches are read.
       browser.show(id, of: repository)
     } else if case .place(let place) = detail(in: repository) {
@@ -107,9 +107,10 @@ package enum WindowTab: Hashable {
   }
 
   func outline(of repository: RepositoryEntry) -> RepositoryOutline {
-    RepositoryOutline(
-      repository: repository, branches: browser.branches.value ?? [], stashes: browser.stashes.value ?? [], tags: browser.tags.value ?? [],
-      search: search)
+    let subject = RepositoryBrowser.subject(of: repository)
+    return RepositoryOutline(
+      repository: repository, branches: browser.branches.value(for: subject) ?? [], stashes: browser.stashes.value(for: subject) ?? [],
+      tags: browser.tags.value(for: subject) ?? [], search: search)
   }
 
   /// The picked item, or the main checkout while nothing is picked or what was picked is gone.
@@ -124,13 +125,14 @@ package enum WindowTab: Hashable {
   }
 
   private func pickedDetail(in repository: RepositoryEntry) -> Detail? {
-    switch picked {
+    let subject = RepositoryBrowser.subject(of: repository)
+    return switch picked {
     case nil: nil
     case .checkout(let id): repository.checkouts.first { $0.id == id }.map { .place(.checkout($0)) }
     case .session(let id): repository.sessions.first { $0.id == id }.map(Detail.session)
-    case .branch(let id): browser.branches.value?.first { $0.id == id }.map { .place(repository.place(of: $0)) }
-    case .stash(let id): browser.stashes.value?.first { $0.id == id }.map(Detail.stash)
-    case .tag(let id): browser.tags.value?.first { $0.id == id }.map(Detail.tag)
+    case .branch(let id): browser.branches.value(for: subject)?.first { $0.id == id }.map { .place(repository.place(of: $0)) }
+    case .stash(let id): browser.stashes.value(for: subject)?.first { $0.id == id }.map(Detail.stash)
+    case .tag(let id): browser.tags.value(for: subject)?.first { $0.id == id }.map(Detail.tag)
     }
   }
 }

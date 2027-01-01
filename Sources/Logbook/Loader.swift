@@ -6,10 +6,11 @@ import Observation
 /// flicker. A different subject starts empty, so that nothing is shown under the wrong name.
 @MainActor @Observable final class Loader<Subject: Equatable & Sendable, Value: Equatable & Sendable> {
   private(set) var subject: Subject?
-  private(set) var value: Value?
-  private(set) var failure: String?
+  private var value: Value?
+  private var failure: String?
 
-  /// The value of this subject. A pane asks for another one a moment before it is read, and must not show the last one under its name.
+  /// The value of this subject. A pane asks for another one a moment before it is read, and must not show the last one under its name, so
+  /// there is no way to ask without a subject.
   func value(for subject: Subject?) -> Value? { self.subject == subject ? value : nil }
   func failure(for subject: Subject?) -> String? { self.subject == subject ? failure : nil }
 

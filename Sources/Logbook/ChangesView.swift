@@ -45,7 +45,7 @@ struct ChangesView: View {
       await browser.load(source, in: workspaces)
     }.task(
       id: DifferenceKey(
-        source: browser.contents.subject, file: browser.file, base: browser.contents.value?.comparison?.base,
+        source: browser.contents.subject, file: browser.file, base: browser.base,
         revision: browser.contents.subject?.canChange == true ? revision : 0)
     ) { await browser.loadDifference(in: workspaces) }
   }

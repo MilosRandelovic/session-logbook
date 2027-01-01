@@ -35,6 +35,12 @@ private func branch(
     isMerged: isMerged)
 }
 
+private extension Loader {
+  /// What was read last, whatever it is about.
+  var latest: Value? { value(for: subject) }
+  var latestFailure: String? { failure(for: subject) }
+}
+
 /// Each row as its lane, then its lines as edge lane, middle lane and colour: `1 a[0-0:0] b[0-1:0]`.
 private func drawing(_ graph: CommitGraph) -> [String] {
   let text: (_ lines: [CommitGraph.Line]) -> String = { lines in
@@ -192,7 +198,7 @@ final class HistoryTableTests: XCTestCase {
   func testKeepsTheValueWhileReadingAgainButNeverUnderAnotherSubject() async throws {
     let loader = Loader<String, Int>()
     await loader.load("a") { 1 }
-    XCTAssertEqual(loader.value, 1)
+    XCTAssertEqual(loader.latest, 1)
     let release = DispatchSemaphore(value: 0)
     let started = LockedValues<Int>()
     let again = Task {
@@ -203,10 +209,10 @@ final class HistoryTableTests: XCTestCase {
       }
     }
     try await waitUntil { started.values == [2] }
-    XCTAssertEqual(loader.value, 1)
+    XCTAssertEqual(loader.latest, 1)
     release.signal()
     await again.value
-    XCTAssertEqual(loader.value, 2)
+    XCTAssertEqual(loader.latest, 2)
 
     let other = Task {
       await loader.load("b") {
@@ -215,34 +221,34 @@ final class HistoryTableTests: XCTestCase {
       }
     }
     try await waitUntil { loader.subject == "b" }
-    XCTAssertNil(loader.value)
+    XCTAssertNil(loader.latest)
     // The first subject is read again before the second has an answer, which then comes too late.
     await loader.load("a") { 4 }
     release.signal()
     await other.value
     XCTAssertEqual(loader.subject, "a")
-    XCTAssertEqual(loader.value, 4)
+    XCTAssertEqual(loader.latest, 4)
   }
 
   func testAFailureReplacesTheValueAndTheNextValueReplacesTheFailure() async {
     let loader = Loader<String, Int>()
     await loader.load("a") { 1 }
     await loader.load("a") { throw Refused() }
-    XCTAssertNil(loader.value)
-    XCTAssertEqual(loader.failure, "Refused")
+    XCTAssertNil(loader.latest)
+    XCTAssertEqual(loader.latestFailure, "Refused")
     XCTAssertEqual(loader.failure(for: "a"), "Refused")
     XCTAssertNil(loader.failure(for: "b"))
     await loader.load("a") { 2 }
     XCTAssertEqual(loader.value(for: "a"), 2)
     XCTAssertNil(loader.value(for: "b"), "It isn’t what was read")
-    XCTAssertEqual(loader.value, 2)
-    XCTAssertNil(loader.failure)
+    XCTAssertEqual(loader.latest, 2)
+    XCTAssertNil(loader.latestFailure)
     await loader.load("a") { throw CancellationError() }
-    XCTAssertEqual(loader.value, 2)
-    XCTAssertNil(loader.failure)
+    XCTAssertEqual(loader.latest, 2)
+    XCTAssertNil(loader.latestFailure)
     await loader.load("a") { throw Refused() }
     await loader.load("b") { throw CancellationError() }
-    XCTAssertNil(loader.failure)
+    XCTAssertNil(loader.latestFailure)
     loader.clear()
     XCTAssertNil(loader.subject)
   }
@@ -274,26 +280,26 @@ final class HistoryTableTests: XCTestCase {
     browser.show(work.id, of: app)
     await browser.loadHistory(of: .checkout(work), in: app, workspaces: model.workspaces)
     await browser.loadBranches(of: app, in: model.workspaces)
-    let history = try XCTUnwrap(browser.history.value)
+    let history = try XCTUnwrap(browser.history.latest)
     XCTAssertEqual(history.commits.map(\.id), [work.status.head])
     XCTAssertEqual(history.tips, app.historyTips)
-    XCTAssertEqual(browser.branches.value?.map(\.name).sorted(), ["main", "side", "work"])
+    XCTAssertEqual(browser.branches.latest?.map(\.name).sorted(), ["main", "side", "work"])
 
     let source = ChangesBrowser.Source.commit(work.status.head, at: work.id)
     await browser.picked.load(source, in: model.workspaces)
-    XCTAssertEqual(browser.picked.contents.value?.commit?.id, work.status.head)
+    XCTAssertEqual(browser.picked.contents.latest?.commit?.id, work.status.head)
     await browser.picked.loadDifference(in: model.workspaces)
     XCTAssertEqual(browser.picked.difference.subject?.file, "README.md")
 
     for name in ["first", "second"] { try Data("new\n".utf8).write(to: URL(fileURLWithPath: work.id).appendingPathComponent(name)) }
     await browser.uncommitted.load(.workingTree(work.id), in: model.workspaces)
-    XCTAssertEqual(browser.uncommitted.contents.value?.files.map(\.path), ["first", "second"])
-    XCTAssertNil(browser.uncommitted.contents.value?.commit)
+    XCTAssertEqual(browser.uncommitted.contents.latest?.files.map(\.path), ["first", "second"])
+    XCTAssertNil(browser.uncommitted.contents.latest?.commit)
     browser.uncommitted.pickedFile = "second"
     await browser.uncommitted.loadDifference(in: model.workspaces)
     XCTAssertEqual(browser.uncommitted.difference.subject?.file, "second")
     XCTAssertEqual(
-      browser.uncommitted.difference.value, .text([.init(heading: "", lines: [.init(kind: .added, text: "new", newNumber: 1)])]))
+      browser.uncommitted.difference.latest, .text([.init(heading: "", lines: [.init(kind: .added, text: "new", newNumber: 1)])]))
 
     try FileManager.default.removeItem(at: URL(fileURLWithPath: work.id).appendingPathComponent("second"))
     await browser.uncommitted.load(.workingTree(work.id), in: model.workspaces)
@@ -318,24 +324,24 @@ final class HistoryTableTests: XCTestCase {
     let repository = try XCTUnwrap(model.repositories.first)
     let browser = RepositoryBrowser(reader: RepositoryReader(runtime: fixtureRuntime))
     await browser.loadBranches(of: repository, in: model.workspaces)
-    let side = try XCTUnwrap(browser.branches.value?.first { $0.name == "side" })
+    let side = try XCTUnwrap(browser.branches.latest?.first { $0.name == "side" })
     XCTAssertEqual(side.aheadOfDefault, 1)
     XCTAssertEqual(repository.place(of: side), .branch(side))
 
     await browser.loadHistory(of: repository.place(of: side), in: repository, workspaces: model.workspaces)
-    XCTAssertEqual(browser.history.value?.commits.map(\.subject), ["On the side", "Initial commit"])
+    XCTAssertEqual(browser.history.latest?.commits.map(\.subject), ["On the side", "Initial commit"])
     XCTAssertEqual(browser.history.subject?.place, side.id, "It must not stay on screen while the history of a checkout is read")
     let main = try XCTUnwrap(repository.main)
     await browser.loadHistory(of: .checkout(main), in: repository, workspaces: model.workspaces)
-    XCTAssertEqual(browser.history.value?.commits.map(\.subject), ["Initial commit"], "It is no part of what is checked out")
+    XCTAssertEqual(browser.history.latest?.commits.map(\.subject), ["Initial commit"], "It is no part of what is checked out")
 
     await browser.compared.load(.comparison(side.head, with: "main", at: repository.path), in: model.workspaces)
-    let contents = try XCTUnwrap(browser.compared.contents.value)
+    let contents = try XCTUnwrap(browser.compared.contents.latest)
     XCTAssertEqual(contents.comparison?.base, main.status.head)
     XCTAssertEqual(contents.comparison?.commits.map(\.id), [side.head])
     XCTAssertEqual(contents.files, [ChangedFile(path: "first", kind: .added, lines: .init(added: 1, removed: 0))])
     await browser.compared.loadDifference(in: model.workspaces)
-    XCTAssertEqual(browser.compared.difference.value, .text([.init(heading: "", lines: [.init(kind: .added, text: "new", newNumber: 1)])]))
+    XCTAssertEqual(browser.compared.difference.latest, .text([.init(heading: "", lines: [.init(kind: .added, text: "new", newNumber: 1)])]))
   }
 
   func testShowsWhatAStashHolds() async throws {
@@ -347,9 +353,9 @@ final class HistoryTableTests: XCTestCase {
     let stash = try XCTUnwrap(reader.stashes(at: app.path, in: model.workspaces).first)
     let browser = ChangesBrowser(reader: reader)
     await browser.load(.stash(stash, at: app.path), in: model.workspaces)
-    XCTAssertEqual(browser.contents.value?.files.map(\.path), ["first"])
+    XCTAssertEqual(browser.contents.latest?.files.map(\.path), ["first"])
     await browser.loadDifference(in: model.workspaces)
-    XCTAssertEqual(browser.difference.value, .text([.init(heading: "", lines: [.init(kind: .added, text: "new", newNumber: 1)])]))
+    XCTAssertEqual(browser.difference.latest, .text([.init(heading: "", lines: [.init(kind: .added, text: "new", newNumber: 1)])]))
   }
 
   func testABranchIsShownThroughItsCheckout() {
