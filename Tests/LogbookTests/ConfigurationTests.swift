@@ -563,6 +563,29 @@ final class ConfigurationStoreTests: XCTestCase {
     XCTAssertEqual(Set(try XCTUnwrap(try configuration.read()).configuration.workspaces.map(\.name)), Set((0..<12).map { "w\($0)" }))
   }
 
+  func testAChangeMadeWhileAnotherIsCheckedIsKept() throws {
+    let configuration = ConfigurationStore(fileURL: file)
+    try write([.init(name: "one", root: "~/one")])
+    let other = store()
+    let isFirst = DispatchSemaphore(value: 0)
+    isFirst.signal()
+    let database = LogbookStore(
+      runtime: fixtureRuntime, databaseURL: directory.appendingPathComponent("logbook.sqlite3"),
+      testHooks: LogbookStoreTestHooks(connectionPrepared: { _ in
+        guard isFirst.wait(timeout: .now()) == .success else { return }
+        let isSaved = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+          do { _ = try configuration.edit(.addWorkspace(.init(name: "two", root: "~/two")), of: configuration.read(), for: other) } catch {
+            XCTFail("\(error)")
+          }
+          isSaved.signal()
+        }
+        XCTAssertEqual(isSaved.wait(timeout: .now() + 5), .success, "A change must not wait for another to be checked")
+      }))
+    try configuration.update(for: database) { _ in [.addWorkspace(.init(name: "three", root: "~/three"))] }
+    XCTAssertEqual(try configuration.read()?.configuration.workspaces.map(\.name), ["one", "two", "three"])
+  }
+
   func testFirstChangeKeepsTheCommentInAFileWithNothingElse() throws {
     let configuration = ConfigurationStore(fileURL: file)
     try Data("# Mine\n".utf8).write(to: file)

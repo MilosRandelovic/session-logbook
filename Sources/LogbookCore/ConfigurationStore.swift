@@ -18,8 +18,8 @@ public final class ConfigurationStore: Sendable {
   }
 
   public let fileURL: URL
-  // Held from reading the file to replacing it, so two changes made at once through this store follow each other. The app shares one store
-  // between everything that changes the file.
+  // Held while the file is compared with what a change was made to and replaced, so of two changes made at once through one `ConfigurationStore`
+  // the second sees the first. Never held while waiting for the `LogbookStore`.
   private let writing = NSLock()
 
   public init(fileURL: URL) { self.fileURL = fileURL }
@@ -65,37 +65,46 @@ public final class ConfigurationStore: Sendable {
   }
 
   /// The document the edit was made against is compared with the file first, so a change made elsewhere in the meantime is never overwritten.
+  /// Throws without writing when `store` could not load the result.
   public func edit(_ edit: ConfigurationEdit, of document: Document?, for store: LogbookStore) throws -> Document {
     let edited = try LogbookConfiguration.editing(document?.text ?? "", with: edit)
-    return try writing.withLock { try write(edited.text, edited.configuration, replacing: document?.text, for: store) }
+    try store.checkApplying(edited.configuration)
+    guard try replace(document?.text, with: edited.text) else { throw ConfigurationError.changedElsewhere }
+    return Document(text: edited.text, configuration: edited.configuration)
   }
 
-  /// Makes all the changes that `edits` works out from the file as it is now, or none of them. Like loading, it refuses a file that went away.
+  /// Makes all the changes that `edits` works out from the file as it is now, or none of them. Like loading, it refuses a file that went away,
+  /// and like `edit` it refuses a result that `store` could not load. `edits` is called again when the file changed during that check.
   public func update(for store: LogbookStore, _ edits: (_ configuration: LogbookConfiguration) throws -> [ConfigurationEdit]) throws {
-    try writing.withLock {
+    while true {
       let document = try document(for: store)
       var edited = (text: document?.text ?? "", configuration: document?.configuration ?? LogbookConfiguration())
       let edits = try edits(edited.configuration)
       guard !edits.isEmpty else { return }
       for edit in edits { edited = try LogbookConfiguration.editing(edited.text, with: edit) }
-      _ = try write(edited.text, edited.configuration, replacing: document?.text, for: store)
+      try store.checkApplying(edited.configuration)
+      if try replace(document?.text, with: edited.text) { return }
+      try Task.checkCancellation()
     }
   }
 
+  /// Saves text typed by the user. Throws without writing when `store` could not load it.
   public func save(_ text: String, replacing previous: String?, for store: LogbookStore) throws -> Document {
     let configuration = try LogbookConfiguration(text: text)
-    return try writing.withLock { try write(text, configuration, replacing: previous, for: store) }
+    try store.checkApplying(configuration)
+    guard try replace(previous, with: text) else { throw ConfigurationError.changedElsewhere }
+    return Document(text: text, configuration: configuration)
   }
 
-  private func write(_ text: String, _ configuration: LogbookConfiguration, replacing previous: String?, for store: LogbookStore) throws
-    -> Document
-  {
-    guard try readText() == previous else { throw ConfigurationError.changedElsewhere }
-    try store.checkApplying(configuration)
-    // The file can be a link into a dotfiles repository. Replacing the link would cut that repository off from later changes.
-    let destination = fileURL.resolvingSymlinksInPath()
-    try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try Data(text.utf8).write(to: destination, options: .atomic)
-    return Document(text: text, configuration: configuration)
+  /// False leaves the file alone, because it doesn’t hold `previous` any more.
+  private func replace(_ previous: String?, with text: String) throws -> Bool {
+    try writing.withLock {
+      guard try readText() == previous else { return false }
+      // The file can be a link into a dotfiles repository. Replacing the link would cut that repository off from later changes.
+      let destination = fileURL.resolvingSymlinksInPath()
+      try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try Data(text.utf8).write(to: destination, options: .atomic)
+      return true
+    }
   }
 }

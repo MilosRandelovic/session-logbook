@@ -25,7 +25,7 @@ package enum LiveDependencies {
     return home.appendingPathComponent(".config/logbook/config.yml")
   }
 
-  // One store for the whole process, because it is what keeps the sidebar and Settings from overwriting each other’s changes.
+  // One `ConfigurationStore` for the whole process, because its lock keeps the sidebar and Settings from overwriting each other’s changes.
   private static let configuration = ConfigurationStore(
     fileURL: configurationURL(environment: runtime.environment, home: FileManager.default.homeDirectoryForCurrentUser))
 
