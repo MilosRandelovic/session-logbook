@@ -134,7 +134,10 @@ struct PlaceView: View {
       } else {
         ContentUnavailableView(
           place.checkout?.summary(at: date) ?? "", systemImage: "folder.badge.questionmark",
-          description: Text("Logbook only reads folders inside a workspace.")
+          description: Text(
+            place.checkout?.status.location == .unreachable
+              ? "Git still lists this worktree. The command git worktree prune takes it off the list."
+              : "Logbook only reads folders inside a workspace.")
         ).frame(maxHeight: .infinity)
       }
     case .history:

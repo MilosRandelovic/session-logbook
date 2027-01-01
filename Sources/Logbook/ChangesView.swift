@@ -247,6 +247,14 @@ extension ChangedFile.Kind {
     case .conflicted: "in conflict"
     }
   }
+  /// What to say of a file with no line to show.
+  var emptyDifference: String {
+    switch self {
+    case .added, .untracked: "This file is empty."
+    case .deleted: "This file was empty."
+    case .modified, .renamed, .copied, .typeChanged, .conflicted: "Only its name or permissions changed."
+    }
+  }
   var color: Color {
     switch self {
     case .added, .untracked, .copied: .green
@@ -273,7 +281,7 @@ private struct DifferenceView: View {
         ContentUnavailableView("Couldn’t Be Read", systemImage: "exclamationmark.triangle", description: Text(failure))
       } else {
         switch difference.value(for: subject) {
-        case .text(let hunks) where hunks.isEmpty: note("Only its name or permissions changed.")
+        case .text(let hunks) where hunks.isEmpty: note(file.kind.emptyDifference)
         case .text(let hunks): HunkList(hunks: hunks)
         case .binary: note("This file isn’t text, so its changes can’t be shown.")
         case .tooLarge: note("This change is too large to show.")
@@ -400,10 +408,12 @@ private extension FileDifference.Line.Kind {
 }
 
 extension FileDifference.Hunk {
-  /// Where the lines are, when Git has no name for the part of the file they are in.
+  /// Where the lines are, when Git has no name for the part of the file they are in. The numbers are those of the file as it is now, unless
+  /// nothing of it is left here.
   var title: String {
     if !heading.isEmpty { return heading }
-    let numbers = lines.compactMap { $0.newNumber ?? $0.oldNumber }
+    let current = lines.compactMap(\.newNumber)
+    let numbers = current.isEmpty ? lines.compactMap(\.oldNumber) : current
     guard let first = numbers.first, let last = numbers.last else { return "" }
     return first == last ? "Line \(first)" : "Lines \(first) to \(last)"
   }

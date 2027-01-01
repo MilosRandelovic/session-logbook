@@ -328,6 +328,9 @@ final class RepositoryDescriptionTests: XCTestCase {
     XCTAssertEqual(hunk.patchText, " a\n-b\n+c\n \n")
     XCTAssertEqual(FileDifference.Hunk(heading: "func a()", lines: lines).title, "func a()")
     XCTAssertEqual(FileDifference.Hunk(heading: "", lines: [lines[1]]).title, "Line 5")
+    let moved = [line(.removed, "b", 90, nil), line(.context, "a", 91, 4), line(.added, "c", nil, 5)]
+    XCTAssertEqual(
+      FileDifference.Hunk(heading: "", lines: moved).title, "Lines 4 to 5", "Never from a number of one file to one of the other")
     XCTAssertEqual(FileDifference.Hunk(heading: "", lines: []).title, "")
   }
 
@@ -338,6 +341,13 @@ final class RepositoryDescriptionTests: XCTestCase {
     XCTAssertEqual(file("notes.txt", .added).folder, "")
     XCTAssertEqual(file("Sources/New/", .untracked).name, "New")
     XCTAssertEqual(file("Sources/New/", .untracked).folder, "Sources")
+  }
+
+  func testAFileWithoutLinesSaysWhy() {
+    let texts: [ChangedFile.Kind: String] = [
+      .added: "is empty", .untracked: "is empty", .deleted: "was empty", .renamed: "name or permissions",
+    ]
+    for (kind, text) in texts { XCTAssertTrue(kind.emptyDifference.contains(text), "\(kind)") }
   }
 }
 

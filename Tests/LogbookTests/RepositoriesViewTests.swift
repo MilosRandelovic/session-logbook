@@ -99,6 +99,16 @@ import XCTest
     try await waitUntil { self.window.isSelected("worktree-\(self.work)") && !self.window.isSelected(self.row("app")) }
   }
 
+  func testSaysThatTheFolderOfAWorktreeIsGone() async throws {
+    try FileManager.default.removeItem(atPath: work)
+    await model.rescan()
+    open()
+    try await window.press("worktree-\(work)")
+    browser.section = .changes
+    try await window.waitFor("Its folder is gone")
+    XCTAssertTrue(window.outline.contains("git worktree prune"), window.outline)
+  }
+
   func testRemembersWhatIsFoldedUpAndFiltered() async throws {
     open()
     try await window.press("Hide worktrees of app")
