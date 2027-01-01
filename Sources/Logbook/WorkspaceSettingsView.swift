@@ -194,14 +194,13 @@ private struct SettingRow<Content: View>: View {
   }
 }
 
-/// Saves when editing ends. A value that could not be saved stays in the field so it can be corrected.
+/// Saves when editing ends. A value that could not be saved stays in the field so it can be corrected, until the file has another one.
 private struct CommittedField: View {
   let title: String
   let text: String
   let prompt: String
   let commit: (_ text: String) -> Task<Bool, Never>
   @State private var draft: String
-  @State private var saving: String?
   @FocusState private var isFocused: Bool
 
   init(_ title: String, text: String, prompt: String = "", commit: @escaping (_ text: String) -> Task<Bool, Never>) {
@@ -214,24 +213,15 @@ private struct CommittedField: View {
 
   var body: some View {
     TextField(title, text: $draft, prompt: Text(prompt)).labelsHidden().textFieldStyle(.roundedBorder).focused($isFocused).onSubmit(save)
-      .onChange(of: isFocused) { _, focused in if !focused { save() } }.onChange(of: text) { previous, value in
-        // Text typed since the value was handed over to be saved stays.
-        if [previous, saving].contains(trimmedDraft) { draft = value }
+      .onChange(of: isFocused) { _, focused in if !focused { save() } }.onChange(of: text) { _, value in
+        // Also over text that was typed since: kept, it would be saved later as the value of whatever the field shows by then.
+        draft = value
       }.accessibilityLabel(title)
   }
 
-  private var trimmedDraft: String { draft.trimmingCharacters(in: .whitespaces) }
-
   private func save() {
-    let value = trimmedDraft
-    // Return and then leaving the field would otherwise save one value twice.
-    guard value != text, value != saving else { return }
-    saving = value
-    let change = commit(value)
-    Task {
-      _ = await change.value
-      if saving == value { saving = nil }
-    }
+    let value = draft.trimmingCharacters(in: .whitespaces)
+    if value != text { _ = commit(value) }
   }
 }
 
@@ -422,7 +412,6 @@ private struct AddRepositoriesSheet: View {
   @State private var found: [String] = []
   @State private var chosen: Set<String> = []
   @State private var name = ""
-  @State private var isSaving = false
 
   private var names: [String] {
     let typed = name.trimmingCharacters(in: .whitespaces)
@@ -454,13 +443,9 @@ private struct AddRepositoriesSheet: View {
         Spacer()
         Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
         Button("Add") {
-          isSaving = true
           let change = model.perform(.addRepositories(names, to: workspace.name))
-          Task {
-            if await change.value { dismiss() }
-            isSaving = false
-          }
-        }.keyboardShortcut(.defaultAction).disabled(names.isEmpty || isSaving)
+          Task { if await change.value { dismiss() } }
+        }.keyboardShortcut(.defaultAction).disabled(names.isEmpty)
       }
     }.padding(20).frame(width: 440, height: 420).task { found = await model.unlistedRepositories(in: workspace) }
   }

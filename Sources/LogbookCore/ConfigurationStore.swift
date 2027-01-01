@@ -1,8 +1,8 @@
 import Foundation
 
 public extension ConfigurationError {
-  static let changedElsewhere = ConfigurationError(
-    line: nil, message: "The configuration file was changed elsewhere. Logbook has loaded it again; make your change once more.")
+  static let fileChanged = ConfigurationError(
+    line: nil, message: "The configuration file changed before this was saved. Logbook has loaded it again; make your change once more.")
 
   static func sameFolder(_ workspace: String) -> ConfigurationError {
     ConfigurationError(line: nil, message: "“\(workspace)” uses the same folder as another workspace.")
@@ -69,7 +69,7 @@ public final class ConfigurationStore: Sendable {
   public func edit(_ edit: ConfigurationEdit, of document: Document?, for store: LogbookStore) throws -> Document {
     let edited = try LogbookConfiguration.editing(document?.text ?? "", with: edit)
     try store.checkApplying(edited.configuration)
-    guard try replace(document?.text, with: edited.text) else { throw ConfigurationError.changedElsewhere }
+    guard try replace(document?.text, with: edited.text) else { throw ConfigurationError.fileChanged }
     return Document(text: edited.text, configuration: edited.configuration)
   }
 
@@ -96,7 +96,7 @@ public final class ConfigurationStore: Sendable {
         line: nil, message: "A blank file doesn’t remove your workspaces. To remove them all, leave an empty “workspaces” list.")
     }
     try store.checkApplying(configuration)
-    guard try replace(previous, with: text) else { throw ConfigurationError.changedElsewhere }
+    guard try replace(previous, with: text) else { throw ConfigurationError.fileChanged }
     return Document(text: text, configuration: configuration)
   }
 

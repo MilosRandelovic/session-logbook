@@ -522,10 +522,10 @@ final class ConfigurationStoreTests: XCTestCase {
     try write([.init(name: "two", root: "~/two")])
     let elsewhere = try configuration.readText()
     XCTAssertThrowsError(try configuration.edit(.removeWorkspace("one"), of: document, for: store())) {
-      XCTAssertEqual($0 as? ConfigurationError, .changedElsewhere)
+      XCTAssertEqual($0 as? ConfigurationError, .fileChanged)
     }
     XCTAssertThrowsError(try configuration.edit(.addWorkspace(.init(name: "x", root: "~/x")), of: nil, for: store())) {
-      XCTAssertEqual($0 as? ConfigurationError, .changedElsewhere)
+      XCTAssertEqual($0 as? ConfigurationError, .fileChanged)
     }
     XCTAssertEqual(try configuration.readText(), elsewhere)
   }

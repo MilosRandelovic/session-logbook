@@ -15,9 +15,12 @@ import Observation
   private(set) var missingRepositories: Set<String> = []
   private(set) var isFindingRepositories = false
   @ObservationIgnored private var lastChange: Task<Bool, Never>?
+  @ObservationIgnored private var pendingEdit: (edit: ConfigurationEdit, change: Task<Bool, Never>)?
   var selectedName: String?
   var isEditingCode = false
   var code = ""
+  /// What the text in the code view was typed on top of: the file as it was then, or text handed over to be saved. Nil when there was no file.
+  @ObservationIgnored private var codeBase: String?
 
   package init(
     store: LogbookStore, configuration: ConfigurationStore, findRepositories: @escaping @Sendable (_ folder: URL) throws -> [String],
@@ -32,7 +35,8 @@ import Observation
   var fileURL: URL { configuration.fileURL }
   var workspaces: [LogbookConfiguration.Workspace] { document?.configuration.workspaces ?? [] }
   var selected: LogbookConfiguration.Workspace? { workspaces.first { $0.name == selectedName } ?? workspaces.first }
-  var savedText: String { unreadableText ?? document?.text ?? "" }
+  private var fileText: String? { unreadableText ?? document?.text }
+  var savedText: String { fileText ?? "" }
   var hasUnsavedCode: Bool { isEditingCode && code != savedText }
 
   func load() {
@@ -40,19 +44,33 @@ import Observation
     guard !hasUnsavedCode else { return }
     errorMessage = nil
     readFile()
-    if unreadableText != nil { isEditingCode = true }
-    code = savedText
   }
 
+  /// Opens the code view for a file that can’t be read as a configuration, with the reason in `errorMessage`.
   private func readFile() {
-    do {
-      document = try configuration.read()
-      unreadableText = nil
-    } catch {
-      unreadableText = (try? configuration.readText()) ?? ""
-      errorMessage = error.localizedDescription
+    updating {
+      do {
+        document = try configuration.read()
+        unreadableText = nil
+      } catch {
+        unreadableText = (try? configuration.readText()) ?? ""
+        errorMessage = error.localizedDescription
+      }
     }
+    if unreadableText != nil { isEditingCode = true }
     updateMissingRepositories()
+  }
+
+  /// Text typed in the code view stays when the file changes under it, and so does `codeBase`, so saving that text doesn’t undo the change.
+  private func updating(_ update: () -> Void) {
+    let isTyped = hasUnsavedCode
+    update()
+    if !isTyped { showSavedCode() }
+  }
+
+  private func showSavedCode() {
+    code = savedText
+    codeBase = fileText
   }
 
   private func updateMissingRepositories() {
@@ -74,41 +92,52 @@ import Observation
   ///
   /// The change is made to the document that is shown now, not to what an earlier change leaves. A list of branches, for example, is saved
   /// whole, so one put together before an earlier change was shown would undo that change. It is refused like a change made elsewhere instead.
+  /// The same edit made again before it is saved, such as by pressing a button twice, is one change.
   @discardableResult func perform(_ edit: ConfigurationEdit) -> Task<Bool, Never> {
-    inTurn { [self, document] in
+    if let pendingEdit, pendingEdit.edit == edit { return pendingEdit.change }
+    let change = inTurn { [self, document] in
+      defer { if pendingEdit?.edit == edit { pendingEdit = nil } }
       do {
-        let saved = try await ownedBackgroundTask { [store, configuration] in try configuration.edit(edit, of: document, for: store) }
-        show(saved, after: edit)
+        finish(
+          try await ownedBackgroundTask { [store, configuration] in try configuration.edit(edit, of: document, for: store) }, after: edit)
         return true
       } catch {
-        let message = (error as? ConfigurationError)?.message ?? error.localizedDescription
-        keepingTypedCode { readFile() }
-        errorMessage = message
+        errorMessage = (error as? ConfigurationError)?.message ?? error.localizedDescription
+        readFile()
         return false
       }
     }
+    pendingEdit = (edit, change)
+    return change
   }
 
   @discardableResult func saveCode() -> Task<Bool, Never> {
-    let typed = code
-    let previous = unreadableText ?? document?.text
+    let (saving, base) = (code, codeBase)
+    // More text typed while this is being saved is typed on top of it.
+    codeBase = saving
     return inTurn { [self] in
-      guard typed != savedText else { return true }
+      // Save was pressed twice, and the first time saved this text.
+      guard saving != savedText else { return true }
       do {
-        let saved = try await ownedBackgroundTask { [store, configuration] in try configuration.save(typed, replacing: previous, for: store)
-        }
-        show(saved, typed: typed)
+        let saved = try await ownedBackgroundTask { [store, configuration] in try configuration.save(saving, replacing: base, for: store) }
+        finish(saved)
         return true
-      } catch let error as ConfigurationError where error == .changedElsewhere {
+      } catch let error as ConfigurationError where error == .fileChanged {
         readFile()
+        codeBase = fileText
         errorMessage =
-          "The file was changed elsewhere, so your text isn’t saved yet. Save again to replace that change, or Revert to load it."
-      } catch { errorMessage = error.localizedDescription }
+          "The file changed in the meantime, so your text isn’t saved yet. Save again to replace that change, or Revert to load it."
+      } catch {
+        if codeBase == saving { codeBase = base }
+        errorMessage = error.localizedDescription
+      }
       return false
     }
   }
 
-  /// Saving waits for the store, which another process can hold, so it happens in the background and the changes follow each other.
+  /// Saving waits for the store, which another process can hold, so it happens in the background. Changes follow each other, so that the
+  /// message about a refused one is not cleared by an earlier one that was saved. Nothing cancels them: the user made the change, and closing
+  /// the window does not take it back.
   private func inTurn(_ change: @escaping @MainActor () async -> Bool) -> Task<Bool, Never> {
     let earlier = lastChange
     let task = Task {
@@ -119,8 +148,9 @@ import Observation
     return task
   }
 
-  private func show(_ saved: ConfigurationStore.Document, after edit: ConfigurationEdit? = nil, typed: String? = nil) {
-    keepingTypedCode(except: typed) {
+  /// Shows what was saved and lets the app load it.
+  private func finish(_ saved: ConfigurationStore.Document, after edit: ConfigurationEdit? = nil) {
+    updating {
       document = saved
       unreadableText = nil
     }
@@ -134,15 +164,8 @@ import Observation
     Task { await changed() }
   }
 
-  /// Shows the file in the code view after an update, unless the user typed there while it was under way. `saved` is the text that was saved.
-  private func keepingTypedCode(except saved: String? = nil, _ update: () -> Void) {
-    let isTyped = hasUnsavedCode && code != saved
-    update()
-    if !isTyped { code = savedText }
-  }
-
   func revertCode() {
-    code = savedText
+    showSavedCode()
     load()
   }
 
@@ -152,7 +175,7 @@ import Observation
   }
 
   func showCode() {
-    code = savedText
+    showSavedCode()
     isEditingCode = true
   }
 
