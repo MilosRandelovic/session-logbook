@@ -84,7 +84,11 @@ final class CheckRunnerTests: XCTestCase {
     let output = output
     let runner = CheckRunner(runtime: fixtureRuntime, shell: fixtureShell(besides: fixture.repository), timeLimit: .seconds(1)) {
       // The command says so once it would notice its end.
-      while !output.contents.text.hasSuffix("\n") { Thread.sleep(forTimeInterval: 0.01) }
+      let start = ContinuousClock.now
+      while !output.contents.text.hasSuffix("\n") {
+        guard start.duration(to: .now) < .seconds(60) else { throw LogbookError.invalid("The command said nothing") }
+        Thread.sleep(forTimeInterval: 0.01)
+      }
     }
     let command = "trap 'echo cleared up; exit' TERM; echo $$; while :; do sleep 0.1; done"
     XCTAssertThrowsError(try runner.run(command, at: fixture.repository.path, in: [fixture.workspace], output: output)) {
