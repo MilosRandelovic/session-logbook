@@ -9,6 +9,10 @@ import Observation
   private(set) var value: Value?
   private(set) var failure: String?
 
+  /// The value of this subject. A pane asks for another one a moment before it is read, and must not show the last one under its name.
+  func value(for subject: Subject?) -> Value? { self.subject == subject ? value : nil }
+  func failure(for subject: Subject?) -> String? { self.subject == subject ? failure : nil }
+
   func load(_ subject: Subject, _ read: @escaping @Sendable () throws -> Value) async {
     if self.subject != subject {
       self.subject = subject

@@ -147,7 +147,7 @@ struct RepositorySidebar: View {
     let isCollapsed = state.collapsedRepositories.contains(repository.id)
     RepositoryRow(
       repository: repository, date: model.activityEvaluationDate, hasWorktrees: !row.worktrees.isEmpty, isExpanded: !isCollapsed,
-      isSelected: browser.subject == .init(repository: repository.id, checkout: repository.path),
+      isSelected: browser.subject == .init(repository: repository.id, place: repository.path),
       toggle: { state.toggle(repository: repository) }, select: { select(repository.path, of: repository) },
       open: { open(repository, repository.path) }
     ).id(rowID(repository, repository.path)).contextMenu {
@@ -162,7 +162,7 @@ struct RepositorySidebar: View {
       ForEach(row.worktrees) { worktree in
         WorktreeRow(
           worktree: worktree, repository: repository, date: model.activityEvaluationDate,
-          isSelected: browser.subject == .init(repository: repository.id, checkout: worktree.id),
+          isSelected: browser.subject == .init(repository: repository.id, place: worktree.id),
           select: { select(worktree.id, of: repository) }, open: { open(repository, worktree.id) }
         ).id(rowID(repository, worktree.id)).contextMenu {
           Button("Open in Tab") { open(repository, worktree.id) }
@@ -210,7 +210,7 @@ struct RepositorySidebar: View {
       let worktrees = state.collapsedRepositories.contains(row.id) ? [] : row.worktrees.map(\.id)
       return ([row.repository.path] + worktrees).map { (repository: row.repository, checkout: $0) }
     }
-    let current = rows.firstIndex { subject == .init(repository: $0.repository.id, checkout: $0.checkout) }
+    let current = rows.firstIndex { subject == .init(repository: $0.repository.id, place: $0.checkout) }
     switch direction {
     case .up: return current.map { rows[max(0, $0 - 1)] } ?? rows.last
     case .down: return current.map { rows[min(rows.count - 1, $0 + 1)] } ?? rows.first

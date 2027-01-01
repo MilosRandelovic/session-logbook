@@ -209,7 +209,11 @@ final class HistoryTableTests: XCTestCase {
     await loader.load("a") { throw Refused() }
     XCTAssertNil(loader.value)
     XCTAssertEqual(loader.failure, "Refused")
+    XCTAssertEqual(loader.failure(for: "a"), "Refused")
+    XCTAssertNil(loader.failure(for: "b"))
     await loader.load("a") { 2 }
+    XCTAssertEqual(loader.value(for: "a"), 2)
+    XCTAssertNil(loader.value(for: "b"), "It isn’t what was read")
     XCTAssertEqual(loader.value, 2)
     XCTAssertNil(loader.failure)
     await loader.load("a") { throw CancellationError() }
@@ -257,7 +261,7 @@ final class HistoryTableTests: XCTestCase {
     await browser.picked.load(source, in: model.workspaces)
     XCTAssertEqual(browser.picked.contents.value?.commit?.id, work.status.head)
     await browser.picked.loadDifference(in: model.workspaces)
-    XCTAssertEqual(browser.picked.difference.subject?.file, browser.picked.file?.id)
+    XCTAssertEqual(browser.picked.difference.subject?.file, "README.md")
 
     for name in ["first", "second"] { try Data("new\n".utf8).write(to: URL(fileURLWithPath: work.id).appendingPathComponent(name)) }
     await browser.uncommitted.load(.workingTree(work.id), in: model.workspaces)
@@ -298,7 +302,7 @@ final class HistoryTableTests: XCTestCase {
 
     await browser.loadHistory(of: repository.place(of: side), in: repository, workspaces: model.workspaces)
     XCTAssertEqual(browser.history.value?.commits.map(\.subject), ["On the side", "Initial commit"])
-    XCTAssertEqual(browser.history.subject?.checkout, side.id, "It must not stay on screen while the history of a checkout is read")
+    XCTAssertEqual(browser.history.subject?.place, side.id, "It must not stay on screen while the history of a checkout is read")
     let main = try XCTUnwrap(repository.main)
     await browser.loadHistory(of: .checkout(main), in: repository, workspaces: model.workspaces)
     XCTAssertEqual(browser.history.value?.commits.map(\.subject), ["Initial commit"], "It is no part of what is checked out")

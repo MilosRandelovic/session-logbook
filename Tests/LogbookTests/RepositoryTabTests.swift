@@ -243,7 +243,7 @@ final class SessionActivityTests: XCTestCase {
     XCTAssertNil(window.element("repository-search"))
     try await window.press("tab-repositories")
     try await window.waitFor("repository-search")
-    XCTAssertEqual(tabs.browser.subject?.checkout, work)
+    XCTAssertEqual(tabs.browser.subject?.place, work)
     try await window.doubleClick(row("library")) { self.window.isSelected("tab-\(self.entry("library").id)") }
     XCTAssertEqual(tabs.repositories.map(\.id), [entry("app").id, entry("library").id])
   }

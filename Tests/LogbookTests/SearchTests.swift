@@ -175,7 +175,7 @@ final class SearchResultsTests: XCTestCase {
     try await window.press("window-search-open")
     try await window.press("found-branch-\(entry("library").id)-idle")
     try await waitUntil { self.window.isSelected("branch-local:idle") && self.window.outline.contains("Not checked out") }
-    XCTAssertEqual(tabs.repositories[0].browser.subject?.checkout, "local:idle")
+    XCTAssertEqual(tabs.repositories[0].browser.subject?.place, "local:idle")
 
     try await window.press("window-search-open")
     try await window.press("found-command-activity")

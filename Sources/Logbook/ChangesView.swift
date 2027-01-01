@@ -27,9 +27,11 @@ struct ChangesView: View {
     let revision: Int
   }
 
+  private var contents: ChangesBrowser.Contents? { browser.contents.value(for: source) }
+
   var body: some View {
     Group {
-      if let contents = browser.contents.value, contents.files.isEmpty, contents.commit == nil, commits.isEmpty {
+      if let contents, contents.files.isEmpty, contents.commit == nil, commits.isEmpty {
         nothing.frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {
         SplitLayout(axis: .horizontal, name: "files", initialLength: 300, range: 220...640, preferences: preferences) {
@@ -48,10 +50,10 @@ struct ChangesView: View {
   }
 
   /// Those that a comparison is about. They can undo each other, and then no file is left.
-  private var commits: [Commit] { browser.contents.value?.comparison?.commits ?? [] }
+  private var commits: [Commit] { contents?.comparison?.commits ?? [] }
 
   @ViewBuilder private var nothing: some View {
-    if case .comparison(_, let defaultBranch, _) = browser.contents.subject {
+    if case .comparison(_, let defaultBranch, _) = source {
       ContentUnavailableView(
         "No Changes", systemImage: "checkmark.circle", description: Text("\(defaultBranch) has everything that is committed here."))
     } else {
@@ -60,9 +62,9 @@ struct ChangesView: View {
   }
 
   @ViewBuilder private var files: some View {
-    if let failure = browser.contents.failure {
+    if let failure = browser.contents.failure(for: source) {
       ContentUnavailableView("Couldn’t Be Read", systemImage: "exclamationmark.triangle", description: Text(failure))
-    } else if let contents = browser.contents.value {
+    } else if let contents {
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 1) {
           if let commit = contents.commit {
@@ -99,7 +101,11 @@ struct ChangesView: View {
   private var difference: some View {
     VStack(spacing: 0) {
       if let checkout, checkout.isActive(at: date) { WorkingBar(checkout: checkout, date: date) }
-      if let file = browser.file { DifferenceView(file: file, difference: browser.difference) } else { Color.clear }
+      if contents != nil, let source, let file = browser.file {
+        DifferenceView(file: file, subject: .init(source: source, file: file.id), difference: browser.difference)
+      } else {
+        Color.clear
+      }
     }
   }
 }
@@ -240,6 +246,7 @@ extension ChangedFile.Kind {
 
 private struct DifferenceView: View {
   let file: ChangedFile
+  let subject: ChangesBrowser.FileSubject
   let difference: Loader<ChangesBrowser.FileSubject, FileDifference>
 
   var body: some View {
@@ -250,10 +257,10 @@ private struct DifferenceView: View {
         Spacer()
         if let lines = file.lines { LineCounts(lines: lines) }
       }.padding(.horizontal, 14).frame(height: 38)
-      if let failure = difference.failure {
+      if let failure = difference.failure(for: subject) {
         ContentUnavailableView("Couldn’t Be Read", systemImage: "exclamationmark.triangle", description: Text(failure))
       } else {
-        switch difference.value {
+        switch difference.value(for: subject) {
         case .text(let hunks) where hunks.isEmpty: note("Only its name or permissions changed.")
         case .text(let hunks): HunkList(hunks: hunks)
         case .binary: note("This file isn’t text, so its changes can’t be shown.")

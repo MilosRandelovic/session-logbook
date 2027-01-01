@@ -10,11 +10,11 @@ import XCTest
     open()
     try await window.waitFor(row("app"))
     // There is something to look at from the start.
-    try await waitUntil { self.browser.subject == .init(repository: self.entry("app").id, checkout: self.app) }
+    try await waitUntil { self.browser.subject == .init(repository: self.entry("app").id, place: self.app) }
     XCTAssertNil(window.element("Add app"), "A claim names the folder by its real path, which is the listed one")
     XCTAssertTrue(window.text(of: "worktree-\(work)").contains { $0.contains("Codex, working") }, window.outline)
     try await window.press("worktree-\(work)")
-    try await waitUntil { self.browser.subject == .init(repository: self.entry("app").id, checkout: self.work) }
+    try await waitUntil { self.browser.subject == .init(repository: self.entry("app").id, place: self.work) }
     try await waitUntil { self.window.isSelected("worktree-\(self.work)") }
     XCTAssertFalse(window.isSelected(row("app")))
     // The changes of the picked worktree are at the top of the history and picked from the start.

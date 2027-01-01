@@ -1,7 +1,7 @@
 import LogbookCore
 import Observation
 
-/// What one pane shows of a repository: the chosen checkout, the chosen view of it, and what was picked in each view.
+/// What one pane shows of a repository: the chosen place, the chosen view of it, and what was picked in each view.
 @MainActor @Observable final class RepositoryBrowser {
   enum Section: String, CaseIterable, Identifiable {
     case changes = "File Status"
@@ -16,8 +16,8 @@ import Observation
 
   struct Subject: Equatable, Sendable {
     let repository: String
-    /// Its path. For a branch without a checkout, what identifies the branch.
-    let checkout: String
+    /// What identifies the place. Nil for an answer that is the same in the whole repository.
+    var place: String?
   }
 
   var section = Section.history
@@ -45,20 +45,24 @@ import Observation
     compared = ChangesBrowser(reader: reader)
   }
 
-  /// Another repository starts from its own newest state; another checkout of the same one keeps the view.
-  func show(_ checkout: String, of repository: RepositoryEntry) {
-    let subject = Subject(repository: repository.id, checkout: checkout)
+  /// Another repository starts from its own newest state; another place in the same one keeps the view.
+  func show(_ place: String, of repository: RepositoryEntry) {
+    let subject = Subject(repository: repository.id, place: place)
     guard self.subject != subject else { return }
     if self.subject?.repository != subject.repository { historyLimit = Self.historyPage }
     self.subject = subject
     pickedRow = nil
   }
 
+  /// Every checkout of a repository has the same history.
+  static func historySubject(of place: RepositoryPlace, in repository: RepositoryEntry) -> Subject {
+    Subject(repository: repository.id, place: place.checkout == nil ? place.id : nil)
+  }
+
   func loadHistory(of place: RepositoryPlace, in repository: RepositoryEntry, workspaces: [WorkspaceRoot]) async {
     guard let path = repository.readablePath(preferring: place.id) else { return history.clear() }
     let (reader, tips, limit) = (reader, repository.historyTips(of: place), historyLimit)
-    // Every checkout of a repository has the same history.
-    await history.load(Subject(repository: repository.id, checkout: place.checkout == nil ? place.id : "")) {
+    await history.load(Self.historySubject(of: place, in: repository)) {
       try reader.history(of: path, in: workspaces, tips: tips, limit: limit)
     }
   }
@@ -68,9 +72,7 @@ import Observation
   func loadBranches(of repository: RepositoryEntry, in workspaces: [WorkspaceRoot]) async {
     guard let path = repository.readablePath(preferring: repository.path) else { return branches.clear() }
     let (reader, defaultBranch) = (reader, repository.status?.defaultBranch)
-    await branches.load(Subject(repository: repository.id, checkout: "")) {
-      try reader.branches(at: path, in: workspaces, defaultBranch: defaultBranch)
-    }
+    await branches.load(Subject(repository: repository.id)) { try reader.branches(at: path, in: workspaces, defaultBranch: defaultBranch) }
   }
 }
 
@@ -86,13 +88,13 @@ extension RepositoryBrowser {
   private func loadStashes(of repository: RepositoryEntry, in workspaces: [WorkspaceRoot]) async {
     guard let path = repository.readablePath(preferring: repository.path) else { return stashes.clear() }
     let reader = reader
-    await stashes.load(Subject(repository: repository.id, checkout: "")) { try reader.stashes(at: path, in: workspaces) }
+    await stashes.load(Subject(repository: repository.id)) { try reader.stashes(at: path, in: workspaces) }
   }
 
   private func loadTags(of repository: RepositoryEntry, in workspaces: [WorkspaceRoot]) async {
     guard let path = repository.readablePath(preferring: repository.path) else { return tags.clear() }
     let reader = reader
-    await tags.load(Subject(repository: repository.id, checkout: "")) { try reader.tags(at: path, in: workspaces) }
+    await tags.load(Subject(repository: repository.id)) { try reader.tags(at: path, in: workspaces) }
   }
 }
 

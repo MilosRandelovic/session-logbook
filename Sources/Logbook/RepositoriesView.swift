@@ -38,8 +38,8 @@ struct RepositoriesView: View {
       if let chosen {
         RepositoryDetailView(
           model: model, browser: browser, preferences: preferences, repository: chosen,
-          checkout: chosen.checkouts.first { $0.id == browser.subject?.checkout } ?? chosen.main,
-          open: { open(chosen, browser.subject?.checkout ?? chosen.path) })
+          checkout: chosen.checkouts.first { $0.id == browser.subject?.place } ?? chosen.main,
+          open: { open(chosen, browser.subject?.place ?? chosen.path) })
       } else {
         ContentUnavailableView(
           "No Repository Selected", systemImage: "folder", description: Text("Choose a repository to see its changes and history."))

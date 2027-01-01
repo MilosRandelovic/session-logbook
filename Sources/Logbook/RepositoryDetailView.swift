@@ -150,8 +150,8 @@ struct PlaceView: View {
   @ViewBuilder private func comparison(at date: Date) -> some View {
     if let defaultBranch, !repository.isDefaultBranch(place.branchName) {
       ChangesView(
-        browser: browser.compared, source: comparison(with: defaultBranch), heading: "Changed against \(defaultBranch)",
-        workspaces: model.workspaces, revision: model.scanRevision, date: date, preferences: preferences)
+        browser: browser.compared, source: comparisonSource, heading: "Changed against \(defaultBranch)", workspaces: model.workspaces,
+        revision: model.scanRevision, date: date, preferences: preferences)
     } else {
       ContentUnavailableView(
         "This Is \(defaultBranch ?? "the Default Branch")", systemImage: "arrow.triangle.branch",
@@ -161,13 +161,15 @@ struct PlaceView: View {
   }
 
   private var comparisonNote: String {
-    guard !repository.isDefaultBranch(place.branchName), let comparison = browser.compared.contents.value?.comparison else { return "" }
+    guard let source = comparisonSource, let comparison = browser.compared.contents.value(for: source)?.comparison else { return "" }
     let ahead = comparison.ahead == 1 ? "1 commit ahead" : "\(comparison.ahead) commits ahead"
     return comparison.behind == 0 ? ahead : "\(ahead), \(comparison.behind) behind"
   }
 
-  private func comparison(with defaultBranch: String) -> ChangesBrowser.Source? {
-    guard let head = place.head, let path = repository.readablePath(preferring: place.id) else { return nil }
+  private var comparisonSource: ChangesBrowser.Source? {
+    guard let defaultBranch, !repository.isDefaultBranch(place.branchName), let head = place.head,
+      let path = repository.readablePath(preferring: place.id)
+    else { return nil }
     return .comparison(head, with: defaultBranch, at: path)
   }
 }
@@ -185,10 +187,11 @@ private struct BranchesView: View {
   }
 
   var body: some View {
+    let subject = RepositoryBrowser.Subject(repository: repository.id)
     Group {
-      if let failure = browser.branches.failure {
+      if let failure = browser.branches.failure(for: subject) {
         ContentUnavailableView("Branches Couldn’t Be Read", systemImage: "exclamationmark.triangle", description: Text(failure))
-      } else if let branches = browser.branches.value {
+      } else if let branches = browser.branches.value(for: subject) {
         ScrollView {
           LazyVStack(alignment: .leading, spacing: 0) {
             group("On This Mac", branches.filter { !$0.isRemote })
