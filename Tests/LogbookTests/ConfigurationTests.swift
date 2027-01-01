@@ -586,6 +586,22 @@ final class ConfigurationStoreTests: XCTestCase {
     XCTAssertEqual(try configuration.read()?.configuration.workspaces.map(\.name), ["one", "two", "three"])
   }
 
+  func testABlankFileIsNotSavedOverWorkspaces() throws {
+    let configuration = ConfigurationStore(fileURL: file)
+    let store = store()
+    _ = try configuration.save("# Mine\n", replacing: nil, for: store)
+    try write([.init(name: "one", root: try folder("first"))])
+    try configuration.synchronize(store)
+    let saved = try XCTUnwrap(configuration.readText())
+    XCTAssertThrowsError(try configuration.save("# Mine\n", replacing: saved, for: store)) {
+      XCTAssertTrue($0.localizedDescription.contains("leave an empty “workspaces” list"), $0.localizedDescription)
+    }
+    XCTAssertEqual(try configuration.readText(), saved)
+    _ = try configuration.save(LogbookConfiguration.emptyText, replacing: saved, for: store)
+    try configuration.synchronize(store)
+    XCTAssertEqual(try store.listWorkspaces(), [])
+  }
+
   func testFirstChangeKeepsTheCommentInAFileWithNothingElse() throws {
     let configuration = ConfigurationStore(fileURL: file)
     try Data("# Mine\n".utf8).write(to: file)

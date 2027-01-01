@@ -91,6 +91,10 @@ public final class ConfigurationStore: Sendable {
   /// Saves text typed by the user. Throws without writing when `store` could not load it.
   public func save(_ text: String, replacing previous: String?, for store: LogbookStore) throws -> Document {
     let configuration = try LogbookConfiguration(text: text)
+    if try LogbookConfiguration.isBlank(text), try !store.listWorkspaces().isEmpty {
+      throw ConfigurationError(
+        line: nil, message: "A blank file doesn’t remove your workspaces. To remove them all, leave an empty “workspaces” list.")
+    }
     try store.checkApplying(configuration)
     guard try replace(previous, with: text) else { throw ConfigurationError.changedElsewhere }
     return Document(text: text, configuration: configuration)
