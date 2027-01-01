@@ -333,13 +333,16 @@ public struct RepositoryWriter: Sendable {
     guard !changes.isEmpty else { return }
     let (entries, onlyNamed) = IndexEntries.reverting(changes)
     try git(["update-index", "-z", "--index-info"], input: entries, at: directory)
-    try name(onlyNamed.filter { !isNothing(at: $0, in: directory) }, in: directory)
+    name(onlyNamed, in: directory)
   }
 
-  /// Tells Git about files without staging anything of them.
-  private func name(_ paths: Set<Data>, in directory: OwnedDirectory) throws {
+  /// Tells Git about files without staging anything of them. Everything else is undone by then and can’t be undone again, so when another
+  /// program has the index right now, the files are only listed as new.
+  private func name(_ paths: Set<Data>, in directory: OwnedDirectory) {
+    let paths = paths.filter { !isNothing(at: $0, in: directory) }
     guard !paths.isEmpty else { return }
-    try git(["add", "--intent-to-add", "--force"] + Self.pathsFromInput, input: Data(paths.map { $0 + Data([0]) }.joined()), at: directory)
+    let list = Data(paths.map { $0 + Data([0]) }.joined())
+    _ = try? git(["add", "--intent-to-add", "--force"] + Self.pathsFromInput, input: list, at: directory)
   }
 
   func putBack(_ files: [HeldFile], from folder: String, in directory: OwnedDirectory) throws {
@@ -359,7 +362,7 @@ public struct RepositoryWriter: Sendable {
       }
     }
     store.remove()
-    try name(Set(files.filter(\.wasNamed).map { Data($0.path.utf8) }), in: directory)
+    name(Set(files.filter(\.wasNamed).map { Data($0.path.utf8) }), in: directory)
   }
 
   func isNothing(at path: Data, in directory: OwnedDirectory) -> Bool {
