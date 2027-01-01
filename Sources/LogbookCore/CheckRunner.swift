@@ -79,13 +79,13 @@ public final class CheckOutput: @unchecked Sendable {
   }
 
   static func plain(_ text: String) -> String {
-    // Most output has neither.
-    guard text.unicodeScalars.contains(where: { $0 == "\u{1B}" || $0 == "\r" }) else { return text }
+    // Most output has none of them. A message can’t carry a NUL.
+    guard text.unicodeScalars.contains(where: { $0 == "\u{1B}" || $0 == "\r" || $0 == "\0" }) else { return text }
     // Colors and movements of the cursor, and then titles of the window.
     let sequences = #/\x{1B}(?:\[[0-?]*[ -\/]*[@-~]|\][^\x{07}\x{1B}]*(?:\x{07}|\x{1B}\\)|[@-Z\\^_])/#
-    return text.replacing("\r\n", with: "\n").replacing(sequences, with: "").split(separator: "\n", omittingEmptySubsequences: false).map {
-      line in line.split(separator: "\r").last ?? line
-    }.joined(separator: "\n")
+    return text.replacing("\r\n", with: "\n").replacing("\0", with: "").replacing(sequences, with: "").split(
+      separator: "\n", omittingEmptySubsequences: false
+    ).map { line in line.split(separator: "\r").last ?? line }.joined(separator: "\n")
   }
 }
 

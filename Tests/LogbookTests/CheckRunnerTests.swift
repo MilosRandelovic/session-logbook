@@ -109,5 +109,6 @@ final class CheckRunnerTests: XCTestCase {
     XCTAssertEqual(
       CheckOutput.plain("\(escape)[1;31merror:\(escape)[0m a\r\n10%\r50%\r100%\n\(escape)]0;title\u{7}b\r\n\n"), "error: a\n100%\nb\n\n")
     XCTAssertEqual(CheckOutput.plain("a [1;31m b"), "a [1;31m b")
+    XCTAssertEqual(CheckOutput.plain("a\0b"), "ab", "No message could carry it")
   }
 }
