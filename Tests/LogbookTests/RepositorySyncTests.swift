@@ -276,6 +276,17 @@ final class RepositorySyncTests: XCTestCase {
     assertRefuses("You have unstaged changes", try merge("side", by: .rebase))
   }
 
+  func testARebaseThatStopsForAnotherReasonSaysWhich() throws {
+    try makeBranches()
+    let before = try fixture.hash("HEAD")
+    try git("config", "commit.gpgsign", "true")
+    try git("config", "gpg.program", "false")
+    assertRefuses("gpg failed to sign the data", try merge("side", by: .rebase))
+    XCTAssertEqual(try fixture.hash("HEAD"), before)
+    XCTAssertEqual(try git("branch", "--show-current"), "main")
+    XCTAssertNil(try unfinished())
+  }
+
   func testSquashingStagesEverythingWithAMessage() throws {
     try makeBranches()
     guard case .staged(let change, let message) = try merge("side", by: .squash) else { return XCTFail("Nothing was staged") }
@@ -641,6 +652,26 @@ final class RepositorySyncTests: XCTestCase {
     try writer.cancel(try XCTUnwrap(unfinished()), at: place.path, in: place.workspaces)
     XCTAssertEqual(try status(), [])
     XCTAssertNil(try unfinished())
+  }
+
+  func testAConflictIsNotSolvedThroughALink() throws {
+    try fixture.write("before\n", to: "folder/file")
+    try fixture.commit("Before")
+    try git("branch", "side")
+    for branch in ["side", "main"] {
+      try git("switch", "--quiet", branch)
+      try fixture.write("\(branch)\n", to: "folder/file")
+      try fixture.commit(branch)
+    }
+    XCTAssertEqual(try merge("side"), .conflicts)
+    let part = try XCTUnwrap(parts("folder/file").first)
+    let (folder, outside) = (fixture.repository.appendingPathComponent("folder"), fixture.root.appendingPathComponent("outside"))
+    try FileManager.default.moveItem(at: folder, to: outside)
+    let marked = try Data(contentsOf: outside.appendingPathComponent("file"))
+    try FileManager.default.createSymbolicLink(at: folder, withDestinationURL: outside)
+    XCTAssertThrowsError(try writer.solve(part, with: .ours, in: file("folder/file"), at: place.path, in: place.workspaces))
+    XCTAssertThrowsError(try writer.choose(.ours, for: file("folder/file"), at: place.path, in: place.workspaces))
+    XCTAssertEqual(try Data(contentsOf: outside.appendingPathComponent("file")), marked)
   }
 
   func testUndoingASolvedConflictKeepsWhatWasWrittenSince() throws {
