@@ -15,7 +15,6 @@ struct SearchPanel: View {
   var body: some View {
     let results = SearchResults(search, repositories: model.repositories, workspaces: model.workspaces, at: model.activityEvaluationDate)
     let items = results.items
-    let index = pickedIndex(in: items)
     GeometryReader { window in
       ZStack(alignment: .top) {
         Color.black.opacity(0.1).contentShape(Rectangle()).onTapGesture(perform: close).accessibilityHidden(true)
@@ -23,21 +22,22 @@ struct SearchPanel: View {
           HStack(spacing: 10) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
             TextField("Search", text: $search).textFieldStyle(.plain).focused($isFocused).onSubmit {
-              if items.indices.contains(index) { choose(items[index].target) }
+              if let item = pickedItem(in: items) { choose(item.target) }
             }.onKeyPress(keys: [.upArrow, .downArrow]) { press in
-              // A key that repeats can come again before the view was updated.
-              let next = pickedIndex(in: items) + (press.key == .downArrow ? 1 : -1)
-              if items.indices.contains(next) { picked = (search, items[next].id) }
+              // A key can come again before the view was updated, so this asks for what is picked by now.
+              if let next = items.map(\.id).neighbour(of: pickedItem(in: items)?.id, isBelow: press.key == .downArrow) {
+                picked = (search, next)
+              }
               return .handled
             }.accessibilityIdentifier("window-search")
             Text("Esc to close").font(.callout).foregroundStyle(.secondary)
           }.font(.title3).padding(.horizontal, 16).frame(height: 50)
           Divider()
-          if items.isEmpty {
-            Text("Nothing Found").foregroundStyle(.secondary).frame(maxWidth: .infinity).frame(height: 70)
-          } else {
-            list(of: results, picked: items[index].id).frame(maxHeight: max(120, window.size.height - Self.top - 90)).fixedSize(
+          if let item = pickedItem(in: items) {
+            list(of: results, picked: item.id).frame(maxHeight: max(120, window.size.height - Self.top - 90)).fixedSize(
               horizontal: false, vertical: true)
+          } else {
+            Text("Nothing Found").foregroundStyle(.secondary).frame(maxWidth: .infinity).frame(height: 70)
           }
         }.frame(width: 640).background(Color.detailBackground, in: RoundedRectangle(cornerRadius: 14)).clipShape(
           RoundedRectangle(cornerRadius: 14)
@@ -48,8 +48,8 @@ struct SearchPanel: View {
     }.onExitCommand(perform: close).onAppear { isFocused = true }
   }
 
-  private func pickedIndex(in items: [SearchResults.Item]) -> Int {
-    items.firstIndex { $0.id == picked?.item && search == picked?.search } ?? 0
+  private func pickedItem(in items: [SearchResults.Item]) -> SearchResults.Item? {
+    items.first { $0.id == picked?.item && search == picked?.search } ?? items.first
   }
 
   private func list(of results: SearchResults, picked: SearchResults.Item.ID) -> some View {

@@ -29,17 +29,16 @@ struct RepositoriesView: View {
     }
   }
 
-  private var chosen: RepositoryEntry? { model.repositories.first { $0.id == browser.subject?.repository } }
-
   var body: some View {
+    let shown = browser.shownSubject(in: model.repositories)
+    let chosen = model.repositories.first { $0.id == shown?.repository }
     SidebarLayout(preferences: preferences) {
       RepositorySidebar(model: model, browser: browser, state: sidebarState, open: open)
     } detail: {
       if let chosen {
         RepositoryDetailView(
           model: model, browser: browser, preferences: preferences, repository: chosen,
-          checkout: chosen.checkouts.first { $0.id == browser.subject?.place } ?? chosen.main,
-          open: { open(chosen, browser.subject?.place ?? chosen.path) })
+          checkout: chosen.checkouts.first { $0.id == shown?.place }, open: { open(chosen, shown?.place ?? chosen.path) })
       } else {
         ContentUnavailableView(
           "No Repository Selected", systemImage: "folder", description: Text("Choose a repository to see its changes and history."))

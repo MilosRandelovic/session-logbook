@@ -14,6 +14,7 @@ struct ChangesView: View {
   let revision: Int
   let date: Date
   let preferences: UserDefaults
+  @FocusState private var isListFocused: Bool
 
   private struct ContentsKey: Equatable {
     let source: ChangesBrowser.Source?
@@ -65,18 +66,29 @@ struct ChangesView: View {
     if let failure = browser.contents.failure(for: source) {
       ContentUnavailableView("Couldn’t Be Read", systemImage: "exclamationmark.triangle", description: Text(failure))
     } else if let contents {
-      ScrollView {
-        LazyVStack(alignment: .leading, spacing: 1) {
-          if let commit = contents.commit {
-            CommitMessage(commit: commit, date: date)
-          } else {
-            listHeading(heading, contents.files.count == 1 ? "1 file" : "\(contents.files.count) files")
+      ScrollViewReader { proxy in
+        ScrollView {
+          LazyVStack(alignment: .leading, spacing: 1) {
+            if let commit = contents.commit {
+              CommitMessage(commit: commit, date: date)
+            } else {
+              listHeading(heading, contents.files.count == 1 ? "1 file" : "\(contents.files.count) files")
+            }
+            ForEach(contents.files) { file in
+              ChangedFileRow(file: file, isSelected: browser.file?.id == file.id) {
+                isListFocused = true
+                browser.pickedFile = file.id
+              }
+            }
+            if let comparison = contents.comparison, comparison.ahead > 0 { commits(of: comparison) }
+          }.padding(8)
+        }.focusable().focusEffectDisabled().focused($isListFocused).onMoveCommand { direction in
+          guard let isDown = direction.isDown, let next = contents.files.map(\.id).neighbour(of: browser.file?.id, isBelow: isDown) else {
+            return
           }
-          ForEach(contents.files) { file in
-            ChangedFileRow(file: file, isSelected: browser.file?.id == file.id) { browser.pickedFile = file.id }
-          }
-          if let comparison = contents.comparison, comparison.ahead > 0 { commits(of: comparison) }
-        }.padding(8)
+          browser.pickedFile = next
+          proxy.scrollTo(next)
+        }
       }
     } else {
       Color.clear

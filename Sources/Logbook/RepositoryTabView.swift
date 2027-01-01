@@ -124,8 +124,9 @@ private struct RepositoryTabSidebar: View {
             LazyVStack(alignment: .leading, spacing: 1) { ForEach(outline.sections) { section($0, of: outline, selection: selection) } }
               .padding(.horizontal, 8).padding(.bottom, 10)
           }.focusable().focusEffectDisabled().focused($isListFocused).onMoveCommand { direction in
-            guard direction == .up || direction == .down,
-              let next = outline.neighbour(of: selection, isBelow: direction == .down, toggled: toggled)
+            // A key can come again before the view was updated, so this asks for what is picked by now.
+            guard let isDown = direction.isDown,
+              let next = outline.neighbour(of: tab.selection(in: repository), isBelow: isDown, toggled: toggled)
             else { return }
             tab.show(next, in: repository)
             proxy.scrollTo(next)

@@ -92,8 +92,6 @@ struct RepositoryOutline: Equatable {
 
   /// The item above or below another one, among those that can be seen.
   func neighbour(of item: Item?, isBelow: Bool, toggled: Set<String>) -> Item? {
-    let items = sections.filter { isExpanded($0, toggled: toggled) }.flatMap(\.rows).map(\.id)
-    guard let item, let index = items.firstIndex(of: item) else { return isBelow ? items.first : items.last }
-    return items[min(max(0, index + (isBelow ? 1 : -1)), items.count - 1)]
+    sections.filter { isExpanded($0, toggled: toggled) }.flatMap(\.rows).map(\.id).neighbour(of: item, isBelow: isBelow)
   }
 }

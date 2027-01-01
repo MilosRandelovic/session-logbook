@@ -129,6 +129,15 @@ import XCTest
   }
 
   func press(_ key: Key) { send(key.characters, keyCode: key.rawValue) }
+
+  /// Presses a key again when it did nothing, because a list gets the keyboard only some time after a click in it.
+  func press(_ key: Key, until isDone: @MainActor () -> Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
+    for _ in 1...20 where !isDone() {
+      press(key)
+      for _ in 1...50 where !isDone() { try await Task.sleep(for: .milliseconds(20)) }
+    }
+    XCTAssertTrue(isDone(), file: file, line: line)
+  }
   func type(_ text: String) { for character in text { send(String(character), keyCode: 0) } }
 
   private func send(_ characters: String, keyCode: UInt16) {

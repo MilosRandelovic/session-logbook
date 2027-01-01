@@ -21,7 +21,7 @@ struct HistoryView: View {
   var body: some View {
     let subject = RepositoryBrowser.historySubject(of: place, in: repository)
     let table = browser.history.value(for: subject).map { HistoryTable(history: $0, of: place, in: repository) }
-    let row = table.flatMap { table in table.rows.first { $0.id == browser.pickedRow } ?? table.initialRow(for: place) }
+    let row = table.flatMap(picked)
     SplitLayout(axis: .vertical, name: "history", initialLength: 340, range: 140...1_200, preferences: preferences) {
       Group {
         if let failure = browser.history.failure(for: subject) {
@@ -31,7 +31,7 @@ struct HistoryView: View {
         } else if let table {
           HistoryRows(
             table: table, selection: row?.id, showsCheckouts: !repository.worktrees.isEmpty, date: date, select: { browser.pickedRow = $0 },
-            showMore: browser.showMoreHistory)
+            move: { move(isDown: $0, in: table) }, showMore: browser.showMoreHistory)
         } else {
           Color.clear
         }
@@ -41,6 +41,17 @@ struct HistoryView: View {
     }.task(
       id: HistoryKey(repository: repository.id, tips: repository.historyTips(of: place), limit: browser.historyLimit, revision: revision)
     ) { await browser.loadHistory(of: place, in: repository, workspaces: workspaces) }
+  }
+
+  private func picked(in table: HistoryTable) -> HistoryTable.Row? {
+    table.rows.first { $0.id == browser.pickedRow } ?? table.initialRow(for: place)
+  }
+
+  /// A key can come again before the view was updated, so this asks for what is picked by now.
+  private func move(isDown: Bool, in table: HistoryTable) -> HistoryTable.Row.ID? {
+    guard let next = table.rows.map(\.id).neighbour(of: picked(in: table)?.id, isBelow: isDown) else { return nil }
+    browser.pickedRow = next
+    return next
   }
 
   private func changes(of row: HistoryTable.Row?) -> some View {
@@ -63,6 +74,8 @@ private struct HistoryRows: View {
   let showsCheckouts: Bool
   let date: Date
   let select: (_ row: HistoryTable.Row.ID) -> Void
+  /// Gives the row it moved to.
+  let move: (_ isDown: Bool) -> HistoryTable.Row.ID?
   let showMore: () -> Void
   @FocusState private var isFocused: Bool
 
@@ -94,11 +107,7 @@ private struct HistoryRows: View {
             }
           }
         }.focusable().focusEffectDisabled().focused($isFocused).onMoveCommand { direction in
-          guard let index = table.rows.firstIndex(where: { $0.id == selection }) else { return }
-          let next = direction == .up ? index - 1 : direction == .down ? index + 1 : index
-          guard table.rows.indices.contains(next) else { return }
-          select(table.rows[next].id)
-          proxy.scrollTo(table.rows[next].id)
+          if let isDown = direction.isDown, let next = move(isDown) { proxy.scrollTo(next) }
         }.onChange(of: table.rows.first?.id, initial: true) { if let selection { proxy.scrollTo(selection, anchor: .center) } }
       }
     }
@@ -106,6 +115,10 @@ private struct HistoryRows: View {
 
   private func rowView(_ row: HistoryTable.Row, graph: CommitGraph.Row) -> some View {
     let isSelected = row.id == selection
+    let pick = {
+      isFocused = true
+      select(row.id)
+    }
     return columns {
       CommitGraphView(row: graph, isCommitted: row.isCommitted)
     } description: {
@@ -118,12 +131,10 @@ private struct HistoryRows: View {
       if case .commit(let commit, _) = row { Text(commit.id.prefix(7)).font(.callout.monospaced()) }
     }.lineLimit(1).frame(height: CommitGraphView.rowHeight).foregroundStyle(
       isSelected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.primary)
-    ).background(isSelected ? Color.accentColor.opacity(0.16) : .clear).contentShape(Rectangle()).onTapGesture {
-      isFocused = true
-      select(row.id)
-    }.accessibilityElement(children: .ignore).accessibilityLabel(row.spokenText).accessibilityAddTraits(
-      isSelected ? [.isButton, .isSelected] : .isButton
-    ).accessibilityAction { select(row.id) }.accessibilityIdentifier("history-\(row.id)")
+    ).background(isSelected ? Color.accentColor.opacity(0.16) : .clear).contentShape(Rectangle()).onTapGesture(perform: pick)
+      .accessibilityElement(children: .ignore).accessibilityLabel(row.spokenText).accessibilityAddTraits(
+        isSelected ? [.isButton, .isSelected] : .isButton
+      ).accessibilityAction { pick() }.accessibilityIdentifier("history-\(row.id)")
   }
 
   @ViewBuilder private func description(_ row: HistoryTable.Row) -> some View {

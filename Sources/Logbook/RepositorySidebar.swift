@@ -113,7 +113,8 @@ struct RepositorySidebar: View {
   }
 
   private func rows(of list: RepositoryList) -> some View {
-    ScrollViewReader { proxy in
+    let shown = browser.shownSubject(in: model.repositories)
+    return ScrollViewReader { proxy in
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 1) {
           ForEach(list.sections) { section in
@@ -122,15 +123,21 @@ struct RepositorySidebar: View {
               section: section, isExpanded: !isCollapsed, hasIssues: hasIssues(section.workspace), isScanning: model.isDiscovering,
               showsScanDetails: $showsScanDetails, toggle: { state.toggle(workspace: section.workspace) }, rescan: model.reloadScan)
             if !isCollapsed {
-              ForEach(section.rows) { row in repositoryRows(row) }
+              ForEach(section.rows) { row in repositoryRows(row, shown: shown) }
               if !section.unlisted.isEmpty { unlistedRows(section.unlisted) }
             }
           }
         }.padding(.horizontal, 8).padding(.bottom, 10)
       }.focusable().focusEffectDisabled().focused($isListFocused).onMoveCommand { direction in
-        guard let target = neighbour(of: browser.subject, direction, in: list) else { return }
-        browser.show(target.checkout, of: target.repository)
-        proxy.scrollTo(rowID(target.repository, target.checkout))
+        // A key can come again before the view was updated, so this asks for what is picked by now. So does Return.
+        let shown = browser.shownSubject(in: model.repositories)
+        guard let isDown = direction.isDown, let next = visibleRows(of: list).neighbour(of: shown, isBelow: isDown) else { return }
+        act(on: next) { browser.show($1, of: $0) }
+        proxy.scrollTo(next)
+      }.onKeyPress(.return) {
+        guard let shown = browser.shownSubject(in: model.repositories) else { return .ignored }
+        act(on: shown, open)
+        return .handled
       }.popover(isPresented: $showsScanDetails) {
         ScanDiagnosticsView(issues: model.currentScanIssues, workspaces: model.workspaces) {
           showsScanDetails = false
@@ -140,17 +147,20 @@ struct RepositorySidebar: View {
     }
   }
 
-  private func rowID(_ repository: RepositoryEntry, _ checkout: String) -> String { repository.id + "\n" + checkout }
+  private func act(on row: RepositoryBrowser.Subject, _ action: (_ repository: RepositoryEntry, _ checkout: String) -> Void) {
+    guard let repository = model.repositories.first(where: { $0.id == row.repository }), let checkout = row.place else { return }
+    action(repository, checkout)
+  }
 
-  @ViewBuilder private func repositoryRows(_ row: RepositoryList.Row) -> some View {
+  @ViewBuilder private func repositoryRows(_ row: RepositoryList.Row, shown: RepositoryBrowser.Subject?) -> some View {
     let repository = row.repository
+    let main = RepositoryBrowser.Subject(repository: repository.id, place: repository.path)
     let isCollapsed = state.collapsedRepositories.contains(repository.id)
     RepositoryRow(
       repository: repository, date: model.activityEvaluationDate, hasWorktrees: !row.worktrees.isEmpty, isExpanded: !isCollapsed,
-      isSelected: browser.subject == .init(repository: repository.id, place: repository.path),
-      toggle: { state.toggle(repository: repository) }, select: { select(repository.path, of: repository) },
+      isSelected: shown == main, toggle: { state.toggle(repository: repository) }, select: { select(repository.path, of: repository) },
       open: { open(repository, repository.path) }
-    ).id(rowID(repository, repository.path)).contextMenu {
+    ).id(main).contextMenu {
       Button("Open in Tab") { open(repository, repository.path) }
       Divider()
       PathActions(path: repository.path)
@@ -160,11 +170,11 @@ struct RepositorySidebar: View {
     }
     if !isCollapsed {
       ForEach(row.worktrees) { worktree in
+        let subject = RepositoryBrowser.Subject(repository: repository.id, place: worktree.id)
         WorktreeRow(
-          worktree: worktree, repository: repository, date: model.activityEvaluationDate,
-          isSelected: browser.subject == .init(repository: repository.id, place: worktree.id),
+          worktree: worktree, repository: repository, date: model.activityEvaluationDate, isSelected: shown == subject,
           select: { select(worktree.id, of: repository) }, open: { open(repository, worktree.id) }
-        ).id(rowID(repository, worktree.id)).contextMenu {
+        ).id(subject).contextMenu {
           Button("Open in Tab") { open(repository, worktree.id) }
           Divider()
           PathActions(path: worktree.id)
@@ -203,18 +213,10 @@ struct RepositorySidebar: View {
     browser.show(checkout, of: repository)
   }
 
-  private func neighbour(of subject: RepositoryBrowser.Subject?, _ direction: MoveCommandDirection, in list: RepositoryList) -> (
-    repository: RepositoryEntry, checkout: String
-  )? {
-    let rows = list.sections.filter { !state.collapsedWorkspaces.contains($0.workspace.path) }.flatMap(\.rows).flatMap { row in
+  private func visibleRows(of list: RepositoryList) -> [RepositoryBrowser.Subject] {
+    list.sections.filter { !state.collapsedWorkspaces.contains($0.workspace.path) }.flatMap(\.rows).flatMap { row in
       let worktrees = state.collapsedRepositories.contains(row.id) ? [] : row.worktrees.map(\.id)
-      return ([row.repository.path] + worktrees).map { (repository: row.repository, checkout: $0) }
-    }
-    let current = rows.firstIndex { subject == .init(repository: $0.repository.id, place: $0.checkout) }
-    switch direction {
-    case .up: return current.map { rows[max(0, $0 - 1)] } ?? rows.last
-    case .down: return current.map { rows[min(rows.count - 1, $0 + 1)] } ?? rows.first
-    default: return nil
+      return ([row.repository.path] + worktrees).map { RepositoryBrowser.Subject(repository: row.id, place: $0) }
     }
   }
 

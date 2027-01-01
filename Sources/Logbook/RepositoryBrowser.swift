@@ -14,7 +14,7 @@ import Observation
     func title(defaultBranch: String?) -> String { self == .comparison ? "Against \(defaultBranch ?? "Default")" : rawValue }
   }
 
-  struct Subject: Equatable, Sendable {
+  struct Subject: Hashable, Sendable {
     let repository: String
     /// What identifies the place. Nil for an answer that is the same in the whole repository.
     var place: String?
@@ -52,6 +52,12 @@ import Observation
     if self.subject?.repository != subject.repository { historyLimit = Self.historyPage }
     self.subject = subject
     pickedRow = nil
+  }
+
+  /// The chosen checkout while it is there, and otherwise the main one. The choice stays, because a checkout can be gone for one scan only.
+  func shownSubject(in repositories: [RepositoryEntry]) -> Subject? {
+    guard let subject, let repository = repositories.first(where: { $0.id == subject.repository }) else { return nil }
+    return repository.checkouts.contains { $0.id == subject.place } ? subject : Subject(repository: repository.id, place: repository.path)
   }
 
   /// Every checkout of a repository has the same history.
