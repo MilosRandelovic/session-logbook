@@ -78,10 +78,10 @@ package struct WorkspaceSettingsView: View {
       Text("Saved in \(model.fileURL.path.abbreviatedPath)").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
       Spacer()
       if model.isEditingCode {
-        Button("Revert") { model.revertCode() }.disabled(!model.hasUnsavedCode)
-        Button("Save") { model.saveCode() }.keyboardShortcut("s", modifiers: .command).disabled(!model.hasUnsavedCode)
-        Button("Back to Form") { model.showForm() }.disabled(model.hasUnsavedCode || model.unreadableText != nil).help(
-          model.unreadableText != nil ? "Correct the file first" : model.hasUnsavedCode ? "Save or revert your changes first" : "")
+        Button("Revert") { model.revertCode() }.disabled(!model.hasUnsavedCode || model.isSavingCode)
+        Button("Save") { model.saveCode() }.keyboardShortcut("s", modifiers: .command).disabled(!model.hasUnsavedCode || model.isSavingCode)
+        Button("Back to Form") { model.showForm() }.disabled(model.hasUnsavedCode || model.isSavingCode || model.unreadableText != nil)
+          .help(model.unreadableText != nil ? "Correct the file first" : model.hasUnsavedCode ? "Save or revert your changes first" : "")
       } else {
         Button {
           model.showCode()
@@ -199,11 +199,11 @@ private struct CommittedField: View {
   let title: String
   let text: String
   let prompt: String
-  let commit: (_ text: String) -> Task<Bool, Never>
+  let commit: (_ text: String) -> Void
   @State private var draft: String
   @FocusState private var isFocused: Bool
 
-  init(_ title: String, text: String, prompt: String = "", commit: @escaping (_ text: String) -> Task<Bool, Never>) {
+  init(_ title: String, text: String, prompt: String = "", commit: @escaping (_ text: String) -> Void) {
     self.title = title
     self.text = text
     self.prompt = prompt
@@ -214,14 +214,15 @@ private struct CommittedField: View {
   var body: some View {
     TextField(title, text: $draft, prompt: Text(prompt)).labelsHidden().textFieldStyle(.roundedBorder).focused($isFocused).onSubmit(save)
       .onChange(of: isFocused) { _, focused in if !focused { save() } }.onChange(of: text) { _, value in
-        // Also over text that was typed since: kept, it would be saved later as the value of whatever the field shows by then.
+        // This also replaces text typed since. The field for a check stands for a position in the list, so after a check is removed, that text
+        // would be saved over the one that took its place.
         draft = value
       }.accessibilityLabel(title)
   }
 
   private func save() {
     let value = draft.trimmingCharacters(in: .whitespaces)
-    if value != text { _ = commit(value) }
+    if value != text { commit(value) }
   }
 }
 
@@ -344,7 +345,7 @@ private struct RepositoryRow: View {
           CommittedField("Check", text: check) { value in
             var checks = repository.checks
             if value.isEmpty { checks.remove(at: index) } else { checks[index] = value }
-            return set(.checks(checks))
+            set(.checks(checks))
           }
           Button {
             set(.checks(repository.checks.filter { $0 != check }))
@@ -358,7 +359,6 @@ private struct RepositoryRow: View {
           CommittedField("New check", text: "", prompt: "make test") { value in
             let change = set(.checks(repository.checks + [value]))
             Task { if await change.value { isAddingCheck = false } }
-            return change
           }
         } else {
           Button("Add a Command") { isAddingCheck = true }

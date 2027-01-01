@@ -96,6 +96,9 @@ import XCTest
     XCTAssertEqual(model.selected?.protectedBranches, ["main", "older"])
     XCTAssertEqual(try configuration.read(), model.document)
     XCTAssertTrue(model.errorMessage?.contains("make your change once more") == true, model.errorMessage ?? "no message")
+    let isMadeAgain = await model.perform(.setWorkspace("a", .protectedBranches(["main", "old"]))).value
+    XCTAssertTrue(isMadeAgain)
+    XCTAssertEqual(try configuration.read()?.configuration.workspaces.first?.protectedBranches, ["main", "old"])
   }
 
   func testWhatTheUserDoesWhileAChangeIsSavedStays() async throws {
@@ -178,7 +181,7 @@ import XCTest
     let second = model.code
     gate.resume.signal()
     let results = await [save.value, repeated.value]
-    XCTAssertEqual(results, [true, true], "Saving the same text twice is not a change made elsewhere")
+    XCTAssertEqual(results, [true, true], "Pressing Save twice is one save")
     XCTAssertEqual(try configuration.readText(), first)
     XCTAssertEqual(model.code, second)
     XCTAssertTrue(model.hasUnsavedCode)
@@ -187,8 +190,9 @@ import XCTest
     XCTAssertEqual(try configuration.readText(), second)
   }
 
-  func testTextTypedAfterARevertDoesNotUndoTheSaveItReverted() async throws {
-    try write("version: 1\nworkspaces:\n  - name: a\n    root: ~/a\n")
+  func testTheCodeViewOnlyTakesTypingWhileItsTextIsSaved() async throws {
+    let original = "version: 1\nworkspaces:\n  - name: a\n    root: ~/a\n"
+    try write(original)
     let (model, gate) = makeWaitingModel()
     defer { gate.resume.signal() }
     model.load()
@@ -197,12 +201,54 @@ import XCTest
     let saved = model.code
     let save = model.saveCode()
     try await waitUntil { gate.didEnter }
+    XCTAssertTrue(model.isSavingCode)
     model.revertCode()
-    model.code += "# typed\n"
+    XCTAssertEqual(model.code, saved)
+    model.code = original
+    model.showForm()
+    XCTAssertTrue(model.isEditingCode)
     gate.resume.signal()
-    let results = await [save.value, model.saveCode().value]
-    XCTAssertEqual(results, [true, false])
+    var isSaved = await save.value
+    XCTAssertTrue(isSaved)
+    XCTAssertFalse(model.isSavingCode)
     XCTAssertEqual(try configuration.readText(), saved)
+    XCTAssertEqual(model.code, original, "What the user took out again must not come back")
+    isSaved = await model.saveCode().value
+    XCTAssertTrue(isSaved)
+    XCTAssertEqual(try configuration.readText(), original)
+  }
+
+  func testTextCorrectedWhileASaveOfItFailsCanBeSaved() async throws {
+    try write("version: 1\nworkspaces:\n  - name: a\n    root: \(directory.path)/code\n")
+    let link = directory.appendingPathComponent("link")
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: directory.appendingPathComponent("code"))
+    let (model, gate) = makeWaitingModel()
+    defer { gate.resume.signal() }
+    model.load()
+    model.showCode()
+    model.code += "  - name: b\n    root: \(link.path)\n"
+    let save = model.saveCode()
+    try await waitUntil { gate.didEnter }
+    model.code = model.code.replacingOccurrences(of: link.path, with: "~/b")
+    let corrected = model.code
+    gate.resume.signal()
+    var isSaved = await save.value
+    XCTAssertFalse(isSaved)
+    XCTAssertEqual(model.errorMessage, "“b” uses the same folder as another workspace.")
+    isSaved = await model.saveCode().value
+    XCTAssertTrue(isSaved, model.errorMessage ?? "no message")
+    XCTAssertEqual(try configuration.readText(), corrected)
+  }
+
+  func testTheFirstConfigurationCanBeTypedAsCode() async throws {
+    let model = makeModel()
+    model.load()
+    model.showCode()
+    XCTAssertEqual(model.code, "")
+    model.code = "version: 1\nworkspaces:\n  - name: a\n    root: ~/a\n"
+    let isSaved = await model.saveCode().value
+    XCTAssertTrue(isSaved, model.errorMessage ?? "no message")
+    XCTAssertEqual(try configuration.readText(), model.code)
   }
 
   func testAChangeMadeElsewhereIsLoadedInsteadOfOverwritten() async throws {
@@ -233,13 +279,11 @@ import XCTest
     model.code = "version: 1\nworkspaces:\n  - name: a\n"
     _ = await model.saveCode().value
     XCTAssertEqual(model.errorMessage, "Line 3: “root” is missing.")
-    _ = await model.saveCode().value
-    XCTAssertEqual(model.errorMessage, "Line 3: “root” is missing.", "The file is still what the text was typed on")
     model.load()
     XCTAssertEqual(model.code, "version: 1\nworkspaces:\n  - name: a\n", "Returning to the window keeps unsaved text")
     model.code += "    root: ~/a\n"
     _ = await model.saveCode().value
-    XCTAssertNil(model.errorMessage)
+    XCTAssertNil(model.errorMessage, "The file is still what the text was typed on")
     model.showForm()
     XCTAssertFalse(model.isEditingCode)
     XCTAssertEqual(model.selected?.root, "~/a")
@@ -343,11 +387,12 @@ import XCTest
     check.selectText(nil)
     let editor = try XCTUnwrap(check.currentEditor() as? NSTextView)
     editor.insertText("half", replacementRange: editor.selectedRange())
+    XCTAssertNotNil(field("half"))
     try await press("Remove check make test")
     // The model follows the file, and the next change is made to what the model shows.
     try await waitUntil { model.selected?.repositories.last?.checks == ["make lint"] }
-    try await waitUntil { field("make lint") != nil }
-    XCTAssertNil(field("half"), "Text typed for a check that was removed must not be saved as the one that took its place")
+    // Text typed for a check that was removed must not be saved as the one that took its place.
+    try await waitUntil { field("half") == nil }
     panel.makeFirstResponder(nil)
     try await press("Stop protecting old")
     try await waitUntil { model.selected?.protectedBranches == ["main"] }

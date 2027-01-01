@@ -16,10 +16,12 @@ import Observation
   private(set) var isFindingRepositories = false
   @ObservationIgnored private var lastChange: Task<Bool, Never>?
   @ObservationIgnored private var pendingEdit: (edit: ConfigurationEdit, change: Task<Bool, Never>)?
+  private var codeSave: Task<Bool, Never>?
   var selectedName: String?
   var isEditingCode = false
   var code = ""
-  /// What the text in the code view was typed on top of: the file as it was then, or text handed over to be saved. Nil when there was no file.
+  /// What the file must still hold when the text in the code view is saved: the text it was typed on top of. After a save was refused because the
+  /// file changed, it is the file as it is then, so that saving again replaces that change. Nil when there was no file.
   @ObservationIgnored private var codeBase: String?
 
   package init(
@@ -38,6 +40,7 @@ import Observation
   private var fileText: String? { unreadableText ?? document?.text }
   var savedText: String { fileText ?? "" }
   var hasUnsavedCode: Bool { isEditingCode && code != savedText }
+  var isSavingCode: Bool { codeSave != nil }
 
   func load() {
     // A half-written edit in the code view outlives a switch to another window and back.
@@ -46,9 +49,9 @@ import Observation
     readFile()
   }
 
-  /// Opens the code view for a file that can’t be read as a configuration, with the reason in `errorMessage`.
+  /// Shows the file as it is now. One that can’t be read as a configuration opens in the code view, with the reason in `errorMessage`.
   private func readFile() {
-    updating {
+    keepingTypedCode {
       do {
         document = try configuration.read()
         unreadableText = nil
@@ -62,7 +65,7 @@ import Observation
   }
 
   /// Text typed in the code view stays when the file changes under it, and so does `codeBase`, so saving that text doesn’t undo the change.
-  private func updating(_ update: () -> Void) {
+  private func keepingTypedCode(_ update: () -> Void) {
     let isTyped = hasUnsavedCode
     update()
     if !isTyped { showSavedCode() }
@@ -98,10 +101,17 @@ import Observation
     let change = inTurn { [self, document] in
       defer { if pendingEdit?.edit == edit { pendingEdit = nil } }
       do {
-        finish(
-          try await ownedBackgroundTask { [store, configuration] in try configuration.edit(edit, of: document, for: store) }, after: edit)
+        let saved = try await ownedBackgroundTask { [store, configuration] in try configuration.edit(edit, of: document, for: store) }
+        keepingTypedCode { show(saved) }
+        switch edit {
+        case .addWorkspace(let workspace): selectedName = workspace.name
+        case .setWorkspace(let name, .name(let newName)) where selectedName == name: selectedName = newName
+        default: break
+        }
         return true
       } catch {
+        // Without the line, which counts in the edited text the user never sees. Set before the file is read again, because a file that can’t be
+        // read has a reason of its own, and that is the one to correct.
         errorMessage = (error as? ConfigurationError)?.message ?? error.localizedDescription
         readFile()
         return false
@@ -111,28 +121,27 @@ import Observation
     return change
   }
 
+  /// One at a time, and without Revert or Back to Form meanwhile, so that the code view then holds the saved text or what the user typed on top of
+  /// it. `codeBase` moves only once the text is in the file: when this fails, the text still stands on what the file held before.
   @discardableResult func saveCode() -> Task<Bool, Never> {
+    if let codeSave { return codeSave }
     let (saving, base) = (code, codeBase)
-    // More text typed while this is being saved is typed on top of it.
-    codeBase = saving
-    return inTurn { [self] in
-      // Save was pressed twice, and the first time saved this text.
-      guard saving != savedText else { return true }
+    let save = inTurn { [self] in
+      defer { codeSave = nil }
       do {
-        let saved = try await ownedBackgroundTask { [store, configuration] in try configuration.save(saving, replacing: base, for: store) }
-        finish(saved)
+        show(try await ownedBackgroundTask { [store, configuration] in try configuration.save(saving, replacing: base, for: store) })
+        codeBase = saving
         return true
       } catch let error as ConfigurationError where error == .fileChanged {
         readFile()
         codeBase = fileText
         errorMessage =
           "The file changed in the meantime, so your text isn’t saved yet. Save again to replace that change, or Revert to load it."
-      } catch {
-        if codeBase == saving { codeBase = base }
-        errorMessage = error.localizedDescription
-      }
+      } catch { errorMessage = error.localizedDescription }
       return false
     }
+    codeSave = save
+    return save
   }
 
   /// Saving waits for the store, which another process can hold, so it happens in the background. Changes follow each other, so that the
@@ -149,28 +158,22 @@ import Observation
   }
 
   /// Shows what was saved and lets the app load it.
-  private func finish(_ saved: ConfigurationStore.Document, after edit: ConfigurationEdit? = nil) {
-    updating {
-      document = saved
-      unreadableText = nil
-    }
+  private func show(_ saved: ConfigurationStore.Document) {
+    document = saved
+    unreadableText = nil
     errorMessage = nil
-    switch edit {
-    case .addWorkspace(let workspace): selectedName = workspace.name
-    case .setWorkspace(let name, .name(let newName)) where selectedName == name: selectedName = newName
-    default: break
-    }
     updateMissingRepositories()
     Task { await changed() }
   }
 
   func revertCode() {
+    guard !isSavingCode else { return }
     showSavedCode()
     load()
   }
 
   func showForm() {
-    guard unreadableText == nil, !hasUnsavedCode else { return }
+    guard unreadableText == nil, !hasUnsavedCode, !isSavingCode else { return }
     isEditingCode = false
   }
 
