@@ -19,16 +19,21 @@ public enum PullOutcome: Equatable, Sendable {
 
 /// What is exchanged with remotes.
 extension RepositoryWriter {
-  /// Finds out what is new on every remote, and forgets the branches that are gone there.
+  /// Finds out what is new on every remote, and forgets the branches that are gone there. Tags are only ever added.
   public func fetch(at path: String, in workspaces: [WorkspaceRoot]) throws {
-    _ = try write(path, in: workspaces) { directory in try git(["fetch", "--quiet", "--all", "--prune"], at: directory) }
+    try write(path, in: workspaces) { directory in
+      // The user can have Git delete the tags that no remote has, among them those that are still to be pushed.
+      try git(["fetch", "--quiet", "--all", "--prune", "--no-prune-tags"], at: directory)
+      try fetchTags(at: directory)
+    }
   }
 
   /// Takes over the newer commits of the branch that the checked out one follows, unless they have to be merged.
   public func pull(at path: String, in workspaces: [WorkspaceRoot]) throws -> PullOutcome {
     try write(path, in: workspaces) { directory in
       let (branch, upstream) = try followed(at: directory)
-      try git(["fetch", "--quiet", "--prune", upstream.remote], at: directory)
+      try git(["fetch", "--quiet", "--prune", "--no-prune-tags", upstream.remote], at: directory)
+      if try reader.mainRemote(at: directory)?.name == upstream.remote { try fetchTags(at: directory) }
       guard let tip = try resolve("@{upstream}", at: directory) else {
         throw LogbookError.invalid("\(upstream.name) no longer exists on \(upstream.remote).")
       }
@@ -46,7 +51,8 @@ extension RepositoryWriter {
   }
 
   /// Sends the commits of a branch to the one of the same name that it follows, or to a new one that it then follows. It can’t be undone, so
-  /// it only does so while that branch is the one that is checked out.
+  /// it only does so while that branch is the one that is checked out. Tags stay here, even when the user has Git send them along: each can
+  /// set something off on the remote, so a push of a branch has to leave them out.
   public func push(_ name: String, publishing: Bool = false, at path: String, in workspaces: [WorkspaceRoot]) throws {
     try write(path, in: workspaces) { directory in
       try refuseBranch(otherThan: name, at: directory)
@@ -62,7 +68,7 @@ extension RepositoryWriter {
         }
         (destination, arguments) = (upstream.name, [upstream.remote, "\(branch):\(upstream.reference)"])
       }
-      let result = try run(["push", "--porcelain"] + arguments, at: directory)
+      let result = try run(["push", "--porcelain", "--no-follow-tags"] + arguments, at: directory)
       guard result.status != 0 else { return }
       // One line for the branch: its flag, its two names and what became of it.
       let isRejected = result.standardOutput.split(separator: UInt8(ascii: "\n")).contains {

@@ -175,7 +175,7 @@ Nothing asks before it discards something, because it can be undone. What Git ig
 
 ### Pull, push and merge
 
-The buttons beside the name of a checkout exchange its commits. **Pull** takes what the branch's upstream has, **Push** sends your commits, and **Publish** does so for a branch that isn't on a remote yet. That includes a branch that follows one of another name, which usually is the one it was made from. Both send only the branch you see, and refuse when another one is checked out by then. **Update** is for a branch that isn't published: it fetches, and then shows how the default branch would be merged into it. **Fetch** only looks at what the remotes have. Logbook never forces a push. When both sides have new commits, **Pull** shows how the two would be merged before it does anything. Logbook doesn't put your changes aside for a merge or a rebase, also when Git's `merge.autoStash` or `rebase.autoStash` is set, and refuses when they would be in the way.
+The buttons beside the name of a checkout exchange its commits. **Pull** takes what the branch's upstream has, **Push** sends your commits, and **Publish** does so for a branch that isn't on a remote yet. That includes a branch that follows one of another name, which usually is the one it was made from. Both send only the branch you see, and refuse when another one is checked out by then. **Update** is for a branch that isn't published: it fetches, and then shows how the default branch would be merged into it. **Fetch** only looks at what the remotes have. Both **Fetch** and **Pull** also get the [tags](#tags) that are missing here. Logbook never forces a push. When both sides have new commits, **Pull** shows how the two would be merged before it does anything. Logbook doesn't put your changes aside for a merge or a rebase, also when Git's `merge.autoStash` or `rebase.autoStash` is set, and refuses when they would be in the way.
 
 **Merge** merges another branch into the one that is checked out, rebases onto it, or stages its changes as one. The sheet first tries the merge without touching your files, and names the files that would conflict. It also says when the branch it merges into is protected. A rebase isn't started when it would conflict, and one that stops at a conflict all the same is cancelled, which leaves the branch as it was.
 
@@ -201,6 +201,18 @@ A checkout has **Checks** when the configuration file lists some for its reposit
 
 **Stash** puts all uncommitted changes of a checkout aside, new files included. The stashes of a repository are in the sidebar of its tab, where each can be applied to the checkout you looked at last, and deleted. A deleted stash can be brought back with **Undo**, but not one that went with **Apply and Delete**.
 
+### Tags
+
+A fetch gets every tag that the main remote has and your repository doesn't, which is `origin` or the first remote of a repository without an `origin`. It never changes or deletes a tag that is here, and doesn't fail because one was moved on the remote. A repository that Git is set to fetch without tags (`tagOpt = --no-tags`) gets none, and a shallow clone isn't made deeper for them.
+
+From the first fetch on, Logbook says how your tags differ from those on the remote. That is as old as the last fetch.
+
+- **Only here**: the remote doesn't have the tag.
+- **Moved on origin**: the remote has another tag by this name. Both commits are shown.
+- **Deleted on origin**: the remote had the tag at an earlier fetch.
+
+Pushing a branch never sends tags along, also when Git's `push.followTags` is set.
+
 ### Search
 
 Press ⌘K, or **Search** at the top right, to find what the last scan saw: worktrees, branches with work that isn't on the default branch, repositories, and the sessions in them. The words can come from a name and from what it is in, in any order: the workspace for a repository, and the repository for everything else. Each section shows its best five. Return opens the picked result in its repository's tab. The search also runs commands, such as **Rescan Workspaces**.
@@ -225,7 +237,7 @@ The sidebar lists what is in the repository, and the field above it searches all
 - **Checkouts**: the main checkout and the linked worktrees.
 - **Sessions**: the sessions with a claim in the repository, and for a month those that have finished. Select one to see its summary, where it works and when it last did something. **Show Its Worktree** goes to the checkout it works in, and **Message…** writes to the session.
 - **Branches**, and a section for each remote with its branches. A branch that is checked out in a worktree shows that worktree.
-- **Stashes** and **Tags**, each with the files it changed.
+- **Stashes** and **[Tags](#tags)**, each with the files it changed. The tags that aren't as they are on the remote come first, and the heading says how many those are.
 
 The details of a checkout are those of the **Repositories** tab, with **Against main** also for the main checkout, as the branches are in the sidebar. A branch that isn't checked out has its own history and this comparison.
 

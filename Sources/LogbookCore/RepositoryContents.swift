@@ -201,24 +201,6 @@ public struct Stash: Identifiable, Hashable, Sendable {
   }
 }
 
-/// A tag on a commit.
-public struct Tag: Identifiable, Equatable, Sendable {
-  public let name: String
-  public let commit: String
-  /// The message of the tag, or of the commit when the tag has none.
-  public let subject: String
-  public let createdAt: Date?
-
-  public var id: String { name }
-
-  public init(name: String, commit: String, subject: String, createdAt: Date? = nil) {
-    self.name = name
-    self.commit = commit
-    self.subject = subject
-    self.createdAt = createdAt
-  }
-}
-
 /// What a commit has changed since it left the default branch, here or on the remote.
 public struct Comparison: Equatable, Sendable {
   /// The last commit both have.

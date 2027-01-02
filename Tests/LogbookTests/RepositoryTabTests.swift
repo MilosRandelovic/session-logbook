@@ -63,6 +63,15 @@ final class RepositoryOutlineTests: XCTestCase {
     XCTAssertEqual(rows(RepositoryOutline(repository: repository("app"))), ["Checkouts: main side"])
   }
 
+  func testTagsThatDifferFromTheRemoteComeFirst() throws {
+    let differences: [(String, Tag.Difference?)] = [("v4", nil), ("v3", .onlyHere), ("v2", nil), ("v1", .deleted)]
+    let tags = differences.map { Tag(name: $0, commit: "t", subject: "", difference: $1) }
+    let section = { try XCTUnwrap(RepositoryOutline(repository: repository("app"), tags: tags, search: $0).sections.last) }
+    XCTAssertEqual(try section("").rows.map(\.title), ["v3", "v1", "v4", "v2"])
+    XCTAssertEqual(try section("").differing, 2)
+    XCTAssertEqual(try section("v1").differing, 1)
+  }
+
   func testARemoteKeepsItsNameWhateverIsInIt() {
     let names = ["team/fork/fix", "team/fork/feature/a", "team/b", "origin/main", "removed/old"]
     let outline = RepositoryOutline(

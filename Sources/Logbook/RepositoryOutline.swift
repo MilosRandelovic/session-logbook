@@ -47,6 +47,9 @@ struct RepositoryOutline: Equatable {
     /// Long lists of what is rarely looked for start folded.
     var startsExpanded = true
     let rows: [Row]
+
+    /// How many tags aren’t as they are on the remote.
+    var differing: Int { rows.count { if case .tag(let tag) = $0 { tag.difference != nil } else { false } } }
   }
 
   /// Those with something in them.
@@ -64,7 +67,9 @@ struct RepositoryOutline: Equatable {
         Section(id: "branches", title: "Branches", rows: branches.filter { !$0.isRemote }.map { .branch($0, title: $0.name) }),
       ] + Self.remotes(branches.filter(\.isRemote), named: repository.status?.remotes ?? []) + [
         Section(id: "stashes", title: "Stashes", rows: stashes.map(Row.stash)),
-        Section(id: "tags", title: "Tags", startsExpanded: false, rows: tags.map(Row.tag)),
+        Section(
+          id: "tags", title: "Tags", startsExpanded: false,
+          rows: (tags.filter { $0.difference != nil } + tags.filter { $0.difference == nil }).map(Row.tag)),
       ]
     self.sections = sections.compactMap { section in
       let rows = search.isEmpty ? section.rows : section.rows.filter { $0.title.localizedStandardContains(search) }

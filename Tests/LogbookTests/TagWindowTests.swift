@@ -1,0 +1,110 @@
+import AppKit
+import XCTest
+
+@testable import Logbook
+@testable import LogbookCore
+
+final class TagTextTests: XCTestCase {
+  private let now = Date(timeIntervalSince1970: 2_000_000_000)
+
+  private func tag(_ difference: Tag.Difference?) -> Tag { Tag(name: "v1", commit: "c", subject: "One", difference: difference) }
+
+  func testSaysHowATagDiffers() {
+    let marks = [.onlyHere, .moved(to: "d"), .deleted, nil].map { tag($0).mark(remote: "origin") }
+    XCTAssertEqual(marks.map { $0?.text }, ["Only here", "Moved on origin", "Deleted on origin", nil])
+    XCTAssertEqual(marks.map { $0?.isWarning }, [false, true, true, nil])
+  }
+
+  func testSaysWhenTheRemoteWasLastAsked() {
+    let note = { (difference: Tag.Difference?, age: TimeInterval) in
+      TagList(tags: [], remote: "origin", checkedAt: self.now.addingTimeInterval(-age)).note(on: self.tag(difference), at: self.now)
+    }
+    XCTAssertEqual(note(.onlyHere, 240), "Only on this Mac. origin didn’t have this tag when you fetched 4 min ago.")
+    XCTAssertEqual(note(.onlyHere, 5), "Only on this Mac. origin didn’t have this tag when you fetched just now.")
+    let day = now.addingTimeInterval(-864_000).formatted(date: .abbreviated, time: .omitted)
+    XCTAssertEqual(note(.onlyHere, 864_000), "Only on this Mac. origin didn’t have this tag when you fetched on \(day).")
+    XCTAssertEqual(note(.deleted, 240), "origin had this tag at an earlier fetch, and no longer does.")
+    XCTAssertNil(note(.moved(to: "d"), 240))
+    XCTAssertNil(note(nil, 240))
+    XCTAssertNil(TagList(tags: []).note(on: tag(.deleted), at: now))
+  }
+}
+
+/// The tags of `app`, whose remote is a folder beside the workspace.
+@MainActor final class TagWindowTests: RepositoryWindowTestCase {
+  private var server: URL { root.deletingLastPathComponent().appendingPathComponent("server.git") }
+
+  override func setUp() async throws {
+    try await super.setUp()
+    let app = root.appendingPathComponent("app")
+    try runGit(["init", "-q", "--bare", server.path], at: root)
+    try runGit(["remote", "add", "origin", server.path], at: app)
+    try runGit(["push", "-q", "--set-upstream", "origin", "main"], at: app)
+  }
+
+  @discardableResult private func git(_ arguments: String..., at path: String? = nil) throws -> String {
+    String(decoding: try fixtureGit(arguments, at: URL(fileURLWithPath: path ?? app)), as: UTF8.self).trimmingCharacters(
+      in: .whitespacesAndNewlines)
+  }
+
+  /// The remote has `old` no longer, and `nightly` on another commit, while `own` and `own-too` never were there.
+  private func makeDifferences() throws {
+    for name in ["same", "old", "nightly"] { try git("tag", name) }
+    try git("push", "-q", "origin", "same", "old", "nightly")
+    try fetch()
+    try git("commit", "-q", "--allow-empty", "-m", "Tonight")
+    try git("push", "-q", "--force", "origin", "HEAD:refs/tags/nightly", ":refs/tags/old")
+    try git("reset", "-q", "--hard", "HEAD~1")
+    for name in ["own", "own-too"] { try git("tag", name) }
+    try fetch()
+  }
+
+  private func fetch() throws { try RepositoryWriter(runtime: fixtureRuntime).fetch(at: app, in: model.workspaces) }
+
+  private func show(showsTags: Bool = true) async throws {
+    await model.rescan()
+    open()
+    tabs.open(try XCTUnwrap(model.repositories.first { $0.path == app }), at: app)
+    if showsTags { try await window.press("section-tags") }
+  }
+
+  private func says(_ text: String, _ name: String) -> Bool { window.text(of: name).contains { $0.contains(text) } }
+
+  func testTagsThatDifferComeFirstWithWhatIsDifferent() async throws {
+    try makeDifferences()
+    try await show(showsTags: false)
+    try await waitUntil { self.says("5, 4 differ, collapsed", "section-tags") }
+    try await window.press("section-tags")
+    try await waitUntil { self.says("Only here", "tag-own") }
+    XCTAssertTrue(says("Moved on origin", "tag-nightly"), window.outline)
+    XCTAssertTrue(says("Deleted on origin", "tag-old"), window.outline)
+    XCTAssertFalse(says("origin", "tag-same"), window.outline)
+    let tags = tabs.repositories[0].outline(of: try XCTUnwrap(model.repositories.first)).sections.last?.rows.map(\.title)
+    XCTAssertEqual(tags?.last, "same")
+    XCTAssertEqual(tags?.count, 5)
+    try await window.press("tag-same")
+    try await waitUntil { self.window.isSelected("tag-same") }
+    XCTAssertNil(window.element("tag-note"))
+  }
+
+  func testAMovedTagIsCompared() async throws {
+    try makeDifferences()
+    let theirs = try git("rev-parse", "nightly", at: server.path)
+    try await show()
+    try await window.press("tag-nightly")
+    try await waitUntil { self.window.outline.contains("Points to another commit than on origin") }
+    try await waitUntil { self.window.outline.contains("Tonight") }
+    XCTAssertTrue(window.outline.contains(theirs.prefix(7)), window.outline)
+    XCTAssertNil(window.element("file-README.md"))
+  }
+
+  func testATagThatOnlyHasAnotherMessageThereIsSaidToBeOnTheSameCommit() async throws {
+    try git("tag", "-a", "-m", "First", "v1")
+    try git("push", "-q", "origin", "v1")
+    try git("tag", "-f", "-a", "-m", "Second", "v1")
+    try fetch()
+    try await show()
+    try await window.press("tag-v1")
+    try await waitUntil { self.window.outline.contains("On the same commit as on origin, but not the same tag") }
+  }
+}

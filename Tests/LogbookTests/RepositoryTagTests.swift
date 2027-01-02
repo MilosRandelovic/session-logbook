@@ -1,0 +1,180 @@
+import Foundation
+import XCTest
+
+@testable import LogbookCore
+
+/// `app` and `other` are two clones of the repository `server`.
+final class RepositoryTagTests: XCTestCase {
+  private var fixture: ReaderFixture!
+  private var other: URL { fixture.root.appendingPathComponent("other") }
+  private var server: URL { fixture.root.appendingPathComponent("server.git") }
+  private var writer: RepositoryWriter { RepositoryWriter(runtime: fixtureRuntime) }
+  private var workspaces: [WorkspaceRoot] { [fixture.workspace] }
+
+  override func setUpWithError() throws {
+    fixture = try ReaderFixture()
+    try runGit(["clone", "--quiet", "--bare", fixture.repository.path, server.path], at: fixture.root)
+    try runGit(["clone", "--quiet", server.path, other.path], at: fixture.root)
+    for (name, value) in [("user.name", "Other"), ("user.email", "other@example.com"), ("commit.gpgsign", "false")] {
+      try runGit(["config", name, value], at: other)
+    }
+    try git("remote", "add", "origin", server.path)
+    try git("fetch", "--quiet")
+    try git("branch", "--quiet", "--set-upstream-to=origin/main")
+  }
+  override func tearDown() { fixture.remove() }
+
+  @discardableResult private func git(_ arguments: String..., at repository: URL? = nil) throws -> String {
+    String(decoding: try fixtureGit(arguments, at: repository ?? fixture.repository), as: UTF8.self).trimmingCharacters(in: .newlines)
+  }
+  /// Somebody else’s commit with a tag, on the server and on no branch of it.
+  @discardableResult private func theirs(_ tag: String, _ message: String = "Theirs") throws -> String {
+    try git("commit", "--quiet", "--allow-empty", "-m", "\(message) for \(tag)", at: other)
+    try git("tag", "--force", tag, at: other)
+    try git("push", "--quiet", "--force", "origin", "refs/tags/" + tag, at: other)
+    return try git("rev-parse", tag, at: other)
+  }
+  private func onServer() throws -> Set<String> { Set(try git("tag", at: server).split(separator: "\n").map(String.init)) }
+
+  private func fetch(with writer: RepositoryWriter? = nil) throws {
+    try (writer ?? self.writer).fetch(at: fixture.repository.path, in: workspaces)
+  }
+  private func list(at path: String? = nil) throws -> TagList {
+    try fixture.reader.tags(at: path ?? fixture.repository.path, in: workspaces)
+  }
+  private func tag(_ name: String) throws -> Tag { try XCTUnwrap(try list().tags.first { $0.name == name }, name) }
+  private func differences() throws -> [String: Tag.Difference] {
+    Dictionary(uniqueKeysWithValues: try list().tags.compactMap { tag in tag.difference.map { (tag.name, $0) } })
+  }
+
+  // MARK: Fetching
+
+  func testFetchingGetsEveryTagThatIsMissing() throws {
+    let apart = try theirs("apart")
+    try git("tag", "--annotate", "--message", "For everybody", "v1", at: other)
+    try git("push", "--quiet", "origin", "v1", at: other)
+    try fetch()
+    XCTAssertEqual(try tag("apart").commit, apart, "It is on no branch")
+    XCTAssertEqual(try tag("v1").subject, "For everybody")
+    XCTAssertEqual(try differences(), [:])
+    XCTAssertEqual(try list().remote, "origin")
+    XCTAssertEqual(try list().checkedAt, fixtureRuntime.now())
+  }
+
+  func testPullingGetsThemAsWell() throws {
+    try theirs("apart")
+    XCTAssertEqual(try writer.pull(at: fixture.repository.path, in: workspaces), .upToDate)
+    XCTAssertNil(try tag("apart").difference)
+  }
+
+  func testATagThatIsHereStaysWhateverBecomesOfItThere() throws {
+    let first = try theirs("nightly")
+    try theirs("old")
+    try fetch()
+    try git("tag", "own")
+    XCTAssertEqual(try differences(), ["own": .onlyHere])
+
+    let second = try theirs("nightly")
+    try git("push", "--quiet", "origin", ":refs/tags/old", at: other)
+    try fetch()
+    XCTAssertEqual(try differences(), ["own": .onlyHere, "nightly": .moved(to: second), "old": .deleted])
+    XCTAssertEqual(try tag("nightly").commit, first)
+
+    let comparison = try fixture.reader.compare(tag("nightly"), with: second, at: fixture.repository.path, in: workspaces)
+    XCTAssertEqual(comparison.here?.id, first)
+    XCTAssertEqual(comparison.there?.subject, "Theirs for nightly", "Fetching also got what it is now")
+    XCTAssertEqual(comparison.there?.id, second)
+    try fetch()
+    XCTAssertEqual(try differences()["old"], .deleted, "One more fetch doesn’t make it forget that")
+  }
+
+  func testNothingIsSaidBeforeTheFirstFetch() throws {
+    try git("tag", "own")
+    XCTAssertEqual(try differences(), [:])
+    XCTAssertNil(try list().checkedAt)
+  }
+
+  func testWorktreesShareWhatIsKnown() throws {
+    try git("tag", "own")
+    let worktree = fixture.root.appendingPathComponent("worktree").path
+    try git("worktree", "add", "--quiet", "-b", "work", worktree)
+    try writer.fetch(at: worktree, in: workspaces)
+    XCTAssertEqual(try differences(), ["own": .onlyHere])
+    XCTAssertEqual(try list(at: worktree).tags.first?.difference, .onlyHere)
+  }
+
+  func testAnotherRemoteStartsAnew() throws {
+    try theirs("old")
+    try fetch()
+    let empty = fixture.root.appendingPathComponent("empty.git")
+    try runGit(["init", "--quiet", "--bare", empty.path], at: fixture.root)
+    try git("remote", "set-url", "origin", empty.path)
+    XCTAssertEqual(try differences(), [:])
+    try fetch()
+    XCTAssertEqual(try differences(), ["old": .onlyHere], "This one never had it")
+  }
+
+  func testARepositoryWithoutARemoteHasNothingToCompare() throws {
+    try git("tag", "own")
+    try git("remote", "remove", "origin")
+    try fetch()
+    XCTAssertEqual(try list(), TagList(tags: [try tag("own")]))
+    XCTAssertNil(try tag("own").difference)
+  }
+
+  func testARepositoryThatWantsNoTagsGetsNone() throws {
+    try theirs("apart")
+    try git("config", "remote.origin.tagOpt", "--no-tags")
+    try fetch()
+    XCTAssertEqual(try list().tags, [])
+    XCTAssertNil(try list().checkedAt)
+  }
+
+  func testTagsThatWereNeverPushedOutliveASettingThatDeletesThem() throws {
+    try git("tag", "own")
+    try theirs("apart")
+    let writer = try fixture.writer(configuration: "[fetch]\n\tprune = true\n\tpruneTags = true\n")
+    try fetch(with: writer)
+    XCTAssertEqual(try differences(), ["own": .onlyHere])
+    XCTAssertEqual(try Set(list().tags.map(\.name)), ["own", "apart"])
+    _ = try writer.pull(at: fixture.repository.path, in: workspaces)
+    XCTAssertEqual(try Set(list().tags.map(\.name)), ["own", "apart"])
+  }
+
+  func testATagWithoutRoomDoesNotKeepTheOthersAway() throws {
+    try git("tag", "release")
+    try theirs("release/1")
+    try theirs("v1")
+    try fetch()
+    XCTAssertEqual(try Set(list().tags.map(\.name)), ["release", "v1"])
+  }
+
+  func testAShallowCloneStaysShallow() throws {
+    try theirs("old")
+    try git("push", "--quiet", "origin", "HEAD:main", at: other)
+    try git("commit", "--quiet", "--allow-empty", "-m", "Newest", at: other)
+    try git("push", "--quiet", "origin", "HEAD:main", at: other)
+    let shallow = fixture.root.appendingPathComponent("shallow")
+    try runGit(["clone", "--quiet", "--depth=1", "file://" + server.path, shallow.path], at: fixture.root)
+    try git("tag", "own", at: shallow)
+    try writer.fetch(at: shallow.path, in: workspaces)
+    XCTAssertEqual(try git("rev-list", "--count", "HEAD", at: shallow), "1")
+    XCTAssertEqual(try list(at: shallow.path).tags.map(\.name), ["own"])
+    XCTAssertEqual(try list(at: shallow.path).tags.first?.difference, .onlyHere)
+  }
+
+  func testAServerThatCanNotBeReachedIsNamed() throws {
+    try fetch()
+    let writer = writer.answering { $0.first == "ls-remote" ? 128 : nil }
+    assertRefuses("told to fail", try fetch(with: writer))
+  }
+
+  func testWhatCanNotBeReadCountsAsNeverFetched() throws {
+    try git("tag", "own")
+    try fetch()
+    try Data("{".utf8).write(to: fixture.repository.appendingPathComponent(".git/logbook-tags.json"))
+    XCTAssertEqual(try differences(), [:])
+    try fetch()
+    XCTAssertEqual(try differences(), ["own": .onlyHere])
+  }
+}

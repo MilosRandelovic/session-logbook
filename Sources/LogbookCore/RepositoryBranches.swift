@@ -129,12 +129,9 @@ extension RepositoryWriter {
     guard
       try run(["--no-literal-pathspecs", "check-ignore", "--quiet", "--no-index", "--", folder + "/worktree"], at: directory).status == 1
     else { return }
-    guard let common = GitOutput.line(from: try git(["rev-parse", "--path-format=absolute", "--git-common-dir"], at: directory)) else {
-      throw RepositoryContentsParser.unreadable("folder")
-    }
-    let information = try OwnedDirectory.open(path: common).makeChild(named: "info")
+    let information = try reader.commonDirectory(of: directory).makeChild(named: "info")
     let file = openat(information.descriptor, "exclude", O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC | O_NOFOLLOW, 0o644)
-    guard file >= 0 else { throw OwnedDirectory.posixError(operation: "Open \(common)/info/exclude", errorNumber: errno) }
+    guard file >= 0 else { throw OwnedDirectory.posixError(operation: "Open \(information.url.path)/exclude", errorNumber: errno) }
     // The line before can lack its end. Git reads `*`, `?`, `[` and `\` as more than themselves.
     let pattern = folder.map { "*?[\\".contains($0) ? "\\\($0)" : String($0) }.joined()
     try FileHandle(fileDescriptor: file, closeOnDealloc: true).write(contentsOf: Data("\n/\(pattern)/\n".utf8))

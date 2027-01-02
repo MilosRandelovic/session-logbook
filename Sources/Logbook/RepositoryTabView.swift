@@ -89,12 +89,19 @@ struct RepositoryTabView: View {
         withFeedback(
           changes(repository.readablePath(preferring: repository.path).map { .stash(stash, at: $0) }, heading: "Stashed files", at: date))
       case .tag(let tag):
-        DetailHeader(
-          title: tag.name, subtitle: [tag.subject, tag.createdAt?.briefly(at: date)].compactMap { $0 }.joined(separator: ", "),
-          symbol: "tag"
-        ) {}
+        let list = tab.browser.tags.value(for: RepositoryBrowser.repositorySubject(of: repository))
+        DetailHeader(title: tag.name, subtitle: tab.browser.summary(of: tag, in: repository, remote: list?.remote, at: date), symbol: "tag")
+        {}
         Divider()
-        withFeedback(changes(repository.readablePath(preferring: repository.path).map { .commit(tag.commit, at: $0) }, at: date))
+        if case .moved = tag.difference, let remote = list?.remote {
+          withFeedback(MovedTagView(model: model, browser: tab.browser, repository: repository, tag: tag, remote: remote))
+        } else {
+          withFeedback(
+            VStack(spacing: 0) {
+              if let note = list?.note(on: tag, at: date) { TagNote(text: note, isWarning: tag.difference == .deleted) }
+              changes(repository.readablePath(preferring: repository.path).map { .commit(tag.commit, at: $0) }, at: date)
+            })
+        }
       case nil:
         DetailHeader(title: repository.name, subtitle: repository.path.abbreviatedPath) {}
         Divider()
@@ -188,6 +195,8 @@ private struct RepositoryTabSidebar<BranchMenu: View>: View {
     }
   }
 
+  private var tags: TagList? { tab.browser.tags.value(for: RepositoryBrowser.repositorySubject(of: repository)) }
+
   private var failures: [String] {
     let (browser, subject) = (tab.browser, RepositoryBrowser.repositorySubject(of: repository))
     return [
@@ -209,9 +218,11 @@ private struct RepositoryTabSidebar<BranchMenu: View>: View {
         Text(section.title).fontWeight(.semibold).lineLimit(1)
         Text("\(section.rows.count)").foregroundStyle(.secondary)
         Spacer(minLength: 0)
+        if section.differing > 0 { BadgeCapsule(text: "\(section.differing) differ", color: .orange) }
       }.font(.callout).padding(.horizontal, 6).frame(height: 30).contentShape(Rectangle())
     }.buttonStyle(.plain).disabled(outline.isSearching).padding(.top, 4).accessibilityLabel(section.title).accessibilityValue(
-      "\(section.rows.count), \(isExpanded ? "expanded" : "collapsed")"
+      ["\(section.rows.count)", section.differing > 0 ? "\(section.differing) differ" : nil, isExpanded ? "expanded" : "collapsed"]
+        .compactMap { $0 }.joined(separator: ", ")
     ).accessibilityIdentifier("section-\(section.id)").overlay(alignment: .trailing) {
       if section.id == "checkouts" || section.id == "branches" {
         Button("New Branch", systemImage: "plus") { startBranch(nil) }.labelStyle(.iconOnly).buttonStyle(.borderless).help(
@@ -270,7 +281,12 @@ private struct RepositoryTabSidebar<BranchMenu: View>: View {
         }
       }.contextMenu { branchActions(branch) }
     case .stash(let stash): line(row, symbol: "tray.and.arrow.down", identifier: "stash-\(stash.id)", isSelected, select) {}
-    case .tag(let tag): line(row, symbol: "tag", identifier: "tag-\(tag.name)", isSelected, select) {}
+    case .tag(let tag):
+      line(row, symbol: "tag", identifier: "tag-\(tag.name)", isSelected, select) {
+        if let remote = tags?.remote, let mark = tag.mark(remote: remote) {
+          Text(mark.text).font(.caption).foregroundStyle(mark.isWarning ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+        }
+      }
     }
   }
 

@@ -505,7 +505,7 @@ final class RepositoryReaderTests: XCTestCase {
       ["tag", "-a", "-m", "With a message", "v1", first], at: at, options: FixtureGitOptions(commitDate: "2026-12-24T10:00:00Z"))
     try runGit(["tag", "file", "HEAD:README.md"], at: at)
     try runGit(["tag", "-a", "-m", "A file", "file-message", "HEAD:README.md"], at: at)
-    let tags = try fixture.reader.tags(at: at.path, in: [fixture.workspace])
+    let tags = try fixture.reader.tags(at: at.path, in: [fixture.workspace]).tags
     XCTAssertEqual(tags.map(\.name), ["v1", "plain"])
     XCTAssertEqual(tags.map(\.commit), [first, second])
     XCTAssertEqual(tags.map(\.subject), ["With a message", "Second"])

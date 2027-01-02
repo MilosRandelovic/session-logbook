@@ -116,7 +116,7 @@ package enum WindowTab: Hashable {
     let subject = RepositoryBrowser.repositorySubject(of: repository)
     return RepositoryOutline(
       repository: repository, branches: browser.branches.value(for: subject) ?? [], stashes: browser.stashes.value(for: subject) ?? [],
-      tags: browser.tags.value(for: subject) ?? [], search: search)
+      tags: browser.tags.value(for: subject)?.tags ?? [], search: search)
   }
 
   /// The picked item, or the main checkout while nothing is picked or what was picked is gone.
@@ -145,7 +145,7 @@ package enum WindowTab: Hashable {
     case .session(let id): repository.sessions.first { $0.id == id }.map(Detail.session)
     case .branch(let id): browser.branches.value(for: subject)?.first { $0.id == id }.map { .place(repository.place(of: $0)) }
     case .stash(let id): browser.stashes.value(for: subject)?.first { $0.id == id }.map(Detail.stash)
-    case .tag(let id): browser.tags.value(for: subject)?.first { $0.id == id }.map(Detail.tag)
+    case .tag(let id): browser.tags.value(for: subject)?.tags.first { $0.id == id }.map(Detail.tag)
     }
   }
 }

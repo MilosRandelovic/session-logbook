@@ -11,6 +11,7 @@ Notable changes to Logbook are recorded here. It was called Session Logbook up t
 - **File Status** stages, unstages and discards files, hunks and single lines, and commits or amends the last commit, with your own Git configuration and hooks. ⌘Z undoes each of these. Uncommitted changes can be staged and discarded in **History** too.
 - A checkout can be fetched, pulled, pushed, published and brought up to date with the default branch. The buttons beside the name of a workspace fetch and pull all of its repositories, and clean up its merged worktrees. **Merge** shows which files would conflict before it starts, and conflicts are solved in the window.
 - The branch below the name of a repository is a menu that checks out another one. New branches get a worktree of their own, in the folder that the configuration names for it. Changes can be stashed, and stashes applied and deleted.
+- Fetching gets every tag of the main remote without touching those that are here, and the list of tags says which are only here, moved or deleted on the remote.
 - Clean Up keeps the branches that the configuration protects, and committing on one or pushing it asks first.
 - What an agent did on a branch can be reviewed: comment on its lines, send the comments to its session, see its answers, and tick the files you have looked at.
 - A repository whose remote isn't the one in the configuration file is marked, and either the file or the repository can be changed to match. A listed repository that isn't on this Mac can be cloned.

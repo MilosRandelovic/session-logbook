@@ -45,7 +45,9 @@ import Observation
   let fileDifference = Loader<FileChange, FileDifference>()
   let branches = Loader<Subject, [Branch]>()
   let stashes = Loader<Subject, [Stash]>()
-  let tags = Loader<Subject, [Tag]>()
+  let tags = Loader<Subject, TagList>()
+  /// Where a tag is that was moved on the remote, and where it is here.
+  let tagComparison = Loader<TagSubject, TagComparison>()
   /// What the merge that the user is asked about would do.
   let merge = Loader<MergeSubject, MergePreview>()
   /// The files of the row picked in the history, of File Status, and of the comparison with the default branch.
@@ -201,6 +203,16 @@ extension RepositoryBrowser {
     guard let path = repository.readablePath(preferring: repository.path) else { return stashes.clear() }
     let reader = reader
     await stashes.load(Self.repositorySubject(of: repository)) { try reader.stashes(at: path, in: workspaces) }
+  }
+
+  func compare(_ tag: Tag, of repository: RepositoryEntry, in workspaces: [WorkspaceRoot]) async {
+    guard case .moved(let object) = tag.difference, let path = repository.readablePath(preferring: repository.path) else {
+      return tagComparison.clear()
+    }
+    let reader = reader
+    await tagComparison.load(TagSubject(path: path, tag: tag.reference, object: object)) {
+      try reader.compare(tag, with: object, at: path, in: workspaces)
+    }
   }
 
   private func loadTags(of repository: RepositoryEntry, in workspaces: [WorkspaceRoot]) async {

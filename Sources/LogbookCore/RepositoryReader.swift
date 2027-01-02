@@ -234,14 +234,6 @@ public struct RepositoryReader: Sendable {
     return try difference(of: file, fromCommit: commit, at: path, in: workspaces)
   }
 
-  /// The newest first.
-  public func tags(at path: String, in workspaces: [WorkspaceRoot]) throws -> [Tag] {
-    try read(path, in: workspaces) { directory in
-      try RepositoryContentsParser.tags(
-        git(["for-each-ref", "--sort=-creatordate", "--format=" + RepositoryContentsParser.tagFormat, "refs/tags"], at: directory))
-    }
-  }
-
   // A repository’s own settings could otherwise change the shape of the output or have Git start another program to produce it.
   // `diff.autoRefreshIndex=false` keeps `git diff` from writing the index, which an agent may be using.
   private static let fixedArguments =

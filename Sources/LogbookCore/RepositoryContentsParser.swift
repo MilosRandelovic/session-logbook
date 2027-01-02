@@ -207,9 +207,21 @@ enum RepositoryContentsParser {
       let (kind, commit) = fields[1] == "tag" ? (fields[3], fields[4]) : (fields[1], fields[2])
       guard isHash(commit) else { throw unreadable("tags") }
       return kind == "commit"
-        ? Tag(name: name, commit: commit, subject: fields[6], createdAt: TimeInterval(fields[5]).map(Date.init(timeIntervalSince1970:)))
-        : nil
+        ? Tag(
+          name: name, commit: commit, subject: fields[6], createdAt: TimeInterval(fields[5]).map(Date.init(timeIntervalSince1970:)),
+          object: fields[2]) : nil
     }
+  }
+
+  /// What each tag stands for, by its name as Git has it.
+  static func objects(_ output: Data, separator: Character) -> [Data: String] {
+    var objects: [Data: String] = [:]
+    for line in output.split(separator: UInt8(ascii: "\n")) {
+      let fields = line.split(separator: separator.asciiValue ?? 0, maxSplits: 1)
+      guard fields.count == 2, fields[1].starts(with: Data("refs/tags/".utf8)) else { continue }
+      objects[Data(fields[1].dropFirst("refs/tags/".utf8.count))] = String(decoding: fields[0], as: UTF8.self)
+    }
+    return objects
   }
 
   static func paths(_ output: Data) -> [String] { records(output) }
