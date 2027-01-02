@@ -199,6 +199,7 @@ extension XCTestCase {
     let model = LogbookModel(
       runtime: fixtureRuntime, store: f.store, discovery: FixtureEmptyDiscovery(), harnessActivityDiscovery: FixtureEmptyHarnessDiscovery(),
       reviewService: review)
+    await model.refresh()
     for scope in [CleanupScope.repository(f.repository.path), .entry(repository: f.repository.path, branch: merged.branch)] {
       model.showCleanup(scope)
       try await waitUntil { !model.isPreparingCleanup && !model.isCheckingCleanupMerges }
@@ -222,6 +223,7 @@ extension XCTestCase {
     try runGit(["branch", "locally-integrated", "main"], at: f.repository)
     let api = ControlledReviewMerge(nil, heldCall: 1)
     let model = model(f, api: api)
+    await model.refresh()
     model.showCleanup(.repository(f.repository.path))
     try await awaitHeld(api)
     XCTAssertTrue(model.isCheckingCleanupMerges)
@@ -258,6 +260,7 @@ extension XCTestCase {
       }
       return try native(query)
     }
+    await model.refresh()
     model.showCleanup(.entry(repository: f.repository.path, branch: merged.branch))
     try await waitUntil { !model.isPreparingCleanup && !model.isCheckingCleanupMerges }
     XCTAssertEqual(originFailure(), .distantFuture)
@@ -291,6 +294,7 @@ extension XCTestCase {
         }
         return try native(query)
       }
+      await model.refresh()
       model.showCleanup(.repository(f.repository.path))
       try await awaitHeld(api)
       let pending = try XCTUnwrap(model.cleanupCandidates.first { $0.branch == merged.branch && $0.kind == .branch })
@@ -356,6 +360,7 @@ extension XCTestCase {
         }
         return result
       }
+      await model.refresh()
       model.showCleanup(.entry(repository: alias.path, branch: merged.branch))
       try await awaitHeld(api)
       let pending = try XCTUnwrap(model.cleanupCandidates.first { $0.kind == .branch })
@@ -392,6 +397,7 @@ extension XCTestCase {
     try runGit(["branch", "independent"], at: f.repository)
     let api = ControlledReviewMerge(merged, heldCall: 1)
     let model = model(f, api: api)
+    await model.refresh()
     model.showCleanup(.repository(f.repository.path))
     try await awaitHeld(api)
     let presentation = try XCTUnwrap(model.cleanupPresentation)
@@ -427,6 +433,7 @@ extension XCTestCase {
     let mutations = TestDateProvider(Date(timeIntervalSince1970: 0))
     model.maintenance.beforeMutation = { _ in mutations.set(mutations().addingTimeInterval(1)) }
     let scope = CleanupScope.entry(repository: f.repository.path, branch: "feature/finished")
+    await model.refresh()
     model.showCleanup(scope)
     try await waitUntil { !model.isPreparingCleanup }
     let stale = try XCTUnwrap(model.cleanupPresentation)
@@ -467,6 +474,7 @@ extension XCTestCase {
     _ = try owner(f)
     let api = ControlledReviewMerge(merged, heldCall: 1)
     let model = model(f, api: api)
+    await model.refresh()
     model.showCleanup(.entry(repository: f.repository.path, branch: merged.branch), includeIgnoredFiles: true)
     try await awaitHeld(api)
     let presentation = try XCTUnwrap(model.cleanupPresentation)
@@ -504,6 +512,7 @@ extension XCTestCase {
         return try await api.merge(link)
       })
     let scope = CleanupScope.entry(repository: f.repository.path, branch: merged.branch)
+    await model.refresh()
     model.showCleanup(scope)
     try await waitUntil { !model.isPreparingCleanup && !model.isCheckingCleanupMerges }
     let pending = try XCTUnwrap(model.cleanupCandidates.first { $0.kind == .branch })
@@ -874,8 +883,10 @@ extension XCTestCase {
     await model.refresh()
     XCTAssertEqual(model.reviewRevision, initial + 1)
     await model.checkReadyClaims()
+    let scanned = model.scanRevision
     model.reloadScan()
     XCTAssertEqual(model.reviewRevision, initial + 2)
+    try await waitUntil { model.scanRevision == scanned + 1 }
     await model.checkReadyClaims()
     model.selectAttention(nil)
     date.set(date().addingTimeInterval(600))
