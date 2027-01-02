@@ -447,9 +447,8 @@ final class CheckoutToolsTests: XCTestCase {
     try await show(work, .changes)
     try await window.press("cancel-unfinished")
     try await waitUntil { self.editor[self.work].confirmation != nil }
-    let action = try XCTUnwrap(editor[work].confirmation?.action)
     XCTAssertFalse(try git("status", "--porcelain", at: work).isEmpty)
-    await editor.perform(action, in: work, of: model.workspaces)?.value
+    try await press("confirm", in: waitForSheet())
     try await waitUntil { self.window.element("unfinished") == nil }
     XCTAssertEqual(try git("status", "--porcelain", at: work), "")
   }

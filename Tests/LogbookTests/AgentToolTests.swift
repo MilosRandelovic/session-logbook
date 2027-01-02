@@ -360,13 +360,16 @@ final class AgentToolTests: XCTestCase {
 
   func testChecksOutABranchThatExists() throws {
     try runGit(["branch", "old"], at: fixture.repository)
-    XCTAssertTrue(
-      try call("create_worktree", ["repositoryPath": fixture.repository.path, "branch": "old", "startingFrom": "main"]).isError)
+    let moved = try call("create_worktree", ["repositoryPath": fixture.repository.path, "branch": "old", "startingFrom": "main"])
+    XCTAssertTrue(moved.isError)
+    XCTAssertTrue(moved.text.contains("so it can't start from another branch"), moved.text)
     let made = try call("create_worktree", ["repositoryPath": fixture.repository.path, "branch": "old"])
     XCTAssertFalse(made.isError, made.text)
     XCTAssertEqual(made.payload["createdBranch"] as? Bool, false)
     XCTAssertNil(made.payload["startedFrom"] as? String)
-    XCTAssertTrue(try call("create_worktree", ["repositoryPath": fixture.repository.path, "branch": "old"]).isError, "It is in use")
+    let used = try call("create_worktree", ["repositoryPath": fixture.repository.path, "branch": "old"])
+    XCTAssertTrue(used.isError)
+    XCTAssertTrue(used.text.contains("already exists"), used.text)
   }
 
   func testStartsANewBranchWhereItIsTold() throws {
@@ -419,6 +422,7 @@ final class AgentToolTests: XCTestCase {
     try runGit(["branch", "-q", "-D", "pushed"], at: fixture.repository)
     let refused = try call("create_worktree", ["repositoryPath": fixture.repository.path, "branch": "upstream/pushed"])
     XCTAssertTrue(refused.isError, "It would be another branch, with the same name as the one of the remote")
+    XCTAssertTrue(refused.text.contains("Leave out the name of the remote"), refused.text)
     let other = try call("create_worktree", ["repositoryPath": fixture.repository.path, "branch": "pushed", "startingFrom": "main"])
     XCTAssertTrue(other.isError)
     XCTAssertTrue(other.text.contains("as upstream/pushed"), other.text)
@@ -440,7 +444,9 @@ final class AgentToolTests: XCTestCase {
     let rules = ["protectedBranches", "worktreeFolder", "checks", "remote"]
     for rule in rules { XCTAssertNotNil(try repositories().first?[rule], rule) }
     try Data("version: [".utf8).write(to: store.fixtureConfiguration.fileURL)
-    XCTAssertTrue(try call("create_worktree", ["repositoryPath": fixture.repository.path, "branch": "a"]).isError)
+    let unread = try call("create_worktree", ["repositoryPath": fixture.repository.path, "branch": "a"])
+    XCTAssertTrue(unread.isError)
+    XCTAssertTrue(unread.text.contains("The configuration file could not be loaded"), unread.text)
     XCTAssertEqual(try fixtureGit(["worktree", "list"], at: fixture.repository).split(separator: UInt8(ascii: "\n")).count, 1)
     let listed = try call("list_repositories")
     XCTAssertEqual(listed.payload["scanComplete"] as? Bool, false)
@@ -483,7 +489,9 @@ final class AgentToolTests: XCTestCase {
     XCTAssertNotNil(read.payload["reviewedAt"] as? String)
 
     let answer: [String: Any] = ["workId": work.id, "commentId": comment.id]
-    XCTAssertTrue(try call("answer_review_comment", answer.merging(["text": "Done"]) { $1 }).isError, "It has to say whether it is solved")
+    let vague = try call("answer_review_comment", answer.merging(["text": "Done"]) { $1 })
+    XCTAssertTrue(vague.isError, "It has to say whether it is solved")
+    XCTAssertTrue(vague.text.contains("solved is required"), vague.text)
     let disagreed = try call("answer_review_comment", answer.merging(["solved": false, "text": "Because"]) { $1 })
     XCTAssertEqual(disagreed.payload["answer"] as? String, "Because")
     XCTAssertEqual(disagreed.payload["solved"] as? Bool, false)

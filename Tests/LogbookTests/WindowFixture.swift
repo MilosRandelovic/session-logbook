@@ -293,6 +293,7 @@ import XCTest
   var tabs: OpenedTabs!
   var browser: RepositoryBrowser { tabs.browser }
   var window: HostedView!
+  private var models: [LogbookModel] = []
   /// The path the model has for a folder of the workspace.
   func path(_ name: String) -> String { (model.workspaces.first?.path ?? "") + "/" + name }
   func entry(_ name: String) -> RepositoryEntry { RepositoryEntry(workspaceID: model.workspaces.first?.id ?? "", path: path(name)) }
@@ -302,7 +303,12 @@ import XCTest
 
   override func setUp() async throws {
     let (store, directory) = try makeTemporaryStore(now: fixtureRuntime.now)
-    addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+    addTeardownBlock { @MainActor [self] in
+      window?.close()
+      window = nil
+      for model in models { await model.cancelActions() }
+      try? FileManager.default.removeItem(at: directory)
+    }
     self.store = store
     root = URL(fileURLWithPath: canonicalPath(directory)).appendingPathComponent("workspace")
     for name in ["app", "library"] { try initializeRepository(at: root.appendingPathComponent(name)) }
@@ -325,15 +331,11 @@ import XCTest
     discovery: any WorkDiscovering = GitDiscovery(runtime: fixtureRuntime),
     queueCodex: @escaping @Sendable (_ sessionID: String, _ notice: String) throws -> Bool = { _, _ in false }
   ) -> LogbookModel {
-    LogbookModel(
+    let model = LogbookModel(
       runtime: briefRuntime, store: store, discovery: discovery, harnessActivityDiscovery: FixtureEmptyHarnessDiscovery(),
       queueCodex: queueCodex)
-  }
-
-  override func tearDown() async throws {
-    window?.close()
-    window = nil
-    await model.cancelActions()
+    models.append(model)
+    return model
   }
 
   /// Afterwards the window refreshes the model itself, so a test makes its changes before.

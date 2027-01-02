@@ -406,7 +406,13 @@ final class RepositorySyncTests: XCTestCase {
   func testAMergeThatAHookRefusesIsNotTakenForAConflict() throws {
     try makeBranches()
     try addHook("pre-merge-commit", "echo 'No merges' >&2\nexit 1")
+    let head = try fixture.hash("HEAD")
     assertRefuses("No merges", try merge("side"))
+    XCTAssertEqual(try fixture.hash("HEAD"), head)
+    // Git leaves it unfinished, so the user can change what the hook is about and commit, or cancel.
+    try cancel(XCTUnwrap(unfinished()))
+    XCTAssertEqual(try status(), [])
+    XCTAssertEqual(try fixture.hash("HEAD"), head)
   }
 
   func testUndoingKeepsWhatWasStagedAndChangedOtherwise() throws {
@@ -1694,7 +1700,7 @@ final class RepositorySyncTests: XCTestCase {
     XCTAssertEqual(try parts("README.md").map(\.theirs), [["aside"]])
   }
 
-  func testStagedChangesThatNoLongerFitComeBackUnstaged() throws {
+  func testStagedChangesComeBackStagedBesideWhatWasCommittedSince() throws {
     try fixture.write("1\n2\n3\n4\n5\n6\n7\n8\n9\n", to: "file")
     try fixture.commit("Before")
     try fixture.write("1\n2\n3\n4\n5\n6\n7\n8\nnine\n", to: "file")
@@ -1705,6 +1711,20 @@ final class RepositorySyncTests: XCTestCase {
     try fixture.commit("Later")
     XCTAssertEqual(try writer.apply(stashes()[0], deleting: false, at: place.path, in: place.workspaces), .applied)
     XCTAssertEqual(text("file"), "one\n2\n3\n4\n5\n6\n7\n8\nnine\n")
+    XCTAssertEqual(try fixtureGit(["diff", "--name-only"], at: fixture.repository), Data())
+    XCTAssertEqual(try fixtureGit(["diff", "--cached", "--name-only"], at: fixture.repository), Data("file\n".utf8))
+  }
+
+  func testARepositoryInsideTheCheckoutStaysWhenChangesArePutAside() throws {
+    let inner = fixture.repository.appendingPathComponent("inner")
+    try initializeRepository(at: inner)
+    try fixture.write("changed\n", to: "README.md")
+    let change = try stash()
+    XCTAssertEqual(try stashes().count, 1)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: inner.appendingPathComponent(".git/HEAD").path))
+    try undo(change)
+    XCTAssertEqual(text("README.md"), "changed\n")
+    XCTAssertTrue(FileManager.default.fileExists(atPath: inner.appendingPathComponent("README.md").path))
   }
 
   func testAStashThatAnotherProgramMovedIsNotMistakenForIt() throws {

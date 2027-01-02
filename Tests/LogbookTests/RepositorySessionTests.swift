@@ -50,8 +50,12 @@ final class RepositorySessionTests: XCTestCase {
       XCTAssertEqual(try session(item).summary(at: now), "Claude Code, " + summary)
       // The names of the units depend on the language of the Mac.
       let shown = try session(item).state(at: now)
-      let expected = "Claude Code, " + (state.hasPrefix("working for") ? "working for 2" : state)
-      XCTAssertEqual(state.hasPrefix("working for") ? String(shown.prefix(expected.count)) : shown, expected)
+      guard state.hasPrefix("working for") else {
+        XCTAssertEqual(shown, "Claude Code, " + state)
+        continue
+      }
+      XCTAssertTrue(shown.hasPrefix("Claude Code, working for "), shown)
+      XCTAssertEqual(shown.split { !$0.isNumber }.map(String.init), ["2", "10"], shown)
     }
   }
 

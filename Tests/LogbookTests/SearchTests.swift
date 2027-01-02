@@ -174,6 +174,7 @@ final class SearchResultsTests: XCTestCase {
     try await window.waitFor(row("app"))
     try await search("nowhere", until: "Nothing Found")
     window.press(.returnKey)
+    await window.settle()
     XCTAssertNotNil(window.element("window-search"))
     window.press(.escape)
     try await waitUntil { self.window.element("window-search") == nil }

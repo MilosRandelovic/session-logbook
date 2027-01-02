@@ -277,12 +277,12 @@ final class ReviewWindowTests: RepositoryWindowTestCase {
     let other = try store.addComment("Third", at: .init(path: "gone.txt", line: 1, code: "x"), of: subject)
     _ = try store.sendReview(of: subject, toWork: claim.id)
     try store.answerComment(solved.id, forWork: claim.id, text: "Done", commit: "4c1d2e3aaaa", isSolved: true)
-    try store.answerComment(gone.id, forWork: claim.id, text: "No", isSolved: false)
+    try store.answerComment(gone.id, forWork: claim.id, text: "It stays as it is", isSolved: false)
     await model.refresh()
     show(.comparison)
     try await window.waitFor("card-\(solved.id)")
     try await window.waitFor("card-\(gone.id)")
-    for text in ["Solved in 4c1d2e3", "Done", "Line 9 has changed since. It was:", "nine", "No"] {
+    for text in ["Solved in 4c1d2e3", "Done", "Line 9 has changed since. It was:", "nine", "It stays as it is"] {
       XCTAssertTrue(window.outline.contains(text), text)
     }
     let list = window.outline.split(separator: "\n").filter { $0.hasPrefix("comment-") }.map(String.init)
@@ -424,7 +424,10 @@ final class ReviewWindowTests: RepositoryWindowTestCase {
   private func printed(_ index: Int) -> String? { model.checks.runs[work]?.results[index].output }
 
   func testAsksBeforeItRunsChecksForTheFirstTimeAndWhenTheyChange() async throws {
-    try await setChecks(["echo one", "echo 'a: error: two'; exit 3"])
+    let (ran, start) = (root.appendingPathComponent("ran"), root.appendingPathComponent("start"))
+    try await setChecks([
+      "until [ -e '\(start.path)' ]; do sleep 0.05; done; echo one | tee -a '\(ran.path)'", "echo 'a: error: two'; exit 3",
+    ])
     show(.comparison)
     try store.requestReview(ofWork: claim.id)
     try await window.press("review-run-checks")
@@ -433,10 +436,11 @@ final class ReviewWindowTests: RepositoryWindowTestCase {
     XCTAssertNil(model.checks.runs[work])
     let confirmation = try XCTUnwrap(model.checks.confirmation)
     XCTAssertEqual(confirmation.commands.count, 2)
-    model.checks.confirmation = nil
-    let running = model.checks.approve(confirmation, workspaces: model.workspaces, preferences: preferences)
+    try await waitUntil { self.window.panel.attachedSheet != nil }
+    try await window.press("confirm-checks", in: window.panel.attachedSheet)
+    try await waitUntil { self.model.checks.confirmation == nil && self.model.checks.running.contains(self.work) }
     XCTAssertNil(model.checks.approve(confirmation, workspaces: model.workspaces, preferences: preferences), "They are running")
-    await running?.value
+    try Data().write(to: start)
     try await window.waitFor("first-error")
     let run = try XCTUnwrap(model.checks.runs[work])
     XCTAssertEqual(run.results.map(\.outcome), [.ended(0), .ended(3)])
@@ -449,7 +453,7 @@ final class ReviewWindowTests: RepositoryWindowTestCase {
     try await waitUntil { self.text("check-result")?.hasPrefix("Passed after") == true }
 
     try await window.press("run-checks")
-    try await waitUntil { self.model.checks.runs[self.work]?.startedAt != nil && self.model.checks.running.isEmpty }
+    try await waitUntil { (try? String(contentsOf: ran, encoding: .utf8)) == "one\none\n" && self.model.checks.running.isEmpty }
     XCTAssertNil(model.checks.confirmation, "These were agreed to")
     try await setChecks(["echo three"])
     try await window.waitFor("config.yml lists other checks since they last ran here.")
