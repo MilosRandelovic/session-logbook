@@ -94,6 +94,10 @@ extension RepositoryWriter {
     guard try addresses(of: change.name, at: directory) == [change.address] else {
       throw LogbookError.invalid("\(change.name) was changed again by now, so this can’t be undone.")
     }
+    // Git would forget the branches there with it, and with them that these commits are where others can have them.
+    guard try change.previous != nil || git(["for-each-ref", "--count=1", "refs/remotes/\(change.name)/"], at: directory).isEmpty else {
+      throw LogbookError.invalid("\(change.name) has branches by now, so this can’t be undone.")
+    }
     try git(["remote"] + (change.previous.map { ["set-url", "--", change.name, $0] } ?? ["remove", "--", change.name]), at: directory)
   }
 

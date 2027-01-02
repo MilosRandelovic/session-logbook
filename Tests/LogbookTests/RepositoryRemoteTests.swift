@@ -84,6 +84,14 @@ final class RepositoryRemoteTests: XCTestCase {
     XCTAssertEqual(try git("remote"), "")
   }
 
+  func testKeepsARemoteThatHasBranches() throws {
+    let change = try set("h:new")
+    try git("commit", "--quiet", "--allow-empty", "-m", "Pushed")
+    try git("update-ref", "refs/remotes/origin/main", "HEAD")
+    assertRefuses("origin has branches by now", try undo(change))
+    XCTAssertEqual(try git("remote"), "origin")
+  }
+
   func testRefusesWhatItCouldNotPutBack() throws {
     try git("remote", "add", "origin", "h:old")
     let change = try set("h:new")
