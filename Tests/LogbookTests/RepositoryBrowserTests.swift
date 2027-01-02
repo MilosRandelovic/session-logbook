@@ -353,6 +353,20 @@ final class HistoryTableTests: XCTestCase {
     XCTAssertEqual(browser.compared.difference.latest, .text([.init(heading: "", lines: [.init(kind: .added, text: "new", newNumber: 1)])]))
   }
 
+  func testACommitThatIsLookedForStaysWithItsRepository() async throws {
+    let (model, _) = try await makeRepository()
+    let repository = try XCTUnwrap(model.repositories.first)
+    let browser = RepositoryBrowser(runtime: briefRuntime, reader: RepositoryReader(runtime: fixtureRuntime))
+    browser.show("/other", of: RepositoryEntry(workspaceID: "w", path: "/other"))
+    browser.show(commit: "0123456")
+    browser.show(repository.path, of: repository)
+    await browser.loadHistory(of: .checkout(try XCTUnwrap(repository.main)), in: repository, workspaces: model.workspaces)
+    XCTAssertEqual(browser.searchedText, "")
+    browser.show(commit: "0123456")
+    await browser.loadHistory(of: .checkout(try XCTUnwrap(repository.main)), in: repository, workspaces: model.workspaces)
+    XCTAssertEqual(browser.searchedText, "0123456")
+  }
+
   func testShowsWhatAStashHolds() async throws {
     let (model, root) = try await makeRepository()
     let app = root.appendingPathComponent("app")

@@ -239,6 +239,20 @@ final class CodeColoringTests: XCTestCase {
     try await window.waitFor("found-\(commits[2])")
   }
 
+  func testTheHistoryOfABranchIsReadAlsoWhenItIsAtTheSameCommit() async throws {
+    try runGit(["branch", "same"], at: URL(fileURLWithPath: app))
+    try await show(.history)
+    try await window.waitFor("history-\(commits[2])")
+    await model.rescan()
+    let (tab, repository) = (try tab, try XCTUnwrap(model.repositories.first { $0.path == app }))
+    await tab.browser.loadBranches(of: repository, in: model.workspaces)
+    let branch = try XCTUnwrap(
+      tab.browser.branches.value(for: RepositoryBrowser.repositorySubject(of: repository))?.first { $0.name == "same" })
+    tab.show(.branch(branch.id), in: repository)
+    try await waitUntil { tab.browser.history.subject?.place == branch.id }
+    try await window.waitFor("history-\(commits[2])")
+  }
+
   func testTheToolbarLeadsAwayFromAFile() async throws {
     try await show(.history)
     try tab.browser.inspections = [.init(file: .init(path: "guide.txt"), checkout: app)]

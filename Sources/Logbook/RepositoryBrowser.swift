@@ -75,6 +75,7 @@ import Observation
     if self.subject?.repository != subject.repository {
       historyLimit = Self.historyPage
       searchedText = ""
+      soughtCommit = nil
     }
     self.subject = subject
     pickedRow = nil

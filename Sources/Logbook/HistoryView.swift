@@ -20,7 +20,7 @@ struct HistoryView: View {
   private var date: Date { model.activityEvaluationDate }
 
   private struct HistoryKey: Equatable {
-    let repository: String
+    let history: RepositoryBrowser.Subject
     let tips: [String]
     let limit: Int
     let revision: Int
@@ -74,9 +74,9 @@ struct HistoryView: View {
           changes(of: row)
         }
       }.frame(maxWidth: .infinity, maxHeight: .infinity)
-    }.task(
-      id: HistoryKey(repository: repository.id, tips: repository.historyTips(of: place), limit: browser.historyLimit, revision: revision)
-    ) { await browser.loadHistory(of: place, in: repository, workspaces: workspaces) }
+    }.task(id: HistoryKey(history: subject, tips: repository.historyTips(of: place), limit: browser.historyLimit, revision: revision)) {
+      await browser.loadHistory(of: place, in: repository, workspaces: workspaces)
+    }
   }
 
   private func picked(in table: HistoryTable) -> HistoryTable.Row? {
