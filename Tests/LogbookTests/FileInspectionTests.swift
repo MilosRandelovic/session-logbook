@@ -22,6 +22,9 @@ final class CodeColoringTests: XCTestCase {
     XCTAssertEqual(try tokens("SELECT 'a' -- all", in: "q.sql"), ["keyword SELECT", "string 'a'", "comment -- all"])
     XCTAssertEqual(try tokens(#"<a b="c"> <!-- d --> <e>"#, in: "x.html"), [#"string "c""#, "comment <!-- d -->"])
     XCTAssertEqual(try tokens("FROM x # y", in: "Dockerfile"), ["comment # y"])
+    XCTAssertEqual(try tokens("* { margin: 0 } // all", in: "x.css"), ["number 0", "comment // all"], "It selects everything")
+    XCTAssertEqual(try tokens(" * all of it", in: "x.css"), ["comment * all of it"])
+    XCTAssertEqual(try tokens("a { background: url(//host/b) }", in: "x.css"), [])
   }
 
   func testALineInsideALongCommentIsAComment() throws {

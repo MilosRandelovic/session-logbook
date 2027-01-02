@@ -12,10 +12,12 @@ struct CodeLanguage: Equatable {
   var blockComment: (start: String, end: String)?
   var quotes = ""
   var keywords: Set<String> = []
+  /// A star selects everything there, and an address needs no quotes.
+  var isStyleSheet = false
 
   static func == (first: Self, second: Self) -> Bool {
     first.lineComments == second.lineComments && first.blockComment?.start == second.blockComment?.start && first.quotes == second.quotes
-      && first.keywords == second.keywords
+      && first.keywords == second.keywords && first.isStyleSheet == second.isStyleSheet
   }
 
   /// Nil for a file whose name doesn’t say that it has code.
@@ -25,7 +27,10 @@ struct CodeLanguage: Equatable {
     self = language
   }
 
-  private init(lineComments: [String], blockComment: (start: String, end: String)? = nil, quotes: String, keywords: String) {
+  private init(
+    lineComments: [String], blockComment: (start: String, end: String)? = nil, quotes: String, keywords: String, isStyleSheet: Bool = false
+  ) {
+    self.isStyleSheet = isStyleSheet
     self.lineComments = lineComments
     self.blockComment = blockComment
     self.quotes = quotes
@@ -85,7 +90,7 @@ struct CodeLanguage: Equatable {
   private static let settings = Self(lineComments: ["#"], quotes: "\"'", keywords: "true false null yes no on off")
   private static let json = Self(lineComments: [], quotes: "\"", keywords: "true false null")
   private static let markup = Self(lineComments: [], blockComment: ("<!--", "-->"), quotes: "\"", keywords: "")
-  private static let css = Self(lineComments: ["//"], blockComment: block, quotes: "\"'", keywords: "")
+  private static let css = Self(lineComments: ["//"], blockComment: block, quotes: "\"'", keywords: "", isStyleSheet: true)
 
   private static let byName = ["makefile": shell, "dockerfile": shell, "gemfile": ruby, "rakefile": ruby, "podfile": ruby]
   private static let byEnding: [String: Self] = {
@@ -106,7 +111,9 @@ extension CodeLanguage {
     var tokens: [(range: Range<String.Index>, token: Token)] = []
     var index = line.firstIndex { !$0.isWhitespace } ?? line.endIndex
     // Inside a longer comment, each line usually begins with a star.
-    if blockComment?.end == "*/", line[index...].first == "*", line[index...].dropFirst().first.map({ " /*".contains($0) }) ?? true {
+    if blockComment?.end == "*/", !(isStyleSheet && line.contains("{")), line[index...].first == "*",
+      line[index...].dropFirst().first.map({ " /*".contains($0) }) ?? true
+    {
       let end = line[index...].range(of: "*/")?.upperBound ?? line.endIndex
       tokens.append((index..<end, .comment))
       index = end
@@ -124,12 +131,13 @@ extension CodeLanguage {
     return tokens
   }
 
-  /// A number sign is also part of addresses and names, and then has something directly before it.
+  /// A number sign is also part of addresses and names, and then has something directly before it. So do the slashes of an address in a style
+  /// sheet, which needs no quotes there.
   private func startsComment(_ rest: Substring, in line: String) -> Bool {
     guard let start = lineComments.first(where: rest.hasPrefix) else { return false }
     guard rest.startIndex > line.startIndex else { return true }
     let previous = line[line.index(before: rest.startIndex)]
-    return start == "#" ? previous.isWhitespace : previous != ":"
+    return start == "#" || isStyleSheet ? previous.isWhitespace : previous != ":"
   }
 
   private func next(in rest: Substring) -> (end: String.Index, token: Token?) {
