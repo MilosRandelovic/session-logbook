@@ -184,10 +184,14 @@ import Observation
     _ action: CheckoutAction, in path: String, of workspaces: [WorkspaceRoot],
     succeeded: @escaping @MainActor (_ outcome: CheckoutAction.Outcome) -> Void = { _ in }
   ) -> Task<Void, Never>? {
-    work(.action(action), in: path) { [writer] in
+    var next: CheckoutAction?
+    return work(.action(action), in: path) { [writer] in
       try action.carryOut(with: writer, at: path, in: workspaces)
     } then: { outcome in
+      next = outcome.next
       if outcome.endsSteps { self[path].steps.removeAll { !$0.change.isApartFromCommits } }
+      // Others can have it from now on.
+      if case .pushTag(let tag, _) = action { self[path].steps.removeAll { $0.change.createdTag == tag } }
       let step = outcome.change.map { Step(id: self.nextStep, action: action, change: $0) }
       if let step {
         self.nextStep += 1
@@ -202,6 +206,8 @@ import Observation
       if let merge = outcome.merge { self[path].merge = merge }
       if action.changesCounts { self.changed() }
       succeeded(outcome)
+    } finally: {
+      if let next { self.perform(next, in: path, of: workspaces) }
     }
   }
 

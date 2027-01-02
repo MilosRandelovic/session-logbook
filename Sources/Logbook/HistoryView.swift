@@ -12,6 +12,8 @@ struct HistoryView: View {
   let actingOn: CheckoutEntry?
   let preferences: UserDefaults
   let checksRunner: (_ checkout: CheckoutEntry) -> (() -> Void)?
+  /// The commit that is to get a tag.
+  @State private var tagged: Commit?
 
   private var workspaces: [WorkspaceRoot] { model.workspaces }
   private var revision: Int { model.scanRevision }
@@ -25,14 +27,25 @@ struct HistoryView: View {
   }
 
   var body: some View {
-    if let query = browser.query {
-      FoundCommits(
-        browser: browser, subject: .init(history: RepositoryBrowser.historySubject(of: place, in: repository), query: query),
-        repository: repository, place: place, workspaces: workspaces, revision: revision, date: date, preferences: preferences)
-    } else {
-      history
+    Group {
+      if let query = browser.query {
+        FoundCommits(
+          browser: browser, subject: .init(history: RepositoryBrowser.historySubject(of: place, in: repository), query: query),
+          repository: repository, place: place, workspaces: workspaces, revision: revision, date: date, preferences: preferences,
+          startTag: startTag)
+      } else {
+        history
+      }
+    }.sheet(item: $tagged) { commit in
+      if let actingOn {
+        NewTagForm(
+          browser: browser, editor: editor, repository: repository, checkout: actingOn, commit: commit, model: model,
+          close: { tagged = nil })
+      }
     }
   }
+
+  private var startTag: ((_ commit: Commit) -> Void)? { actingOn == nil ? nil : { tagged = $0 } }
 
   private var history: some View {
     let subject = RepositoryBrowser.historySubject(of: place, in: repository)
@@ -47,7 +60,7 @@ struct HistoryView: View {
         } else if let table {
           HistoryRows(
             table: table, place: place.id, selection: row?.id, showsCheckouts: !repository.worktrees.isEmpty, date: date,
-            select: { browser.pickedRow = $0 }, picked: { picked(in: table)?.id }, showMore: browser.showMoreHistory)
+            select: { browser.pickedRow = $0 }, picked: { picked(in: table)?.id }, showMore: browser.showMoreHistory, startTag: startTag)
         } else {
           Color.clear
         }
@@ -103,6 +116,8 @@ private struct HistoryRows: View {
   /// The selection by now, which can be newer than the one this was drawn with.
   let picked: () -> HistoryTable.Row.ID?
   let showMore: () -> Void
+  /// Asks about a new tag on a commit. Nil where there is no checkout to make it in.
+  let startTag: ((_ commit: Commit) -> Void)?
   @FocusState private var isFocused: Bool
 
   private var graphWidth: CGFloat { max(60, CommitGraphView.width(lanes: min(table.graph.laneCount, 12))) }
@@ -160,7 +175,9 @@ private struct HistoryRows: View {
     ).background(isSelected ? Color.accentColor.opacity(0.16) : .clear).contentShape(Rectangle()).onTapGesture(perform: pick)
       .accessibilityElement(children: .ignore).accessibilityLabel(row.spokenText).accessibilityAddTraits(
         isSelected ? [.isButton, .isSelected] : .isButton
-      ).accessibilityAction { pick() }.accessibilityIdentifier("history-\(row.id)")
+      ).accessibilityAction { pick() }.accessibilityIdentifier("history-\(row.id)").contextMenu {
+        if case .commit(let commit, _) = row, let startTag { Button("New Tag…") { startTag(commit) } }
+      }
   }
 
   @ViewBuilder private func description(_ row: HistoryTable.Row) -> some View {

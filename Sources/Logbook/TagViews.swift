@@ -144,3 +144,80 @@ extension RepositoryBrowser {
     return "Points to another commit than on \(remote)"
   }
 }
+
+// MARK: New tags
+
+/// What is written down for a new tag.
+struct NewTag: Equatable {
+  var name = ""
+  var message = ""
+  var isPushed = false
+
+  private var trimmedName: String { name.trimmingCharacters(in: .whitespaces) }
+
+  func isTaken(among tags: [Tag]) -> Bool { tags.contains { $0.name == trimmedName } }
+
+  /// Nil while something is missing.
+  func action(on commit: Commit, besides list: TagList?) -> CheckoutAction? {
+    guard !trimmedName.isEmpty, !isTaken(among: list?.tags ?? []) else { return nil }
+    return .createTag(
+      trimmedName, message: message.trimmingCharacters(in: .whitespacesAndNewlines), on: commit.id, pushingTo: isPushed ? list?.remote : nil
+    )
+  }
+}
+
+struct NewTagForm: View {
+  let browser: RepositoryBrowser
+  let editor: CheckoutEditor
+  let repository: RepositoryEntry
+  let checkout: CheckoutEntry
+  let commit: Commit
+  let model: LogbookModel
+  let close: () -> Void
+  @State private var tag = NewTag()
+
+  var body: some View {
+    let list = browser.tags.value(for: RepositoryBrowser.repositorySubject(of: repository))
+    let action = tag.action(on: commit, besides: list)
+    VStack(alignment: .leading, spacing: 16) {
+      Text("New Tag on “\(commit.subject)”").font(.headline).lineLimit(2)
+      Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 12) {
+        GridRow {
+          FormLabel("Name")
+          TextField("v1.0.0", text: $tag.name).onSubmit { create(action) }.accessibilityLabel("Name").accessibilityIdentifier(
+            "new-tag-name")
+        }
+        GridRow {
+          FormLabel("Message")
+          TextField("Optional", text: $tag.message, axis: .vertical).lineLimit(1...6).onSubmit { create(action) }.accessibilityLabel(
+            "Message"
+          ).accessibilityIdentifier("new-tag-message")
+        }
+        if let remote = list?.remote {
+          GridRow {
+            Color.clear.frame(width: 0, height: 0)
+            Toggle("Also push it to \(remote)", isOn: $tag.isPushed).help(
+              "In some repositories a new tag starts a release. Logbook can’t take a pushed tag back."
+            ).accessibilityIdentifier("new-tag-push")
+          }
+        }
+      }.textFieldStyle(.roundedBorder)
+      HStack {
+        if tag.isTaken(among: list?.tags ?? []) {
+          Text("There is a tag with this name already.").font(.callout).foregroundStyle(.secondary).accessibilityIdentifier("new-tag-taken")
+        }
+        Spacer()
+        Button("Cancel", role: .cancel, action: close).keyboardShortcut(.cancelAction)
+        Button("Create Tag") { create(action) }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(
+          action == nil || editor[checkout.id].isWorking
+        ).accessibilityIdentifier("create-tag")
+      }
+    }.padding(18).frame(width: 440).task { await browser.loadTags(of: repository, in: model.workspaces) }
+  }
+
+  private func create(_ action: CheckoutAction?) {
+    guard let action else { return }
+    close()
+    editor.perform(action, in: checkout.id, of: model.workspaces)
+  }
+}

@@ -46,6 +46,9 @@ final class RepositoryTagTests: XCTestCase {
   private func differences() throws -> [String: Tag.Difference] {
     Dictionary(uniqueKeysWithValues: try list().tags.compactMap { tag in tag.difference.map { (tag.name, $0) } })
   }
+  private func create(_ name: String, message: String = "", on commit: String? = nil) throws -> UndoableChange {
+    try writer.createTag(name, message: message, on: commit ?? fixture.hash("HEAD"), at: fixture.repository.path, in: workspaces)
+  }
   private func push(_ tag: Tag, to remote: String = "origin") throws {
     try writer.push(tag.reference, to: remote, at: fixture.repository.path, in: workspaces)
   }
@@ -248,11 +251,41 @@ final class RepositoryTagTests: XCTestCase {
 
   // MARK: Changing
 
+  func testATagIsMadeWithAndWithoutAMessage() throws {
+    let commit = try fixture.hash("HEAD")
+    let writer = try fixture.writer(configuration: "[user]\n\tname = Me\n\temail = me@example.com\n[tag]\n\tgpgSign = true\n")
+    _ = try writer.createTag("plain", message: "", on: commit, at: fixture.repository.path, in: workspaces)
+    XCTAssertEqual(try tag("plain").object, commit, "It isn’t signed, for which it would need a message")
+    try fixture.commit("Later")
+    let change = try create("v1", message: "First line\n\n# Not a comment", on: commit)
+    XCTAssertEqual(change.createdTag, try tag("v1").reference)
+    XCTAssertEqual(try tag("v1").commit, commit)
+    XCTAssertEqual(try git("for-each-ref", "--format=%(contents)", "refs/tags/v1"), "First line\n\n# Not a comment")
+
+    try undo(change)
+    XCTAssertEqual(try list().tags.map(\.name), ["plain"])
+    assertRefuses("v1 has changed since", try undo(change))
+  }
+
+  func testATagThatCanNotBeMadeSaysWhy() throws {
+    for name in ["-f", "a b", "a..b", ""] { assertRefuses("can’t be the name of a tag", _ = try create(name)) }
+    try git("tag", "own")
+    assertRefuses("already exists", _ = try create("own"))
+    assertRefuses("isn’t a commit", _ = try create("new", on: "main"))
+  }
+
+  func testAPushedTagIsNotTakenBack() throws {
+    let change = try create("own")
+    try push(tag("own"))
+    assertRefuses("own is on origin already", try undo(change))
+    XCTAssertEqual(try list().tags.map(\.name), ["own"])
+  }
+
   func testACommitThatIsOnTheRemoteThroughATagStays() throws {
     try fixture.write("one\n", to: "a.txt")
     try git("add", "--all")
     let change = try XCTUnwrap(try writer.commit("Second", on: "main", at: fixture.repository.path, in: workspaces))
-    try git("tag", "own")
+    _ = try create("own")
     try push(tag("own"))
     assertRefuses("on a remote already", try undo(change))
     assertRefuses(
@@ -273,6 +306,7 @@ final class RepositoryTagTests: XCTestCase {
     try fetch()
     let change = try writer.delete(tag("old").reference, at: fixture.repository.path, in: workspaces)
     XCTAssertEqual(try list().tags, [])
+    XCTAssertNil(change.createdTag)
     try undo(change)
     XCTAssertEqual(try tag("old").commit, commit)
     XCTAssertEqual(try tag("old").difference, .deleted)

@@ -211,9 +211,9 @@ From the first fetch on, Logbook says how your tags differ from those on the rem
 - **Moved on origin**: the remote has another tag by this name. Both commits are shown, and **Use origin's** takes over the one on the remote.
 - **Deleted on origin**: the remote had the tag at an earlier fetch. **Delete Here** deletes it on this Mac too, and **Push Again…** sends it once more.
 
-**Undo** takes back a deleted or replaced tag, but not one that was pushed.
+To make a tag, right-click a commit in **History** and choose **New Tag…**. With a message, the tag also says who made it and when, and is signed if Git is set up for that. **Undo** takes back a new, deleted or replaced tag, but not one that was pushed.
 
-Each tag is pushed by itself, after a question, because a new tag starts a release in some repositories. Pushing a branch never sends tags along, also when Git's `push.followTags` is set. If a commit it sent has a tag that is only here, Logbook says so and offers to push that.
+Each tag is pushed by itself, after a question, because a new tag starts a release in some repositories. A tag you make can be pushed right away when you tick that in its window. Pushing a branch never sends tags along, also when Git's `push.followTags` is set. If a commit it sent has a tag that is only here, Logbook says so and offers to push that.
 
 ### Search
 

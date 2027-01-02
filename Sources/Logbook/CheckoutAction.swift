@@ -29,6 +29,8 @@ enum CheckoutAction: Equatable, Sendable {
   case createBranch(String, from: Branch.Reference, BranchDestination)
   case checkOut(String, BranchDestination)
 
+  /// On a commit. It is also sent to a remote when one is named.
+  case createTag(String, message: String, on: String, pushingTo: String?)
   case pushTag(Tag.Reference, to: String)
   /// Deletes it here only.
   case deleteTag(Tag.Reference)
@@ -48,6 +50,8 @@ extension CheckoutAction {
     var text: String?
     /// Could still be pushed after what was done.
     var tagOnlyHere: CheckoutEditor.TagOnlyHere?
+    /// Done right after this.
+    var next: CheckoutAction?
     /// What was done to commits before can’t be undone any more.
     var endsSteps = false
     /// For the next commit, unless one is begun.
@@ -78,6 +82,7 @@ extension CheckoutAction {
     case .delete: "Delete Stash"
     case .createBranch: "Create Branch"
     case .checkOut: "Check Out"
+    case .createTag: "Create Tag"
     case .pushTag: "Push Tag"
     case .deleteTag: "Delete Tag"
     case .replaceTag: "Change Tag"
@@ -168,6 +173,10 @@ extension CheckoutAction {
     case .checkOut(let name, let destination):
       try writer.checkOut(name, destination, at: path, in: workspaces)
       return Outcome(text: "Checked out \(name)", endsSteps: destination == .here)
+    case .createTag(let name, let message, let commit, let remote):
+      let change = try writer.createTag(name, message: message, on: commit, at: path, in: workspaces)
+      let next = change.createdTag.flatMap { tag in remote.map { CheckoutAction.pushTag(tag, to: $0) } }
+      return Outcome(change: change, text: "Created \(name)", next: next)
     case .pushTag(let tag, let remote):
       try writer.push(tag, to: remote, at: path, in: workspaces)
       return Outcome(text: "Pushed \(tag.name) to \(remote)")

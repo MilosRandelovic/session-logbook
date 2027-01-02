@@ -438,6 +438,10 @@ public struct UndoableChange: Equatable, Sendable {
   init(_ action: Action) { self.action = action }
 
   public var createdCommit: String? { if case .commit(let created, _, _) = action { created } else { nil } }
+  public var createdTag: Tag.Reference? {
+    guard case .tag(let change) = action, change.from == nil, let object = change.to else { return nil }
+    return Tag.Reference(name: change.name, object: object)
+  }
 
   /// Whether it can still be taken back once the branch ends at another commit, or its commits are on a remote.
   public var isApartFromCommits: Bool {

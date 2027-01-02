@@ -215,7 +215,7 @@ extension RepositoryBrowser {
     }
   }
 
-  private func loadTags(of repository: RepositoryEntry, in workspaces: [WorkspaceRoot]) async {
+  func loadTags(of repository: RepositoryEntry, in workspaces: [WorkspaceRoot]) async {
     guard let path = repository.readablePath(preferring: repository.path) else { return tags.clear() }
     let reader = reader
     await tags.load(Self.repositorySubject(of: repository)) { try reader.tags(at: path, in: workspaces) }

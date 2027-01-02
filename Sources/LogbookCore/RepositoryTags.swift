@@ -97,6 +97,7 @@ struct RemoteTags: Codable, Equatable {
 
   init(address: String) { self.address = address }
 
+  func has(_ name: String) -> Bool { present[Data(name.utf8)] != nil }
   func objects(among here: [Data: String]) -> [String] { here.filter { present[$0.key] == $0.value }.map(\.value) }
 
   func difference(of tag: Tag.Reference) -> Tag.Difference? {
@@ -223,6 +224,27 @@ extension RepositoryWriter {
     return Set(output.split(separator: "\n").filter { $0.hasSuffix(" missing") }.map { String($0.dropLast(" missing".count)) })
   }
 
+  /// Puts a tag on a commit. With a message it also says who made it and when.
+  public func createTag(_ name: String, message: String, on commit: String, at path: String, in workspaces: [WorkspaceRoot]) throws
+    -> UndoableChange
+  {
+    try reader.validate(commit)
+    return try write(path, in: workspaces) { directory in
+      // Git would take `-f` for an option.
+      guard !name.hasPrefix("-"), try run(["check-ref-format", "refs/tags/" + name], at: directory).status == 0 else {
+        throw LogbookError.invalid("“\(name)” can’t be the name of a tag.")
+      }
+      if message.isEmpty {
+        // A signature needs a message, for which Git would open an editor.
+        try git(["tag", "--no-sign", name, commit], at: directory)
+      } else {
+        try git(["tag", "--annotate", "--cleanup=whitespace", "--file=-", name, commit], input: Data(message.utf8), at: directory)
+      }
+      guard let object = try resolve("refs/tags/" + name, at: directory) else { throw LogbookError.invalid("\(name) no longer exists.") }
+      return UndoableChange(.tag(TagChange(name: name, from: nil, to: object)))
+    }
+  }
+
   /// Sends one tag to a remote, which can’t be undone.
   public func push(_ tag: Tag.Reference, to remote: String, at path: String, in workspaces: [WorkspaceRoot]) throws {
     try write(path, in: workspaces) { directory in
@@ -269,6 +291,9 @@ extension RepositoryWriter {
   func undo(_ change: TagChange, at directory: OwnedDirectory) throws {
     guard try resolve("refs/tags/" + change.name, at: directory) == change.to else {
       throw LogbookError.invalid("\(change.name) has changed since, so this can’t be undone.")
+    }
+    if change.from == nil, let (remote, known) = try reader.remoteTags(at: directory), known.has(change.name) {
+      throw LogbookError.invalid("\(change.name) is on \(remote) already, so others can have it.")
     }
     try self.change(TagChange(name: change.name, from: change.to, to: change.from), at: directory)
   }

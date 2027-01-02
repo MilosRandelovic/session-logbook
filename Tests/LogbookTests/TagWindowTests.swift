@@ -6,6 +6,7 @@ import XCTest
 
 final class TagTextTests: XCTestCase {
   private let now = Date(timeIntervalSince1970: 2_000_000_000)
+  private let commit = Commit(id: "c", parents: [], subject: "One", author: "A", authoredAt: .distantPast)
 
   private func tag(_ difference: Tag.Difference?) -> Tag { Tag(name: "v1", commit: "c", subject: "One", difference: difference) }
 
@@ -27,6 +28,18 @@ final class TagTextTests: XCTestCase {
     XCTAssertNil(note(.moved(to: "d"), 240))
     XCTAssertNil(note(nil, 240))
     XCTAssertNil(TagList(tags: []).note(on: tag(.deleted), at: now))
+  }
+
+  func testANewTagNeedsANameOfItsOwn() {
+    let list = TagList(tags: [tag(nil)], remote: "origin")
+    XCTAssertNil(NewTag(name: "  ").action(on: commit, besides: list))
+    XCTAssertNil(NewTag(name: " v1 ").action(on: commit, besides: list))
+    XCTAssertEqual(
+      NewTag(name: " v2 ", message: "Two\n").action(on: commit, besides: list), .createTag("v2", message: "Two", on: "c", pushingTo: nil))
+    XCTAssertEqual(
+      NewTag(name: "v2", isPushed: true).action(on: commit, besides: list), .createTag("v2", message: "", on: "c", pushingTo: "origin"))
+    XCTAssertEqual(
+      NewTag(name: "v2", isPushed: true).action(on: commit, besides: nil), .createTag("v2", message: "", on: "c", pushingTo: nil))
   }
 }
 
@@ -74,6 +87,14 @@ final class TagTextTests: XCTestCase {
     let action = try XCTUnwrap(editor[app].confirmation?.action)
     editor[app].confirmation = nil
     await editor.perform(action, in: app, of: model.workspaces)?.value
+  }
+  private func sheet() async throws -> NSWindow {
+    try await waitUntil { self.window.panel.attachedSheet != nil }
+    return try XCTUnwrap(window.panel.attachedSheet)
+  }
+  private func press(_ name: String, in sheet: NSWindow) async throws {
+    try await waitUntil { self.window.isEnabled(name, in: sheet) }
+    _ = window.element(name, in: sheet)?.perform(#selector(NSAccessibilityProtocol.accessibilityPerformPress))
   }
   private func says(_ text: String, _ name: String) -> Bool { window.text(of: name).contains { $0.contains(text) } }
 
@@ -179,5 +200,44 @@ final class TagTextTests: XCTestCase {
     try await waitUntil { self.says("Pushed 1 commit.", "announcement") }
     XCTAssertTrue(says("and 1 other tag are still only here", "announcement"), window.outline)
     XCTAssertNil(window.element("push-tag-left"))
+  }
+
+  func testACommitGetsATagFromTheHistory() async throws {
+    try git("tag", "taken")
+    let first = try git("rev-parse", "HEAD")
+    try git("commit", "-q", "--allow-empty", "-m", "Later")
+    try await show(showsTags: false)
+    try await window.waitFor("history-\(first)")
+    try await window.choose("New Tag…", from: "history-\(first)")
+    let form = try await sheet()
+    try await waitUntil { self.window.element("new-tag-push", in: form) != nil }
+    XCTAssertFalse(window.isEnabled("create-tag", in: form), "It has no name")
+    await window.settle()
+    window.type("taken", into: form)
+    try await waitUntil { self.window.element("new-tag-taken", in: form) != nil }
+    XCTAssertFalse(window.isEnabled("create-tag", in: form))
+    window.type("-not", into: form)
+    try await press("create-tag", in: form)
+    try await window.waitFor("Created taken-not")
+    XCTAssertEqual(try git("rev-parse", "taken-not"), first)
+    XCTAssertEqual(try git("tag", at: server.path), "")
+    try await window.press("undo")
+    try await waitUntil { (try? self.git("tag")) == "taken" }
+  }
+
+  func testATagIsMadeAndPushedAtOnce() async throws {
+    open()
+    let head = try git("rev-parse", "HEAD")
+    let isDone = { self.editor[self.app].announcement?.text == "Pushed v1 to origin" || self.editor[self.app].failure != nil }
+    await editor.perform(.createTag("v1", message: "One", on: head, pushingTo: "origin"), in: app, of: model.workspaces)?.value
+    try await waitUntil { isDone() }
+    XCTAssertNil(editor[app].failure)
+    XCTAssertEqual(editor[app].steps, [], "Others can have it by now")
+    XCTAssertEqual(try git("rev-parse", "v1", at: server.path), try git("rev-parse", "v1"))
+
+    try git("remote", "set-url", "origin", server.path + "-gone")
+    await editor.perform(.createTag("v2", message: "", on: head, pushingTo: "origin"), in: app, of: model.workspaces)?.value
+    try await waitUntil { self.editor[self.app].failure != nil }
+    XCTAssertEqual(editor[app].steps.map(\.action.name), ["Create Tag"], "It is still only here")
   }
 }

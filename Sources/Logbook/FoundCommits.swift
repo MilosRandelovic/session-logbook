@@ -11,6 +11,8 @@ struct FoundCommits: View {
   let revision: Int
   let date: Date
   let preferences: UserDefaults
+  /// Asks about a new tag on a commit. Nil where there is no checkout to make it in.
+  let startTag: ((_ commit: Commit) -> Void)?
   @FocusState private var isFocused: Bool
 
   private struct Key: Equatable {
@@ -73,6 +75,7 @@ struct FoundCommits: View {
               browser.pickedRow = match.id
             }
             FoundCommitRow(match: match, query: subject.query, isSelected: match.id == picked?.id, date: date, pick: pick).id(match.id)
+              .contextMenu { if let startTag { Button("New Tag…") { startTag(match.commit) } } }
           }
         }
       }.movesWithArrowKeys($isFocused, in: proxy, rows: { found.matches.map(\.id) }, picked: { picked?.id }) { browser.pickedRow = $0 }
