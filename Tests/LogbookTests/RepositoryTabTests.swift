@@ -486,8 +486,8 @@ final class SessionActivityTests: XCTestCase {
     XCTAssertNil(window.element("Where It Works"))
     try await window.press("tool-clean-up")
     try await waitUntil { self.window.panel.attachedSheet != nil }
-    XCTAssertEqual(model.cleanupPresentation?.scope, .entry(repository: app, branch: "work", worktreePath: work))
-    model.dismissCleanup()
+    XCTAssertEqual(model.cleanup.presentation?.scope, .entry(repository: app, branch: "work", worktreePath: work))
+    model.cleanup.dismiss()
     try await waitUntil { self.window.panel.attachedSheet == nil }
   }
 
@@ -518,8 +518,8 @@ final class SessionActivityTests: XCTestCase {
     try await window.press(.upArrow) { self.window.isSelected("branch-local:work") }
     try await window.choose("Clean Up…", from: "worktree-\(work)")
     try await waitUntil { self.window.panel.attachedSheet != nil }
-    XCTAssertEqual(model.cleanupPresentation?.scope, .entry(repository: app, branch: "work", worktreePath: work))
-    model.dismissCleanup()
+    XCTAssertEqual(model.cleanup.presentation?.scope, .entry(repository: app, branch: "work", worktreePath: work))
+    model.cleanup.dismiss()
     try await waitUntil { self.window.panel.attachedSheet == nil }
   }
 

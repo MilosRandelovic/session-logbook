@@ -32,27 +32,27 @@ private struct EmptyMaintenanceHarness: HarnessActivityDiscovering {
       let gate = StoreConnectionGate(runtime: fixtureRuntime)
       gate.arm()
       let invocations = TestDateProvider(Date(timeIntervalSince1970: 0))
-      model.maintenance.beforeMutation = { _ in
+      model.cleanup.maintenance.beforeMutation = { _ in
         invocations.set(invocations().addingTimeInterval(1))
         gate.pauseIfArmed()
       }
       var pendingError: Error?
       do {
         await model.refresh()
-        model.showCleanup(.entry(repository: fixture.repository.path, branch: "feature/finished"))
-        try await waitUntil { !model.isPreparingCleanup }
-        let presentation = try XCTUnwrap(model.cleanupPresentation)
-        let ids = model.cleanupCandidates.map(\.id)
-        model.executeCleanup(ids: Set(ids))
+        model.cleanup.show(.entry(repository: fixture.repository.path, branch: "feature/finished"))
+        try await waitUntil { !model.cleanup.isPreparing }
+        let presentation = try XCTUnwrap(model.cleanup.presentation)
+        let ids = model.cleanup.candidates.map(\.id)
+        model.cleanup.execute(ids: Set(ids))
         try await waitUntil { gate.didEnter }
-        XCTAssertTrue(model.isExecutingCleanup)
+        XCTAssertTrue(model.cleanup.isExecuting)
         switch attempt {
-        case "show": model.showCleanup(.repository(fixture.repository.path))
-        case "dismiss": model.dismissCleanup()
-        default: model.executeCleanup(ids: Set(ids))
+        case "show": model.cleanup.show(.repository(fixture.repository.path))
+        case "dismiss": model.cleanup.dismiss()
+        default: model.cleanup.execute(ids: Set(ids))
         }
-        XCTAssertEqual(model.cleanupPresentation?.id, presentation.id, attempt)
-        XCTAssertEqual(model.cleanupCandidates.map(\.id), ids, attempt)
+        XCTAssertEqual(model.cleanup.presentation?.id, presentation.id, attempt)
+        XCTAssertEqual(model.cleanup.candidates.map(\.id), ids, attempt)
         XCTAssertEqual(invocations().timeIntervalSince1970, 1, attempt)
       } catch { pendingError = error }
       gate.resume.signal()
@@ -61,7 +61,7 @@ private struct EmptyMaintenanceHarness: HarnessActivityDiscovering {
       await model.cancelActions()
       if let pendingError { throw pendingError }
       XCTAssertEqual(invocations().timeIntervalSince1970, 1, attempt)
-      XCTAssertEqual(model.cleanupResults.map(\.succeeded), [true], attempt)
+      XCTAssertEqual(model.cleanup.results.map(\.succeeded), [true], attempt)
       XCTAssertFalse(try fixture.branchExists())
     }
   }
@@ -81,18 +81,18 @@ private struct EmptyMaintenanceHarness: HarnessActivityDiscovering {
       older.resume.signal();
       newer.resume.signal()
     }
-    let native = model.maintenance.capture
-    model.maintenance.capture = { query in
+    let native = model.cleanup.maintenance.capture
+    model.cleanup.maintenance.capture = { query in
       older.pauseIfArmed();
       return try native(query)
     }
-    model.showCleanup(.entry(repository: fixture.repository.path, branch: "feature/finished"))
+    model.cleanup.show(.entry(repository: fixture.repository.path, branch: "feature/finished"))
     try await waitUntil { older.didEnter }
-    model.maintenance.capture = { query in
+    model.cleanup.maintenance.capture = { query in
       newer.pauseIfArmed();
       return try native(query)
     }
-    model.showCleanup(.entry(repository: fixture.repository.path, branch: "feature/new"))
+    model.cleanup.show(.entry(repository: fixture.repository.path, branch: "feature/new"))
     try await waitUntil { newer.didEnter && older.wasCancelled }
     func ownedActions() -> Int {
       let records = Mirror(reflecting: model).children.first { $0.label == "_actionTasks" || $0.label == "actionTasks" }
@@ -101,14 +101,14 @@ private struct EmptyMaintenanceHarness: HarnessActivityDiscovering {
     XCTAssertEqual(ownedActions(), 2)
     older.resume.signal()
     try await waitUntil { ownedActions() == 1 }
-    XCTAssertTrue(model.isPreparingCleanup)
-    XCTAssertTrue(model.cleanupCandidates.isEmpty)
-    XCTAssertNil(model.cleanupError)
+    XCTAssertTrue(model.cleanup.isPreparing)
+    XCTAssertTrue(model.cleanup.candidates.isEmpty)
+    XCTAssertNil(model.cleanup.error)
     newer.resume.signal()
-    try await waitUntil { !model.isPreparingCleanup }
-    XCTAssertEqual(model.cleanupCandidates.map(\.branch), ["feature/new"])
-    XCTAssertEqual(model.cleanupCandidates.map(\.kind), [.branch])
-    XCTAssertEqual(model.cleanupPresentation?.scope, .entry(repository: fixture.repository.path, branch: "feature/new"))
+    try await waitUntil { !model.cleanup.isPreparing }
+    XCTAssertEqual(model.cleanup.candidates.map(\.branch), ["feature/new"])
+    XCTAssertEqual(model.cleanup.candidates.map(\.kind), [.branch])
+    XCTAssertEqual(model.cleanup.presentation?.scope, .entry(repository: fixture.repository.path, branch: "feature/new"))
     await model.cancelActions()
     XCTAssertEqual(ownedActions(), 0)
   }
@@ -119,29 +119,29 @@ private struct EmptyMaintenanceHarness: HarnessActivityDiscovering {
     let model = LogbookModel(
       runtime: fixtureRuntime, store: fixture.store, discovery: EmptyMaintenanceDiscovery(),
       harnessActivityDiscovery: EmptyMaintenanceHarness())
-    model.showCleanup(.entry(repository: fixture.repository.path, branch: "feature/finished"))
-    try await waitUntil { !model.isPreparingCleanup }
+    model.cleanup.show(.entry(repository: fixture.repository.path, branch: "feature/finished"))
+    try await waitUntil { !model.cleanup.isPreparing }
     await model.cancelActions()
     weak var capability: OwnedDirectory?
-    capability = model.cleanupCandidates.first?.repository
+    capability = model.cleanup.candidates.first?.repository
     let descriptor = try XCTUnwrap(capability?.descriptor)
     XCTAssertNotEqual(fcntl(descriptor, F_GETFD), -1)
-    model.dismissCleanup()
-    XCTAssertTrue(model.cleanupCandidates.isEmpty)
+    model.cleanup.dismiss()
+    XCTAssertTrue(model.cleanup.candidates.isEmpty)
     XCTAssertNil(capability)
     XCTAssertEqual(fcntl(descriptor, F_GETFD), -1)
     XCTAssertEqual(errno, EBADF)
     let gate = StoreConnectionGate(runtime: fixtureRuntime, observeCancellationWhileHeld: true)
     gate.arm()
     defer { gate.resume.signal() }
-    let native = model.maintenance.capture
-    model.maintenance.capture = { query in
+    let native = model.cleanup.maintenance.capture
+    model.cleanup.maintenance.capture = { query in
       gate.pauseIfArmed();
       return try native(query)
     }
-    model.showCleanup(.entry(repository: fixture.repository.path, branch: "feature/finished"))
+    model.cleanup.show(.entry(repository: fixture.repository.path, branch: "feature/finished"))
     try await waitUntil { gate.didEnter }
-    model.dismissCleanup()
+    model.cleanup.dismiss()
     var joined = false
     let join = Task {
       await model.cancelActions();
@@ -152,9 +152,9 @@ private struct EmptyMaintenanceHarness: HarnessActivityDiscovering {
     gate.resume.signal()
     await join.value
     XCTAssertTrue(joined)
-    XCTAssertNil(model.cleanupPresentation)
-    XCTAssertTrue(model.cleanupCandidates.isEmpty)
-    XCTAssertNil(model.cleanupError)
+    XCTAssertNil(model.cleanup.presentation)
+    XCTAssertTrue(model.cleanup.candidates.isEmpty)
+    XCTAssertNil(model.cleanup.error)
     XCTAssertTrue(try fixture.branchExists())
   }
 
@@ -173,24 +173,24 @@ private struct EmptyMaintenanceHarness: HarnessActivityDiscovering {
       runtime: fixtureRuntime, store: first.store, discovery: EmptyMaintenanceDiscovery(),
       harnessActivityDiscovery: EmptyMaintenanceHarness())
     let observed = TestDateProvider(Date(timeIntervalSince1970: 0))
-    model.maintenance.beforeMutation = { candidate in
+    model.cleanup.maintenance.beforeMutation = { candidate in
       if macOSRootAlias(candidate.repositoryPath) == macOSRootAlias(second.repository.path) {
         observed.set(Date(timeIntervalSince1970: 1))
         _ = try registerWork(in: first.store, sessionID: "new", repositoryPath: second.repository.path, branch: owner.branch)
       }
     }
     await model.refresh()
-    model.showCleanup(.theme("Shared"))
-    try await waitUntil { !model.isPreparingCleanup }
-    let presentation = try XCTUnwrap(model.cleanupPresentation)
-    model.executeCleanup(ids: Set(model.cleanupCandidates.map(\.id)))
-    try await waitUntil { model.cleanupResults.count == 2 }
+    model.cleanup.show(.theme("Shared"))
+    try await waitUntil { !model.cleanup.isPreparing }
+    let presentation = try XCTUnwrap(model.cleanup.presentation)
+    model.cleanup.execute(ids: Set(model.cleanup.candidates.map(\.id)))
+    try await waitUntil { model.cleanup.results.count == 2 }
     XCTAssertEqual(observed().timeIntervalSince1970, 1)
-    XCTAssertEqual(Set(model.cleanupResults.map(\.repositoryPath)), [canonicalPath(first.repository), canonicalPath(second.repository)])
-    XCTAssertEqual(model.cleanupResults.first { $0.repositoryPath == canonicalPath(first.repository) }?.succeeded, true)
-    XCTAssertEqual(model.cleanupResults.first { $0.repositoryPath == canonicalPath(second.repository) }?.succeeded, false)
+    XCTAssertEqual(Set(model.cleanup.results.map(\.repositoryPath)), [canonicalPath(first.repository), canonicalPath(second.repository)])
+    XCTAssertEqual(model.cleanup.results.first { $0.repositoryPath == canonicalPath(first.repository) }?.succeeded, true)
+    XCTAssertEqual(model.cleanup.results.first { $0.repositoryPath == canonicalPath(second.repository) }?.succeeded, false)
     XCTAssertEqual(
-      model.cleanupResults.first { $0.repositoryPath == canonicalPath(second.repository) }?.message,
+      model.cleanup.results.first { $0.repositoryPath == canonicalPath(second.repository) }?.message,
       "Local state changed or is blocked; reopen Clean Up to review it.")
     XCTAssertFalse(try first.branchExists())
     XCTAssertTrue(try second.branchExists())
@@ -225,11 +225,11 @@ private struct EmptyMaintenanceHarness: HarnessActivityDiscovering {
     let model = LogbookModel(
       runtime: fixtureRuntime, store: store, discovery: EmptyMaintenanceDiscovery(), harnessActivityDiscovery: EmptyMaintenanceHarness())
     await model.refresh()
-    model.showCleanup(.repository(repository.path))
-    try await waitUntil { !model.isPreparingCleanup }
-    let presentation = try XCTUnwrap(model.cleanupPresentation)
-    let allowed = try XCTUnwrap(model.cleanupCandidates.first { $0.branch == "feature/finished" })
-    let blocked = try XCTUnwrap(model.cleanupCandidates.first { $0.branch == "main" })
+    model.cleanup.show(.repository(repository.path))
+    try await waitUntil { !model.cleanup.isPreparing }
+    let presentation = try XCTUnwrap(model.cleanup.presentation)
+    let allowed = try XCTUnwrap(model.cleanup.candidates.first { $0.branch == "feature/finished" })
+    let blocked = try XCTUnwrap(model.cleanup.candidates.first { $0.branch == "main" })
     let application = NSApplication.shared
     let priorMode = try XCTUnwrap(NativeAccessibilityMode.value(in: application))
     XCTAssertEqual(application.activationPolicy(), .prohibited)
@@ -267,22 +267,22 @@ private struct EmptyMaintenanceHarness: HarnessActivityDiscovering {
       XCTAssertTrue(nativeElements(panel).contains { label($0) == canonicalPath(repository) })
       press(allowedToggle)
       try await waitUntil { self.enabled("cleanup-confirm", in: panel) }
-      XCTAssertTrue(model.cleanupResults.isEmpty)
+      XCTAssertTrue(model.cleanup.results.isEmpty)
       XCTAssertTrue(FileManager.default.fileExists(atPath: repository.path))
       press(try await element("cleanup-confirm", in: panel))
       let back = try await element("cleanup-confirmation-back", in: panel)
-      XCTAssertTrue(model.cleanupResults.isEmpty)
+      XCTAssertTrue(model.cleanup.results.isEmpty)
       XCTAssertFalse(try fixtureGit(["show-ref", "--verify", "refs/heads/feature/finished"], at: repository).isEmpty)
       assertNeverOrdered()
       press(back)
       _ = try await element("cleanup-confirm", in: panel)
       XCTAssertFalse(nativeElements(panel).contains { label($0) == "Remove Selected Resources" })
-      XCTAssertTrue(model.cleanupResults.isEmpty)
+      XCTAssertTrue(model.cleanup.results.isEmpty)
       XCTAssertFalse(try fixtureGit(["show-ref", "--verify", "refs/heads/feature/finished"], at: repository).isEmpty)
       press(try await element("cleanup-confirm", in: panel))
       press(try await element("cleanup-confirmation-remove", in: panel))
-      try await waitUntil { model.cleanupResults.count == 1 }
-      XCTAssertEqual(model.cleanupResults.map(\.succeeded), [true])
+      try await waitUntil { model.cleanup.results.count == 1 }
+      XCTAssertEqual(model.cleanup.results.map(\.succeeded), [true])
       let owned = try OwnedDirectory.open(path: repository.path)
       XCTAssertEqual(try captureFixtureGit(["show-ref", "--verify", "--quiet", "refs/heads/feature/finished"], directory: owned).status, 1)
       XCTAssertFalse(try fixtureGit(["show-ref", "--verify", "refs/heads/feature/retained"], at: repository).isEmpty)
@@ -291,7 +291,7 @@ private struct EmptyMaintenanceHarness: HarnessActivityDiscovering {
       let completedConfirm = try await element("cleanup-confirm", in: panel)
       XCTAssertFalse(enabled(completedConfirm))
       press(try await element("cleanup-dismiss", in: panel))
-      XCTAssertNil(model.cleanupPresentation)
+      XCTAssertNil(model.cleanup.presentation)
       assertNeverOrdered()
     } catch { pendingError = error }
     await model.cancelActions()
@@ -345,20 +345,20 @@ private struct EmptyMaintenanceHarness: HarnessActivityDiscovering {
       gate.arm()
       defer { gate.resume.signal() }
       let finished = expectation(description: "Actual owned inspection returns")
-      model.cleanupInspectionFinished = { finished.fulfill() }
-      let native = model.maintenance.capture
-      model.maintenance.capture = { query in
+      model.cleanup.inspectionFinished = { finished.fulfill() }
+      let native = model.cleanup.maintenance.capture
+      model.cleanup.maintenance.capture = { query in
         gate.pauseIfArmed()
         return try native(query)
       }
-      model.showCleanup(.entry(repository: repository.path, branch: "feature/old"))
+      model.cleanup.show(.entry(repository: repository.path, branch: "feature/old"))
       try await waitUntil { gate.didEnter }
-      if scenario == "dismiss" { model.dismissCleanup() }
+      if scenario == "dismiss" { model.cleanup.dismiss() }
       if scenario == "replace" {
-        model.cleanupInspectionFinished = nil
-        model.showCleanup(.entry(repository: repository.path, branch: "feature/new"))
-        try await waitUntil { !model.isPreparingCleanup }
-        XCTAssertEqual(model.cleanupCandidates.compactMap(\.branch), ["feature/new"])
+        model.cleanup.inspectionFinished = nil
+        model.cleanup.show(.entry(repository: repository.path, branch: "feature/new"))
+        try await waitUntil { !model.cleanup.isPreparing }
+        XCTAssertEqual(model.cleanup.candidates.compactMap(\.branch), ["feature/new"])
       }
       var joined = false
       let join = Task {
@@ -371,15 +371,15 @@ private struct EmptyMaintenanceHarness: HarnessActivityDiscovering {
       await join.value
       await fulfillment(of: [finished], timeout: 3)
       XCTAssertTrue(joined)
-      XCTAssertNil(model.cleanupError)
+      XCTAssertNil(model.cleanup.error)
       if scenario == "replace" {
-        XCTAssertEqual(model.cleanupCandidates.compactMap(\.branch), ["feature/new"])
-        XCTAssertEqual(model.cleanupPresentation?.scope, .entry(repository: repository.path, branch: "feature/new"))
+        XCTAssertEqual(model.cleanup.candidates.compactMap(\.branch), ["feature/new"])
+        XCTAssertEqual(model.cleanup.presentation?.scope, .entry(repository: repository.path, branch: "feature/new"))
       } else {
-        XCTAssertTrue(model.cleanupCandidates.isEmpty)
-        if scenario == "dismiss" { XCTAssertNil(model.cleanupPresentation) }
+        XCTAssertTrue(model.cleanup.candidates.isEmpty)
+        if scenario == "dismiss" { XCTAssertNil(model.cleanup.presentation) }
       }
-      XCTAssertFalse(model.isPreparingCleanup)
+      XCTAssertFalse(model.cleanup.isPreparing)
     }
   }
 
@@ -402,9 +402,9 @@ private struct EmptyMaintenanceHarness: HarnessActivityDiscovering {
     _ = try store.addWorkspace(path: fixture.directory.path)
     let model = LogbookModel(
       runtime: fixtureRuntime, store: store, discovery: EmptyMaintenanceDiscovery(), harnessActivityDiscovery: EmptyMaintenanceHarness())
-    model.showCleanup(.repository(repository.path))
-    try await waitUntil { !model.isPreparingCleanup }
-    model.dismissCleanup()
+    model.cleanup.show(.repository(repository.path))
+    try await waitUntil { !model.cleanup.isPreparing }
+    model.cleanup.dismiss()
     await model.cancelActions()
     XCTAssertFalse(try fixtureGit(["show-ref", "--verify", "refs/heads/feature/finished"], at: repository).isEmpty)
   }
@@ -422,15 +422,15 @@ private struct EmptyMaintenanceHarness: HarnessActivityDiscovering {
     let model = LogbookModel(
       runtime: fixtureRuntime, store: store, discovery: EmptyMaintenanceDiscovery(), harnessActivityDiscovery: EmptyMaintenanceHarness())
     for scope in [CleanupScope.theme("Theme One"), .entry(repository: repository.path, branch: "feature/one")] {
-      model.showCleanup(scope)
-      try await waitUntil { !model.isPreparingCleanup }
-      XCTAssertEqual(model.cleanupCandidates.compactMap(\.branch), ["feature/one"])
-      model.dismissCleanup()
+      model.cleanup.show(scope)
+      try await waitUntil { !model.cleanup.isPreparing }
+      XCTAssertEqual(model.cleanup.candidates.compactMap(\.branch), ["feature/one"])
+      model.cleanup.dismiss()
     }
-    model.showCleanup(.repository(repository.path))
+    model.cleanup.show(.repository(repository.path))
     await model.cancelActions()
-    XCTAssertFalse(model.isPreparingCleanup)
-    XCTAssertTrue(model.cleanupCandidates.isEmpty, "Cancelled inspection must not publish late candidates")
+    XCTAssertFalse(model.cleanup.isPreparing)
+    XCTAssertTrue(model.cleanup.candidates.isEmpty, "Cancelled inspection must not publish late candidates")
   }
 
   private func element(_ identifier: String, in panel: NSPanel) async throws -> NSObject {

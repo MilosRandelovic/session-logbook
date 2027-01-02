@@ -93,41 +93,6 @@ enum SidebarScanStatus: Equatable {
   }
 }
 
-enum CleanupScope: Equatable, Sendable {
-  case theme(String)
-  case repository(String)
-  case entry(repository: String, branch: String?, worktreePath: String? = nil)
-  case reviewedClaims([CleanupTarget])
-  /// The worktrees of a workspace whose branches are merged.
-  case merged([CleanupTarget], in: String)
-
-  static func reviewed(_ rows: [ReviewedClaim]) -> Self? {
-    let targets = rows.compactMap { row -> CleanupTarget? in
-      guard let head = row.localHead else { return nil }
-      return CleanupTarget(
-        repositoryPath: row.item.repositoryPath, branch: row.item.branch, worktreePath: row.item.worktreePath, reviewedHead: head)
-    }
-    return targets.isEmpty ? nil : .reviewedClaims(targets)
-  }
-
-  var title: String {
-    switch self {
-    case .reviewedClaims: "Reviewed Claims"
-    case .theme(let name): name
-    case .merged(_, let workspace): workspace
-    case .repository(let path): URL(fileURLWithPath: path).lastPathComponent
-    case .entry(_, let branch, let path): branch ?? path.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Local worktree"
-    }
-  }
-}
-
-struct CleanupPresentation: Identifiable {
-  let id = UUID()
-  let scope: CleanupScope
-  var includeIgnoredFiles = false
-  var discardLocalChanges = false
-}
-
 @Observable @MainActor package final class LogbookModel {
   @ObservationIgnored private var actionTasks: [UUID: Task<Void, Never>] = [:]
   @ObservationIgnored private var workspaceOrderTask: Task<Void, Never>?
@@ -146,6 +111,16 @@ struct CleanupPresentation: Identifiable {
   private let reviewService: ClaimReviewService?
   let reviews: ReviewModel
   let checks: CheckModel
+  @ObservationIgnored private(set) lazy var cleanup = CleanupModel(
+    store: store, reviewService: reviewService, maintenance: LocalGitMaintenance(runtime: runtime),
+    surroundings: .init(
+      start: { [unowned self] in startAction($0) }, loadConfiguration: { [unowned self] in try await loadConfiguration() },
+      protecting: { [unowned self] in protecting($0) },
+      finish: { [unowned self] in
+        claimReviewRevision += 1
+        // One that is under way can have read the worktrees while they were still there.
+        if isDiscovering { rescanAfterChange() } else { await rescan() }
+      }))
   private let store: LogbookStore
   private let discovery: any WorkDiscovering
   private let harnessActivityDiscovery: any HarnessActivityDiscovering
@@ -160,17 +135,6 @@ struct CleanupPresentation: Identifiable {
   private(set) var archivedThemes: Set<String> = []
   private(set) var checkoutAssociations: [String: CheckoutAssociation] = [:]
   private var associationItems: [String: WorkItem] = [:]
-  var cleanupPresentation: CleanupPresentation?
-  private(set) var cleanupCandidates: [LocalCleanupCandidate] = []
-  private(set) var cleanupResults: [LocalCleanupResult] = []
-  private(set) var cleanupError: String?
-  private(set) var isCheckingCleanupMerges = false
-  private(set) var cleanupVerificationIssues: [String: String] = [:]
-  @ObservationIgnored private var cleanupMergeEvidence: [CleanupMergeEvidence] = []
-  private(set) var isPreparingCleanup = false
-  private(set) var isExecutingCleanup = false
-  @ObservationIgnored private var cleanupTask: Task<Void, Never>?
-  @ObservationIgnored var maintenance: LocalGitMaintenance
   @ObservationIgnored private let runtime: LogbookRuntime
   @ObservationIgnored private let configuration: ConfigurationStore
   @ObservationIgnored private let findRepositories: @Sendable (_ folder: URL) throws -> [String]
@@ -186,7 +150,6 @@ struct CleanupPresentation: Identifiable {
   var refusedChange: String?
   /// What the user is asked about.
   var removal: Removal?
-  @ObservationIgnored var cleanupInspectionFinished: (@Sendable () -> Void)?
   private(set) var isRefreshing = false
   private(set) var isDiscovering = false
   /// Changes when a scan has been published, so that what is read beside the scan can be read again.
@@ -227,7 +190,6 @@ struct CleanupPresentation: Identifiable {
     self.discovery = discovery
     self.harnessActivityDiscovery = harnessActivityDiscovery
     self.now = runtime.now
-    self.maintenance = LocalGitMaintenance(runtime: runtime)
   }
 
   func waitForRefresh() async throws { try await runtime.sleep(.seconds(2)) }
@@ -536,7 +498,7 @@ struct CleanupPresentation: Identifiable {
     let roots = workspaces
     let candidates = workspaceFilteredItems.filter { $0.status.isOpen && !archivedThemes.contains($0.theme) }
     do {
-      let report = try await reviewService.check(items: candidates, workspaces: roots, maintenance: maintenance)
+      let report = try await reviewService.check(items: candidates, workspaces: roots, maintenance: cleanup.maintenance)
       try Task.checkCancellation()
       guard claimReviewGeneration == generation, ScanBasis(roots) == ScanBasis(workspaces) else { return }
       lastClaimReview = now()
@@ -548,13 +510,13 @@ struct CleanupPresentation: Identifiable {
   func closeReviewed(_ selected: [ReviewedClaim], roots: [WorkspaceRoot]) async throws -> Set<String> {
     guard let reviewService else { throw LogbookError.invalid("GitHub checking is unavailable.") }
     claimCompletionRefreshError = nil
-    let fresh = try await reviewService.check(items: selected.map(\.item), workspaces: roots, maintenance: maintenance)
+    let fresh = try await reviewService.check(items: selected.map(\.item), workspaces: roots, maintenance: cleanup.maintenance)
     let verified = selected.filter { row in
       guard let current = fresh.rows[row.id] else { return false }
       return current.localHead == row.localHead && current.mergedHead == row.mergedHead
     }
     var skipped = fresh.issues
-    let (completed, localIssues) = try await ownedBackgroundTask { [store, maintenance] in
+    let (completed, localIssues) = try await ownedBackgroundTask { [store, maintenance = cleanup.maintenance] in
       var issues: [String: String] = [:]
       let unchanged = verified.filter { row in
         do {
@@ -593,158 +555,6 @@ struct CleanupPresentation: Identifiable {
         try await ownedBackgroundTask { [store] in try store.setThemeArchived(theme, archived: archived) }
         try await refreshStoreSnapshot()
       } catch is CancellationError {} catch { if !Task.isCancelled { errorMessage = error.localizedDescription } }
-    }
-  }
-
-  func showCleanup(_ scope: CleanupScope, includeIgnoredFiles: Bool = false, discardLocalChanges: Bool = false) {
-    guard !isExecutingCleanup else { return }
-    cleanupTask?.cancel()
-    if cleanupPresentation?.scope != scope { cleanupMergeEvidence = [] }
-    let cachedEvidence = cleanupMergeEvidence
-    let presentation = CleanupPresentation(scope: scope, includeIgnoredFiles: includeIgnoredFiles, discardLocalChanges: discardLocalChanges)
-    cleanupPresentation = presentation
-    cleanupCandidates = []
-    cleanupResults = []
-    cleanupError = nil
-    cleanupVerificationIssues = [:]
-    isCheckingCleanupMerges = false
-    isPreparingCleanup = true
-    cleanupTask = startAction { [self] in
-      defer {
-        if cleanupPresentation?.id == presentation.id {
-          isPreparingCleanup = false
-          isCheckingCleanupMerges = false
-        }
-      }
-      do {
-        let snapshot = try await ownedBackgroundTask { [store] in try store.snapshot() }
-        let targets: [CleanupTarget] = try await ownedBackgroundTask {
-          let targets: [CleanupTarget]
-          switch scope {
-          case .reviewedClaims(let listed), .merged(let listed, _): targets = listed
-          case .theme(let name):
-            targets = snapshot.items.filter { $0.theme == name }.map {
-              CleanupTarget(repositoryPath: $0.repositoryPath, branch: $0.branch, worktreePath: $0.worktreePath)
-            }
-          case .repository(let path): targets = [CleanupTarget(repositoryPath: path)]
-          case .entry(let repository, let branch, let path):
-            targets = [CleanupTarget(repositoryPath: repository, branch: branch, worktreePath: path)]
-          }
-          return Array(Set(targets))
-        }
-        let candidates = try await ownedBackgroundTask { [maintenance, cleanupInspectionFinished] in
-          defer { cleanupInspectionFinished?() }
-          return try maintenance.preview(
-            targets: targets, items: snapshot.items, workspaces: snapshot.workspaces, includeIgnoredFiles: includeIgnoredFiles,
-            discardLocalChanges: discardLocalChanges, verifiedMerges: cachedEvidence)
-        }
-        guard !Task.isCancelled, cleanupPresentation?.id == presentation.id else { return }
-        cleanupCandidates = protecting(candidates)
-        isPreparingCleanup = false
-        let pending = candidates.filter(\.needsMergeVerification)
-        guard !pending.isEmpty else { return }
-        guard let reviewService else {
-          cleanupVerificationIssues = Dictionary(
-            uniqueKeysWithValues: pending.map { ($0.id, "GitHub verification is unavailable. Check GitHub settings and reopen Clean Up.") })
-          return
-        }
-        isCheckingCleanupMerges = true
-        let report = try await reviewService.check(
-          items: cleanupClaims(for: pending), workspaces: snapshot.workspaces, maintenance: maintenance, purpose: .cleanup)
-        let evidence =
-          cachedEvidence + report.rows.values.compactMap { row in row.localHead.map { CleanupMergeEvidence(item: row.item, head: $0) } }
-        // Remote proof may unlock a blocked branch; it must not replace resources the user could already select.
-        let refreshed = try await ownedBackgroundTask { [maintenance] in
-          try candidates.compactMap { candidate in
-            if !candidate.needsMergeVerification { return candidate }
-            return try maintenance.refreshPendingBranch(
-              candidate, items: snapshot.items, workspaces: snapshot.workspaces, verifiedMerges: evidence)
-          }
-        }
-        guard !Task.isCancelled, cleanupPresentation?.id == presentation.id, !isExecutingCleanup else { return }
-        cleanupMergeEvidence = evidence
-        cleanupCandidates = protecting(refreshed)
-        cleanupVerificationIssues = Dictionary(
-          uniqueKeysWithValues: pending.compactMap { candidate in
-            let issues = candidate.owners.compactMap { report.issues[$0.id] }.joined(separator: "\n")
-            return issues.isEmpty ? nil : (candidate.id, issues)
-          })
-      } catch is CancellationError {} catch {
-        if !Task.isCancelled, cleanupPresentation?.id == presentation.id { cleanupError = error.localizedDescription }
-      }
-    }
-  }
-
-  func dismissCleanup() {
-    guard !isExecutingCleanup else { return }
-    cleanupTask?.cancel()
-    cleanupPresentation = nil
-    cleanupCandidates = []
-    isPreparingCleanup = false
-    isCheckingCleanupMerges = false
-    cleanupMergeEvidence = []
-    cleanupVerificationIssues = [:]
-  }
-
-  private func cleanupClaims(for candidates: [LocalCleanupCandidate]) -> [WorkItem] {
-    var seen = Set<String>()
-    return candidates.flatMap(\.owners).filter { seen.insert($0.id).inserted }
-  }
-
-  func executeCleanup(ids: Set<String>) {
-    guard let presentation = cleanupPresentation else { return }
-    executeCleanup(selected: cleanupCandidates.filter { ids.contains($0.id) }, presentationID: presentation.id)
-  }
-
-  func executeCleanup(selected: [LocalCleanupCandidate], presentationID: UUID) {
-    guard !isPreparingCleanup, !isExecutingCleanup, let presentation = cleanupPresentation, presentation.id == presentationID else {
-      return
-    }
-    let currentIDs = Set(cleanupCandidates.map(\.id))
-    let chosen = selected.filter { $0.canSelect && currentIDs.contains($0.id) }
-    guard !chosen.isEmpty else { return }
-    cleanupTask?.cancel()
-    isCheckingCleanupMerges = false
-    isExecutingCleanup = true
-    cleanupTask = startAction { [self] in
-      defer { if cleanupPresentation?.id == presentation.id { isExecutingCleanup = false } }
-      do {
-        // The file can say by now that a branch is protected.
-        try await loadConfiguration()
-        let chosen = protecting(chosen)
-        let selected = chosen.filter(\.canSelect)
-        let dependent = selected.filter { $0.verifiedMerge != nil }
-        var verified = selected.filter { $0.verifiedMerge == nil }
-        var refused = chosen.filter { !$0.canSelect }.map { $0.refusal($0.blockers.last ?? "") }
-        if !dependent.isEmpty {
-          let snapshot = try await ownedBackgroundTask { [store] in try store.snapshot() }
-          let report = try await reviewService?.check(
-            items: cleanupClaims(for: dependent), workspaces: snapshot.workspaces, maintenance: maintenance, purpose: .cleanup)
-          for var candidate in dependent {
-            let row = candidate.owners.compactMap { report?.rows[$0.id] }.first {
-              $0.localHead == candidate.head && candidate.branch?.utf8.elementsEqual($0.item.branch.utf8) == true
-            }
-            if let row, let head = row.localHead {
-              candidate.verifiedMerge = CleanupMergeEvidence(item: row.item, head: head)
-              verified.append(candidate)
-            } else {
-              let issues = candidate.owners.compactMap { report?.issues[$0.id] }.joined(separator: "\n")
-              refused.append(
-                candidate.refusal(issues.isEmpty ? "GitHub could not reconfirm this merged branch. Reopen Clean Up to review it." : issues))
-            }
-          }
-        }
-        let approved = verified
-        let results =
-          try await ownedBackgroundTask { [store, maintenance] in maintenance.execute(selected: approved, store: store) } + refused
-        guard !Task.isCancelled, cleanupPresentation?.id == presentation.id else { return }
-        cleanupResults = results
-        cleanupCandidates = []
-        isExecutingCleanup = false
-        claimReviewRevision += 1
-        // One that is under way can have read the worktrees while they were still there.
-        if isDiscovering { rescanAfterChange() } else { await rescan() }
-      } catch is CancellationError {} catch { if !Task.isCancelled { cleanupError = error.localizedDescription } }
     }
   }
 

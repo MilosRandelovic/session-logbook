@@ -311,7 +311,7 @@ private struct RepositoryTabSidebar<BranchMenu: View, TagMenu: View>: View {
     PathActions(path: checkout.id)
     Divider()
     Button("Clean Up…") {
-      model.showCleanup(
+      model.cleanup.show(
         checkout.id == repository.path
           ? .repository(repository.path) : .entry(repository: repository.path, branch: checkout.status.branch, worktreePath: checkout.id))
     }

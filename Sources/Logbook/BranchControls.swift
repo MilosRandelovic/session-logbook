@@ -116,7 +116,8 @@ struct BranchActions: View {
     if !branch.isRemote {
       Divider()
       Button("Clean Up…") {
-        model.showCleanup(.entry(repository: repository.path, branch: branch.name, worktreePath: repository.checkout(of: branch).map(\.id)))
+        model.cleanup.show(
+          .entry(repository: repository.path, branch: branch.name, worktreePath: repository.checkout(of: branch).map(\.id)))
       }
     }
   }

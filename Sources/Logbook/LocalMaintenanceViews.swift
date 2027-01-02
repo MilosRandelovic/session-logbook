@@ -118,25 +118,25 @@ struct CleanupSheet: View {
           "Include ignored files",
           isOn: Binding(
             get: { presentation.includeIgnoredFiles },
-            set: { model.showCleanup(presentation.scope, includeIgnoredFiles: $0, discardLocalChanges: presentation.discardLocalChanges) })
-        ).disabled(model.isPreparingCleanup || model.isExecutingCleanup || !model.cleanupResults.isEmpty).accessibilityIdentifier(
+            set: { model.cleanup.show(presentation.scope, includeIgnoredFiles: $0, discardLocalChanges: presentation.discardLocalChanges) })
+        ).disabled(model.cleanup.isPreparing || model.cleanup.isExecuting || !model.cleanup.results.isEmpty).accessibilityIdentifier(
           "cleanup-include-ignored")
         Toggle(
           "Discard modified and untracked files",
           isOn: Binding(
             get: { presentation.discardLocalChanges },
-            set: { model.showCleanup(presentation.scope, includeIgnoredFiles: presentation.includeIgnoredFiles, discardLocalChanges: $0) })
-        ).disabled(model.isPreparingCleanup || model.isExecutingCleanup || !model.cleanupResults.isEmpty).accessibilityIdentifier(
+            set: { model.cleanup.show(presentation.scope, includeIgnoredFiles: presentation.includeIgnoredFiles, discardLocalChanges: $0) })
+        ).disabled(model.cleanup.isPreparing || model.cleanup.isExecuting || !model.cleanup.results.isEmpty).accessibilityIdentifier(
           "cleanup-discard-changes")
-        if model.isCheckingCleanupMerges { ProgressView("Checking merged PRs… Local resources remain available.").controlSize(.small) }
-        if model.isPreparingCleanup {
+        if model.cleanup.isCheckingMerges { ProgressView("Checking merged PRs… Local resources remain available.").controlSize(.small) }
+        if model.cleanup.isPreparing {
           ProgressView("Checking local Git state…").frame(maxWidth: .infinity, minHeight: 180)
-        } else if let error = model.cleanupError {
+        } else if let error = model.cleanup.error {
           Text(error).foregroundStyle(.red)
-        } else if !model.cleanupResults.isEmpty {
+        } else if !model.cleanup.results.isEmpty {
           ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-              ForEach(model.cleanupResults) { result in
+              ForEach(model.cleanup.results) { result in
                 VStack(alignment: .leading, spacing: 4) {
                   Label(result.title, systemImage: result.succeeded ? "checkmark.circle" : "exclamationmark.triangle").foregroundStyle(
                     result.succeeded ? Color.green : Color.orange)
@@ -146,19 +146,19 @@ struct CleanupSheet: View {
               }
             }.frame(maxWidth: .infinity, alignment: .leading)
           }
-        } else if model.cleanupCandidates.isEmpty {
+        } else if model.cleanup.candidates.isEmpty {
           ContentUnavailableView(
             "No Local Resources", systemImage: "checkmark.circle", description: Text("No matching branches or linked worktrees were found.")
           )
         } else {
-          List(model.cleanupCandidates) { candidate in
+          List(model.cleanup.candidates) { candidate in
             HStack(alignment: .top, spacing: 12) {
               Toggle(
                 "Select \(candidate.path ?? candidate.branch ?? candidate.repositoryPath)",
                 isOn: Binding(
                   get: { selection[candidate.id] != nil },
                   set: { if $0 { selection[candidate.id] = candidate } else { selection.removeValue(forKey: candidate.id) } })
-              ).labelsHidden().disabled(!candidate.canSelect || model.isExecutingCleanup).accessibilityIdentifier(
+              ).labelsHidden().disabled(!candidate.canSelect || model.cleanup.isExecuting).accessibilityIdentifier(
                 "cleanup-select-\(candidate.id)")
               VStack(alignment: .leading, spacing: 5) {
                 Label(
@@ -213,7 +213,7 @@ struct CleanupSheet: View {
                   }
                 }
                 ForEach(candidate.blockers, id: \.self) { Text($0).font(.caption).foregroundStyle(.orange) }
-                if let issue = model.cleanupVerificationIssues[candidate.id] { Text(issue).font(.caption).foregroundStyle(.orange) }
+                if let issue = model.cleanup.verificationIssues[candidate.id] { Text(issue).font(.caption).foregroundStyle(.orange) }
                 ForEach(candidate.notes, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
               }
             }.padding(.vertical, 5)
@@ -224,14 +224,14 @@ struct CleanupSheet: View {
           Text("Local Git state is rechecked before every operation. Stop sessions using the selected resources first.").font(.caption)
             .foregroundStyle(.secondary)
           Spacer()
-          if model.isExecutingCleanup { ProgressView().controlSize(.small) }
-          Button(model.cleanupResults.isEmpty ? "Cancel" : "Done") { model.dismissCleanup() }.keyboardShortcut(.cancelAction).disabled(
-            model.isExecutingCleanup
+          if model.cleanup.isExecuting { ProgressView().controlSize(.small) }
+          Button(model.cleanup.results.isEmpty ? "Cancel" : "Done") { model.cleanup.dismiss() }.keyboardShortcut(.cancelAction).disabled(
+            model.cleanup.isExecuting
           ).accessibilityIdentifier("cleanup-dismiss")
           Button("Clean Up Selected…", role: .destructive) {
             confirmation = CleanupConfirmation(
-              presentationID: presentation.id, candidates: model.cleanupCandidates.compactMap { selection[$0.id] })
-          }.disabled(selection.isEmpty || model.isPreparingCleanup || model.isExecutingCleanup || !model.cleanupResults.isEmpty)
+              presentationID: presentation.id, candidates: model.cleanup.candidates.compactMap { selection[$0.id] })
+          }.disabled(selection.isEmpty || model.cleanup.isPreparing || model.cleanup.isExecuting || !model.cleanup.results.isEmpty)
             .accessibilityIdentifier("cleanup-confirm")
         }
       }
@@ -280,10 +280,10 @@ struct CleanupSheet: View {
           reviewed.candidates.contains(where: \.discardsLocalChanges) ? "Force Remove Selected Resources" : "Remove Selected Resources",
           role: .destructive
         ) {
-          model.executeCleanup(selected: reviewed.candidates, presentationID: reviewed.presentationID)
+          model.cleanup.execute(selected: reviewed.candidates, presentationID: reviewed.presentationID)
           confirmation = nil
         }.accessibilityIdentifier("cleanup-confirmation-remove")
-      }.disabled(model.isExecutingCleanup)
+      }.disabled(model.cleanup.isExecuting)
     }.accessibilityElement(children: .contain).accessibilityIdentifier("cleanup-confirmation")
   }
 }

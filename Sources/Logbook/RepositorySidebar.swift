@@ -129,7 +129,7 @@ struct RepositorySidebar: View {
               section: section, isExpanded: !isCollapsed, unread: model.unreadParts(of: section.workspace), isScanning: model.isDiscovering,
               date: model.activityEvaluationDate, round: editor.rounds[section.id], toggle: { state.toggle(workspace: section.workspace) },
               rescan: model.reloadScan, perform: { editor.perform($0, in: $1, of: section.workspace, workspaces: model.workspaces) },
-              cleanUp: { model.showCleanup(.merged($0, in: section.workspace.name)) })
+              cleanUp: { model.cleanup.show(.merged($0, in: section.workspace.name)) })
             if let round = editor.rounds[section.id], round.isOver {
               FailureNote(text: round.explanation(among: model.repositories)) { editor.dismissRound(in: section.workspace) }.padding(
                 .vertical, 4)
@@ -188,7 +188,7 @@ struct RepositorySidebar: View {
           select(repository.path, of: repository)
         }
       }
-      Button("Clean Up…") { model.showCleanup(.repository(repository.path)) }
+      Button("Clean Up…") { model.cleanup.show(.repository(repository.path)) }
       Button("Remove from Workspace…") { model.askToRemove(repository) }
     }
     if !isCollapsed {
@@ -203,7 +203,7 @@ struct RepositorySidebar: View {
           Divider()
           PathActions(path: worktree.id)
           Divider()
-          Button("Clean Up…") { model.showCleanup(of: worktree, in: repository) }
+          Button("Clean Up…") { model.cleanup.show(of: worktree, in: repository) }
         }
       }
     }

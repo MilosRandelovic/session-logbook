@@ -48,9 +48,9 @@ struct RepositoryDetailView: View {
   }
 }
 
-extension LogbookModel {
-  func showCleanup(of worktree: CheckoutEntry, in repository: RepositoryEntry) {
-    showCleanup(.entry(repository: repository.path, branch: worktree.status.branch, worktreePath: worktree.id))
+extension CleanupModel {
+  func show(of worktree: CheckoutEntry, in repository: RepositoryEntry) {
+    show(.entry(repository: repository.path, branch: worktree.status.branch, worktreePath: worktree.id))
   }
 }
 

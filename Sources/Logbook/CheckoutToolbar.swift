@@ -126,7 +126,7 @@ struct CheckoutToolbar: View {
       }
     case .cleanUp:
       self.button(tool, "Clean Up", "trash", "Remove this worktree and its branch", showsTitle) {
-        model.showCleanup(of: checkout, in: repository)
+        model.cleanup.show(of: checkout, in: repository)
       }
     }
   }

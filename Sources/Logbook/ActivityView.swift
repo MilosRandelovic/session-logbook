@@ -77,19 +77,19 @@ struct ActivityView: View {
       detail
     }.task(id: claimCheckKey) { if model.selectedAttention == .readyToClose { await model.checkReadyClaims() } }.sheet(
       isPresented: Binding(
-        get: { claimReviewSheet != nil || model.cleanupPresentation != nil },
+        get: { claimReviewSheet != nil || model.cleanup.presentation != nil },
         set: { presented in
           if !presented {
             claimReviewSheet = nil
-            model.dismissCleanup()
+            model.cleanup.dismiss()
           }
         })
     ) {
-      if let presentation = model.cleanupPresentation {
+      if let presentation = model.cleanup.presentation {
         CleanupSheet(model: model, presentation: presentation)
       } else if let selection = claimReviewSheet {
         ClaimReviewSheet(model: model, review: selection) { scope in
-          model.showCleanup(scope)
+          model.cleanup.show(scope)
           claimReviewSheet = nil
         }
       }
@@ -370,7 +370,7 @@ struct ActivityView: View {
   }
 
   private func showCleanup(_ scope: CleanupScope) {
-    model.showCleanup(model.selectedAttention == .readyToClose ? readyReviewSelection.restricting(scope) : scope)
+    model.cleanup.show(model.selectedAttention == .readyToClose ? readyReviewSelection.restricting(scope) : scope)
   }
 
   private var detailSubtitle: String {

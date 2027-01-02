@@ -79,19 +79,19 @@ extension XCTestCase {
     let api = ControlledReviewMerge(VerifiedMerge(branch: claim.branch, head: branch.head, mergedAt: fixtureRuntime.now()))
     let model = model(f, api: api)
     await model.refresh()
-    model.showCleanup(.theme(claim.theme))
-    try await waitUntil { !model.isPreparingCleanup && !model.isCheckingCleanupMerges }
-    XCTAssertTrue(try XCTUnwrap(model.cleanupCandidates.first { $0.kind == .branch }).canSelect)
-    XCTAssertFalse(try XCTUnwrap(model.cleanupCandidates.first { $0.kind == .worktree }).canSelect)
-    model.showCleanup(.theme(claim.theme), includeIgnoredFiles: true)
-    try await waitUntil { !model.isPreparingCleanup && !model.isCheckingCleanupMerges }
-    XCTAssertEqual(model.cleanupCandidates.count, 2)
-    XCTAssertTrue(model.cleanupCandidates.allSatisfy(\.canSelect))
+    model.cleanup.show(.theme(claim.theme))
+    try await waitUntil { !model.cleanup.isPreparing && !model.cleanup.isCheckingMerges }
+    XCTAssertTrue(try XCTUnwrap(model.cleanup.candidates.first { $0.kind == .branch }).canSelect)
+    XCTAssertFalse(try XCTUnwrap(model.cleanup.candidates.first { $0.kind == .worktree }).canSelect)
+    model.cleanup.show(.theme(claim.theme), includeIgnoredFiles: true)
+    try await waitUntil { !model.cleanup.isPreparing && !model.cleanup.isCheckingMerges }
+    XCTAssertEqual(model.cleanup.candidates.count, 2)
+    XCTAssertTrue(model.cleanup.candidates.allSatisfy(\.canSelect))
     let previewCalls = await api.calls
     XCTAssertEqual(previewCalls, 1, "Changing ignored-file consent can reuse already verified PR evidence.")
-    model.executeCleanup(ids: Set(model.cleanupCandidates.map(\.id)))
-    try await waitUntil { !model.isExecutingCleanup }
-    XCTAssertEqual(model.cleanupResults.map(\.succeeded), [true, true])
+    model.cleanup.execute(ids: Set(model.cleanup.candidates.map(\.id)))
+    try await waitUntil { !model.cleanup.isExecuting }
+    XCTAssertEqual(model.cleanup.results.map(\.succeeded), [true, true])
     XCTAssertFalse(try f.branchExists())
     XCTAssertFalse(FileManager.default.fileExists(atPath: f.checkout.path))
     XCTAssertEqual(try f.store.item(id: claim.id).status, .completed)
@@ -110,11 +110,11 @@ extension XCTestCase {
     try f.store.fixtureConfiguration.update(for: f.store) { [.setWorkspace($0.workspaces[0].name, .protectedBranches([claim.branch]))] }
     let model = model(f, api: api)
     await model.refresh()
-    model.showCleanup(.repository(f.repository.path))
-    try await waitUntil { !model.isPreparingCleanup && !model.isCheckingCleanupMerges }
+    model.cleanup.show(.repository(f.repository.path))
+    try await waitUntil { !model.cleanup.isPreparing && !model.cleanup.isCheckingMerges }
     let calls = await api.calls
     XCTAssertEqual(calls, 1)
-    let branch = try XCTUnwrap(model.cleanupCandidates.first { $0.kind == .branch && $0.branch == claim.branch })
+    let branch = try XCTUnwrap(model.cleanup.candidates.first { $0.kind == .branch && $0.branch == claim.branch })
     XCTAssertEqual(branch.blockers, ["\(claim.branch) is protected in config.yml."])
     XCTAssertFalse(branch.canSelect)
     await model.cancelActions()
@@ -127,16 +127,16 @@ extension XCTestCase {
     let branch = "feature/finished"
     let model = model(f, api: ControlledReviewMerge(nil))
     await model.refresh()
-    model.showCleanup(.repository(f.repository.path))
-    try await waitUntil { !model.isPreparingCleanup && !model.isCheckingCleanupMerges }
-    let chosen = model.cleanupCandidates.filter(\.canSelect)
+    model.cleanup.show(.repository(f.repository.path))
+    try await waitUntil { !model.cleanup.isPreparing && !model.cleanup.isCheckingMerges }
+    let chosen = model.cleanup.candidates.filter(\.canSelect)
     XCTAssertEqual(Set(chosen.map(\.kind)), [.branch, .worktree])
     try f.store.fixtureConfiguration.update(for: f.store) { [.setWorkspace($0.workspaces[0].name, .protectedBranches([branch]))] }
-    model.executeCleanup(ids: Set(chosen.map(\.id)))
-    try await waitUntil { !model.isExecutingCleanup && !model.cleanupResults.isEmpty }
+    model.cleanup.execute(ids: Set(chosen.map(\.id)))
+    try await waitUntil { !model.cleanup.isExecuting && !model.cleanup.results.isEmpty }
     XCTAssertTrue(try f.branchExists())
-    XCTAssertEqual(model.cleanupResults.filter { !$0.succeeded }.map(\.message), ["\(branch) is protected in config.yml."])
-    XCTAssertEqual(model.cleanupResults.count, 2, "The worktree can still go")
+    XCTAssertEqual(model.cleanup.results.filter { !$0.succeeded }.map(\.message), ["\(branch) is protected in config.yml."])
+    XCTAssertEqual(model.cleanup.results.count, 2, "The worktree can still go")
     await model.cancelActions()
   }
 
@@ -201,13 +201,13 @@ extension XCTestCase {
       reviewService: review)
     await model.refresh()
     for scope in [CleanupScope.repository(f.repository.path), .entry(repository: f.repository.path, branch: merged.branch)] {
-      model.showCleanup(scope)
-      try await waitUntil { !model.isPreparingCleanup && !model.isCheckingCleanupMerges }
-      let branch = try XCTUnwrap(model.cleanupCandidates.first { $0.kind == .branch && $0.branch == merged.branch })
+      model.cleanup.show(scope)
+      try await waitUntil { !model.cleanup.isPreparing && !model.cleanup.isCheckingMerges }
+      let branch = try XCTUnwrap(model.cleanup.candidates.first { $0.kind == .branch && $0.branch == merged.branch })
       XCTAssertEqual(Set(branch.owners.map(\.id)), [linked.id, alias.id])
-      XCTAssertTrue(branch.canSelect, "\(branch.blockers), \(model.cleanupVerificationIssues)")
+      XCTAssertTrue(branch.canSelect, "\(branch.blockers), \(model.cleanup.verificationIssues)")
       XCTAssertTrue(try f.branchExists())
-      model.dismissCleanup()
+      model.cleanup.dismiss()
     }
     XCTAssertEqual(requests().timeIntervalSince1970, 4)
     await model.cancelActions()
@@ -224,18 +224,18 @@ extension XCTestCase {
     let api = ControlledReviewMerge(nil, heldCall: 1)
     let model = model(f, api: api)
     await model.refresh()
-    model.showCleanup(.repository(f.repository.path))
+    model.cleanup.show(.repository(f.repository.path))
     try await awaitHeld(api)
-    XCTAssertTrue(model.isCheckingCleanupMerges)
-    XCTAssertFalse(model.isPreparingCleanup)
-    XCTAssertEqual(model.cleanupCandidates.first { $0.branch == "locally-integrated" }?.canSelect, true)
-    XCTAssertEqual(model.cleanupCandidates.first { $0.kind == .worktree && $0.branch == merged.branch }?.canSelect, true)
-    let pending = try XCTUnwrap(model.cleanupCandidates.first { $0.kind == .branch && $0.branch == merged.branch })
+    XCTAssertTrue(model.cleanup.isCheckingMerges)
+    XCTAssertFalse(model.cleanup.isPreparing)
+    XCTAssertEqual(model.cleanup.candidates.first { $0.branch == "locally-integrated" }?.canSelect, true)
+    XCTAssertEqual(model.cleanup.candidates.first { $0.kind == .worktree && $0.branch == merged.branch }?.canSelect, true)
+    let pending = try XCTUnwrap(model.cleanup.candidates.first { $0.kind == .branch && $0.branch == merged.branch })
     XCTAssertFalse(pending.canSelect)
     await api.release()
-    try await waitUntil { !model.isCheckingCleanupMerges && !model.isPreparingCleanup }
-    XCTAssertEqual(model.cleanupCandidates.first { $0.id == pending.id }?.canSelect, false)
-    XCTAssertTrue(model.cleanupVerificationIssues.isEmpty)
+    try await waitUntil { !model.cleanup.isCheckingMerges && !model.cleanup.isPreparing }
+    XCTAssertEqual(model.cleanup.candidates.first { $0.id == pending.id }?.canSelect, false)
+    XCTAssertTrue(model.cleanup.verificationIssues.isEmpty)
     await model.cancelActions()
   }
 
@@ -253,23 +253,23 @@ extension XCTestCase {
         originFailure.set(.distantFuture)
         return merged
       })
-    let native = model.maintenance.capture
-    model.maintenance.capture = { query in
+    let native = model.cleanup.maintenance.capture
+    model.cleanup.maintenance.capture = { query in
       if query.arguments == ["remote", "get-url", "--all", "origin"], originFailure() == .distantFuture {
         return SubprocessOutput(status: 128, standardOutput: Data(), standardError: Data("fixture origin query failed".utf8))
       }
       return try native(query)
     }
     await model.refresh()
-    model.showCleanup(.entry(repository: f.repository.path, branch: merged.branch))
-    try await waitUntil { !model.isPreparingCleanup && !model.isCheckingCleanupMerges }
+    model.cleanup.show(.entry(repository: f.repository.path, branch: merged.branch))
+    try await waitUntil { !model.cleanup.isPreparing && !model.cleanup.isCheckingMerges }
     XCTAssertEqual(originFailure(), .distantFuture)
-    let worktree = try XCTUnwrap(model.cleanupCandidates.first { $0.kind == .worktree })
+    let worktree = try XCTUnwrap(model.cleanup.candidates.first { $0.kind == .worktree })
     XCTAssertTrue(worktree.canSelect)
-    let diagnostic = try XCTUnwrap(model.cleanupCandidates.first { $0.kind == .branch })
+    let diagnostic = try XCTUnwrap(model.cleanup.candidates.first { $0.kind == .branch })
     XCTAssertFalse(diagnostic.canSelect)
     XCTAssertEqual(diagnostic.blockers, ["Could not verify the effective origin: fixture origin query failed"])
-    XCTAssertTrue(model.cleanupVerificationIssues.isEmpty)
+    XCTAssertTrue(model.cleanup.verificationIssues.isEmpty)
     await model.cancelActions()
   }
 
@@ -286,19 +286,19 @@ extension XCTestCase {
       _ = try owner(f)
       let api = ControlledReviewMerge(merged, heldCall: 1)
       let model = model(f, api: api)
-      let native = model.maintenance.capture
+      let native = model.cleanup.maintenance.capture
       let failInspection = TestDateProvider(.distantPast)
-      model.maintenance.capture = { query in
+      model.cleanup.maintenance.capture = { query in
         if failInspection() == .distantFuture && query.arguments.starts(with: ["for-each-ref"]) {
           return SubprocessOutput(status: 128, standardOutput: Data(), standardError: Data("held refresh inventory failed".utf8))
         }
         return try native(query)
       }
       await model.refresh()
-      model.showCleanup(.repository(f.repository.path))
+      model.cleanup.show(.repository(f.repository.path))
       try await awaitHeld(api)
-      let pending = try XCTUnwrap(model.cleanupCandidates.first { $0.branch == merged.branch && $0.kind == .branch })
-      let independent = try XCTUnwrap(model.cleanupCandidates.first { $0.branch == "independent" && $0.kind == .worktree })
+      let pending = try XCTUnwrap(model.cleanup.candidates.first { $0.branch == merged.branch && $0.kind == .branch })
+      let independent = try XCTUnwrap(model.cleanup.candidates.first { $0.branch == "independent" && $0.kind == .worktree })
       XCTAssertFalse(pending.canSelect)
       XCTAssertTrue(independent.canSelect)
       switch scenario {
@@ -307,9 +307,9 @@ extension XCTestCase {
       default: try runGit(["branch", "-f", merged.branch, "main"], at: f.repository)
       }
       await api.release()
-      try await waitUntil { !model.isCheckingCleanupMerges && !model.isPreparingCleanup }
+      try await waitUntil { !model.cleanup.isCheckingMerges && !model.cleanup.isPreparing }
       if scenario != "absent ref" {
-        let diagnostic = try XCTUnwrap(model.cleanupCandidates.first { $0.id == pending.id })
+        let diagnostic = try XCTUnwrap(model.cleanup.candidates.first { $0.id == pending.id })
         XCTAssertFalse(diagnostic.canSelect)
         XCTAssertFalse(diagnostic.ownershipIsVerified)
         XCTAssertEqual(diagnostic.branch, pending.branch)
@@ -317,15 +317,15 @@ extension XCTestCase {
         let message = scenario == "failed inventory" ? "held refresh inventory failed" : "The reviewed branch tip changed."
         XCTAssertTrue(diagnostic.blockers.contains { $0.contains(message) }, "\(diagnostic.blockers)")
       } else {
-        XCTAssertFalse(model.cleanupCandidates.contains { $0.branch == merged.branch })
+        XCTAssertFalse(model.cleanup.candidates.contains { $0.branch == merged.branch })
       }
-      let retained = try XCTUnwrap(model.cleanupCandidates.first { $0.id == independent.id })
+      let retained = try XCTUnwrap(model.cleanup.candidates.first { $0.id == independent.id })
       XCTAssertTrue(retained.canSelect)
       XCTAssertEqual(retained.head, independent.head)
       XCTAssertTrue(try f.branchExists("independent"))
       XCTAssertTrue(FileManager.default.fileExists(atPath: f.checkout.path))
       XCTAssertEqual(try f.branchExists(), scenario != "absent ref")
-      XCTAssertTrue(model.cleanupResults.isEmpty)
+      XCTAssertTrue(model.cleanup.results.isEmpty)
       await model.cancelActions()
     }
   }
@@ -347,8 +347,8 @@ extension XCTestCase {
         try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: f.repository)
       }
       let inspection = TestDateProvider(.distantPast)
-      let native = model.maintenance.capture
-      model.maintenance.capture = { query in
+      let native = model.cleanup.maintenance.capture
+      model.cleanup.maintenance.capture = { query in
         let result = try native(query)
         if duringInspection, inspection() == .distantFuture, query.directory.url.lastPathComponent == f.repository.lastPathComponent,
           query.arguments == ["for-each-ref", "--format=%(refname)%00%(objectname)", "refs/heads/"]
@@ -361,9 +361,9 @@ extension XCTestCase {
         return result
       }
       await model.refresh()
-      model.showCleanup(.entry(repository: alias.path, branch: merged.branch))
+      model.cleanup.show(.entry(repository: alias.path, branch: merged.branch))
       try await awaitHeld(api)
-      let pending = try XCTUnwrap(model.cleanupCandidates.first { $0.kind == .branch })
+      let pending = try XCTUnwrap(model.cleanup.candidates.first { $0.kind == .branch })
       if duringInspection {
         try runGit(["switch", "--detach", merged.head], at: f.checkout)
         try runGit(["update-ref", "-d", "refs/heads/" + merged.branch], at: f.repository)
@@ -372,9 +372,9 @@ extension XCTestCase {
         try retarget()
       }
       await api.release()
-      try await waitUntil { !model.isCheckingCleanupMerges && !model.isPreparingCleanup }
+      try await waitUntil { !model.cleanup.isCheckingMerges && !model.cleanup.isPreparing }
       XCTAssertEqual(inspection(), .distantPast)
-      let diagnostic = try XCTUnwrap(model.cleanupCandidates.first { $0.id == pending.id })
+      let diagnostic = try XCTUnwrap(model.cleanup.candidates.first { $0.id == pending.id })
       XCTAssertFalse(diagnostic.canSelect)
       XCTAssertEqual(diagnostic.repositoryPath, alias.path)
       XCTAssertEqual(diagnostic.blockers, ["Requested checkout changed since review."])
@@ -382,7 +382,7 @@ extension XCTestCase {
       XCTAssertEqual(
         GitOutput.line(from: String(decoding: try fixtureGit(["rev-parse", "HEAD"], at: f.checkout), as: UTF8.self)), merged.head)
       XCTAssertTrue(FileManager.default.fileExists(atPath: f.repository.path))
-      XCTAssertTrue(model.cleanupResults.isEmpty)
+      XCTAssertTrue(model.cleanup.results.isEmpty)
       await model.cancelActions()
     }
   }
@@ -398,10 +398,10 @@ extension XCTestCase {
     let api = ControlledReviewMerge(merged, heldCall: 1)
     let model = model(f, api: api)
     await model.refresh()
-    model.showCleanup(.repository(f.repository.path))
+    model.cleanup.show(.repository(f.repository.path))
     try await awaitHeld(api)
-    let presentation = try XCTUnwrap(model.cleanupPresentation)
-    let original = try XCTUnwrap(model.cleanupCandidates.first { $0.branch == "independent" })
+    let presentation = try XCTUnwrap(model.cleanup.presentation)
+    let original = try XCTUnwrap(model.cleanup.candidates.first { $0.branch == "independent" })
     XCTAssertTrue(original.canSelect)
     try runGit(["commit", "--allow-empty", "-m", "New integrated tip"], at: f.repository)
     try runGit(["branch", "-f", "independent", "main"], at: f.repository)
@@ -411,15 +411,15 @@ extension XCTestCase {
     XCTAssertNotEqual(advanced.head, original.head)
     XCTAssertNotEqual(advanced.baseHead, original.baseHead)
     await api.release()
-    try await waitUntil { !model.isCheckingCleanupMerges && !model.isPreparingCleanup }
-    let displayed = try XCTUnwrap(model.cleanupCandidates.first { $0.id == original.id })
+    try await waitUntil { !model.cleanup.isCheckingMerges && !model.cleanup.isPreparing }
+    let displayed = try XCTUnwrap(model.cleanup.candidates.first { $0.id == original.id })
     XCTAssertEqual(displayed.head, original.head)
     XCTAssertEqual(displayed.baseHead, original.baseHead)
     XCTAssertTrue(displayed.canSelect)
-    XCTAssertEqual(model.cleanupCandidates.first { $0.branch == merged.branch && $0.kind == .branch }?.canSelect, true)
-    model.executeCleanup(selected: [displayed], presentationID: presentation.id)
-    try await waitUntil { !model.isExecutingCleanup }
-    XCTAssertEqual(model.cleanupResults.map(\.succeeded), [false])
+    XCTAssertEqual(model.cleanup.candidates.first { $0.branch == merged.branch && $0.kind == .branch }?.canSelect, true)
+    model.cleanup.execute(selected: [displayed], presentationID: presentation.id)
+    try await waitUntil { !model.cleanup.isExecuting }
+    XCTAssertEqual(model.cleanup.results.map(\.succeeded), [false])
     XCTAssertTrue(try f.branchExists("independent"))
     XCTAssertTrue(try f.branchExists())
     XCTAssertTrue(FileManager.default.fileExists(atPath: f.checkout.path))
@@ -431,31 +431,31 @@ extension XCTestCase {
     defer { f.clean() }
     let model = model(f, api: ControlledReviewMerge(nil))
     let mutations = TestDateProvider(Date(timeIntervalSince1970: 0))
-    model.maintenance.beforeMutation = { _ in mutations.set(mutations().addingTimeInterval(1)) }
+    model.cleanup.maintenance.beforeMutation = { _ in mutations.set(mutations().addingTimeInterval(1)) }
     let scope = CleanupScope.entry(repository: f.repository.path, branch: "feature/finished")
     await model.refresh()
-    model.showCleanup(scope)
-    try await waitUntil { !model.isPreparingCleanup }
-    let stale = try XCTUnwrap(model.cleanupPresentation)
-    let staleCandidate = try XCTUnwrap(model.cleanupCandidates.first)
+    model.cleanup.show(scope)
+    try await waitUntil { !model.cleanup.isPreparing }
+    let stale = try XCTUnwrap(model.cleanup.presentation)
+    let staleCandidate = try XCTUnwrap(model.cleanup.candidates.first)
     XCTAssertTrue(staleCandidate.canSelect)
-    model.dismissCleanup()
-    model.showCleanup(scope)
-    try await waitUntil { !model.isPreparingCleanup }
-    let current = try XCTUnwrap(model.cleanupPresentation)
-    let currentCandidate = try XCTUnwrap(model.cleanupCandidates.first)
+    model.cleanup.dismiss()
+    model.cleanup.show(scope)
+    try await waitUntil { !model.cleanup.isPreparing }
+    let current = try XCTUnwrap(model.cleanup.presentation)
+    let currentCandidate = try XCTUnwrap(model.cleanup.candidates.first)
     XCTAssertNotEqual(stale.id, current.id)
     XCTAssertEqual(staleCandidate.id, currentCandidate.id)
 
-    model.executeCleanup(selected: [staleCandidate], presentationID: stale.id)
-    try await waitUntil { !model.isExecutingCleanup }
-    XCTAssertTrue(model.cleanupResults.isEmpty)
+    model.cleanup.execute(selected: [staleCandidate], presentationID: stale.id)
+    try await waitUntil { !model.cleanup.isExecuting }
+    XCTAssertTrue(model.cleanup.results.isEmpty)
     XCTAssertEqual(mutations().timeIntervalSince1970, 0)
     XCTAssertTrue(try f.branchExists())
 
-    model.executeCleanup(selected: [currentCandidate], presentationID: current.id)
-    try await waitUntil { !model.isExecutingCleanup }
-    XCTAssertEqual(model.cleanupResults.map(\.succeeded), [true])
+    model.cleanup.execute(selected: [currentCandidate], presentationID: current.id)
+    try await waitUntil { !model.cleanup.isExecuting }
+    XCTAssertEqual(model.cleanup.results.map(\.succeeded), [true])
     XCTAssertEqual(mutations().timeIntervalSince1970, 1)
     XCTAssertFalse(try f.branchExists())
     await model.cancelActions()
@@ -475,21 +475,21 @@ extension XCTestCase {
     let api = ControlledReviewMerge(merged, heldCall: 1)
     let model = model(f, api: api)
     await model.refresh()
-    model.showCleanup(.entry(repository: f.repository.path, branch: merged.branch), includeIgnoredFiles: true)
+    model.cleanup.show(.entry(repository: f.repository.path, branch: merged.branch), includeIgnoredFiles: true)
     try await awaitHeld(api)
-    let presentation = try XCTUnwrap(model.cleanupPresentation)
-    let selected = try XCTUnwrap(model.cleanupCandidates.first { $0.kind == .worktree })
+    let presentation = try XCTUnwrap(model.cleanup.presentation)
+    let selected = try XCTUnwrap(model.cleanup.candidates.first { $0.kind == .worktree })
     XCTAssertTrue(selected.canSelect)
     XCTAssertEqual(selected.ignoredPaths, ["first-cache"])
     try Data("keep".utf8).write(to: late)
     await api.release()
-    try await waitUntil { !model.isPreparingCleanup && !model.isCheckingCleanupMerges }
-    XCTAssertEqual(model.cleanupCandidates.first { $0.kind == .branch }?.canSelect, true)
-    XCTAssertEqual(model.cleanupCandidates.first { $0.id == selected.id }?.ignoredPaths, selected.ignoredPaths)
-    model.executeCleanup(selected: [selected], presentationID: presentation.id)
-    try await waitUntil { !model.isExecutingCleanup }
-    XCTAssertEqual(model.cleanupResults.map(\.succeeded), [false])
-    XCTAssertTrue(model.cleanupResults.first?.message.contains("Local state changed or is blocked") == true)
+    try await waitUntil { !model.cleanup.isPreparing && !model.cleanup.isCheckingMerges }
+    XCTAssertEqual(model.cleanup.candidates.first { $0.kind == .branch }?.canSelect, true)
+    XCTAssertEqual(model.cleanup.candidates.first { $0.id == selected.id }?.ignoredPaths, selected.ignoredPaths)
+    model.cleanup.execute(selected: [selected], presentationID: presentation.id)
+    try await waitUntil { !model.cleanup.isExecuting }
+    XCTAssertEqual(model.cleanup.results.map(\.succeeded), [false])
+    XCTAssertTrue(model.cleanup.results.first?.message.contains("Local state changed or is blocked") == true)
     XCTAssertEqual(try String(contentsOf: first, encoding: .utf8), "reviewed")
     XCTAssertEqual(try String(contentsOf: late, encoding: .utf8), "keep")
     XCTAssertTrue(try f.branchExists())
@@ -513,26 +513,26 @@ extension XCTestCase {
       })
     let scope = CleanupScope.entry(repository: f.repository.path, branch: merged.branch)
     await model.refresh()
-    model.showCleanup(scope)
-    try await waitUntil { !model.isPreparingCleanup && !model.isCheckingCleanupMerges }
-    let pending = try XCTUnwrap(model.cleanupCandidates.first { $0.kind == .branch })
+    model.cleanup.show(scope)
+    try await waitUntil { !model.cleanup.isPreparing && !model.cleanup.isCheckingMerges }
+    let pending = try XCTUnwrap(model.cleanup.candidates.first { $0.kind == .branch })
     XCTAssertFalse(pending.canSelect)
-    XCTAssertEqual(model.cleanupVerificationIssues[pending.id], GitHubRateLimit().localizedDescription)
-    model.dismissCleanup()
+    XCTAssertEqual(model.cleanup.verificationIssues[pending.id], GitHubRateLimit().localizedDescription)
+    model.cleanup.dismiss()
     available.set(.distantFuture)
-    model.showCleanup(scope)
-    try await waitUntil { !model.isPreparingCleanup && !model.isCheckingCleanupMerges }
-    XCTAssertEqual(model.cleanupCandidates.first { $0.id == pending.id }?.canSelect, true)
+    model.cleanup.show(scope)
+    try await waitUntil { !model.cleanup.isPreparing && !model.cleanup.isCheckingMerges }
+    XCTAssertEqual(model.cleanup.candidates.first { $0.id == pending.id }?.canSelect, true)
     await api.set(nil)
-    let worktree = try XCTUnwrap(model.cleanupCandidates.first { $0.kind == .worktree })
+    let worktree = try XCTUnwrap(model.cleanup.candidates.first { $0.kind == .worktree })
     XCTAssertTrue(worktree.canSelect)
-    let selected = Set(model.cleanupCandidates.map(\.id))
-    model.executeCleanup(ids: selected)
-    try await waitUntil { !model.isExecutingCleanup }
-    let result = try XCTUnwrap(model.cleanupResults.first { $0.id == pending.id })
+    let selected = Set(model.cleanup.candidates.map(\.id))
+    model.cleanup.execute(ids: selected)
+    try await waitUntil { !model.cleanup.isExecuting }
+    let result = try XCTUnwrap(model.cleanup.results.first { $0.id == pending.id })
     XCTAssertFalse(result.succeeded)
     XCTAssertTrue(result.message.contains("could not reconfirm"), result.message)
-    XCTAssertEqual(model.cleanupResults.first { $0.id == worktree.id }?.succeeded, true)
+    XCTAssertEqual(model.cleanup.results.first { $0.id == worktree.id }?.succeeded, true)
     XCTAssertFalse(FileManager.default.fileExists(atPath: f.checkout.path))
     XCTAssertTrue(try f.branchExists())
     XCTAssertTrue(try f.store.item(id: claim.id).status.isOpen)
@@ -816,17 +816,17 @@ extension XCTestCase {
     XCTAssertEqual(review.restricting(.theme(row.item.theme)), scope)
     XCTAssertEqual(review.restricting(.repository(claim.repositoryPath)), scope)
     XCTAssertEqual(review.restricting(.entry(repository: other.repositoryPath, branch: other.branch)), .reviewedClaims([]))
-    model.showCleanup(scope)
-    try await waitUntil { !model.isPreparingCleanup }
-    XCTAssertNil(model.cleanupError)
-    XCTAssertEqual(Set(model.cleanupCandidates.map(\.kind)), [.branch, .worktree])
-    XCTAssertTrue(model.cleanupCandidates.allSatisfy { $0.branch == claim.branch && $0.canSelect })
+    model.cleanup.show(scope)
+    try await waitUntil { !model.cleanup.isPreparing }
+    XCTAssertNil(model.cleanup.error)
+    XCTAssertEqual(Set(model.cleanup.candidates.map(\.kind)), [.branch, .worktree])
+    XCTAssertTrue(model.cleanup.candidates.allSatisfy { $0.branch == claim.branch && $0.canSelect })
     XCTAssertTrue(try f.branchExists(), "Preview cannot remove anything.")
     XCTAssertTrue(FileManager.default.fileExists(atPath: f.checkout.path))
     let revision = model.claimReviewRevision
-    model.executeCleanup(ids: Set(model.cleanupCandidates.map(\.id)))
-    try await waitUntil { !model.isExecutingCleanup }
-    XCTAssertEqual(model.cleanupResults.map(\.succeeded), [true, true])
+    model.cleanup.execute(ids: Set(model.cleanup.candidates.map(\.id)))
+    try await waitUntil { !model.cleanup.isExecuting }
+    XCTAssertEqual(model.cleanup.results.map(\.succeeded), [true, true])
     XCTAssertFalse(try f.branchExists())
     XCTAssertFalse(FileManager.default.fileExists(atPath: f.checkout.path))
     XCTAssertTrue(try f.branchExists(other.branch))

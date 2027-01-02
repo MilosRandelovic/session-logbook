@@ -493,12 +493,12 @@ final class CheckoutToolsTests: XCTestCase {
     XCTAssertFalse(editor[app].isWorking)
     XCTAssertEqual(try git("rev-parse", "main", at: remote.path), before)
 
-    model.showCleanup(.entry(repository: app, branch: "work", worktreePath: work))
-    try await waitUntil { !self.model.cleanupCandidates.isEmpty }
-    let branch = try XCTUnwrap(model.cleanupCandidates.first { $0.kind == .branch })
+    model.cleanup.show(.entry(repository: app, branch: "work", worktreePath: work))
+    try await waitUntil { !self.model.cleanup.candidates.isEmpty }
+    let branch = try XCTUnwrap(model.cleanup.candidates.first { $0.kind == .branch })
     XCTAssertTrue(branch.blockers.contains("work is protected in config.yml."))
-    XCTAssertFalse(model.cleanupCandidates.contains { $0.kind == .worktree && $0.blockers.contains("work is protected in config.yml.") })
-    model.dismissCleanup()
+    XCTAssertFalse(model.cleanup.candidates.contains { $0.kind == .worktree && $0.blockers.contains("work is protected in config.yml.") })
+    model.cleanup.dismiss()
 
     editor[app].confirmation = nil
     try await waitUntil { self.window.panel.attachedSheet == nil }
@@ -517,9 +517,9 @@ final class CheckoutToolsTests: XCTestCase {
     try await window.press("tool-push")
     try await waitUntil { self.editor[self.app].confirmation?.question.title == "main may be protected, but config.yml couldn’t be read." }
     XCTAssertFalse(editor[app].isWorking)
-    model.showCleanup(.entry(repository: app, branch: "work", worktreePath: work))
-    try await waitUntil { !self.model.cleanupCandidates.isEmpty }
-    let branch = try XCTUnwrap(model.cleanupCandidates.first { $0.kind == .branch })
+    model.cleanup.show(.entry(repository: app, branch: "work", worktreePath: work))
+    try await waitUntil { !self.model.cleanup.candidates.isEmpty }
+    let branch = try XCTUnwrap(model.cleanup.candidates.first { $0.kind == .branch })
     XCTAssertTrue(branch.blockers.contains("work may be protected, but config.yml couldn’t be read."), "\(branch.blockers)")
   }
 
@@ -667,9 +667,9 @@ final class CheckoutToolsTests: XCTestCase {
     try await window.press("clean-up-all-\(id)")
     _ = try await waitForSheet()
     XCTAssertEqual(
-      model.cleanupPresentation?.scope, .merged([CleanupTarget(repositoryPath: app, branch: "work", worktreePath: work)], in: "personal"))
-    try await waitUntil { self.model.cleanupCandidates.contains { $0.kind == .worktree && $0.branch == "work" } }
-    model.dismissCleanup()
+      model.cleanup.presentation?.scope, .merged([CleanupTarget(repositoryPath: app, branch: "work", worktreePath: work)], in: "personal"))
+    try await waitUntil { self.model.cleanup.candidates.contains { $0.kind == .worktree && $0.branch == "work" } }
+    model.cleanup.dismiss()
   }
 
   func testAPullOfManyLeavesAMergeToTheUser() async throws {

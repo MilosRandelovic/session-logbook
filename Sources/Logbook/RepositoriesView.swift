@@ -55,8 +55,8 @@ struct RepositoriesView: View {
 extension View {
   /// Shows what Clean Up found wherever it was asked for.
   func cleanupSheet(for model: LogbookModel) -> some View {
-    sheet(isPresented: Binding(get: { model.cleanupPresentation != nil }, set: { if !$0 { model.dismissCleanup() } })) {
-      if let presentation = model.cleanupPresentation { CleanupSheet(model: model, presentation: presentation) }
+    sheet(isPresented: Binding(get: { model.cleanup.presentation != nil }, set: { if !$0 { model.cleanup.dismiss() } })) {
+      if let presentation = model.cleanup.presentation { CleanupSheet(model: model, presentation: presentation) }
     }
   }
 }

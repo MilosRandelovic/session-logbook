@@ -231,14 +231,14 @@ import XCTest
   func testOffersToCleanUpARepositoryAndASingleWorktree() async throws {
     open()
     try await window.choose("Clean Up…", from: row("library"))
-    XCTAssertEqual(model.cleanupPresentation?.scope, .repository(path("library")))
+    XCTAssertEqual(model.cleanup.presentation?.scope, .repository(path("library")))
     try await waitUntil { self.window.panel.attachedSheet != nil }
-    model.dismissCleanup()
+    model.cleanup.dismiss()
     try await waitUntil { self.window.panel.attachedSheet == nil }
     try await window.choose("Clean Up…", from: "worktree-\(work)")
-    try await waitUntil { !self.model.cleanupCandidates.isEmpty }
-    XCTAssertEqual(model.cleanupCandidates.compactMap(\.path), [work])
-    model.dismissCleanup()
+    try await waitUntil { !self.model.cleanup.candidates.isEmpty }
+    XCTAssertEqual(model.cleanup.candidates.compactMap(\.path), [work])
+    model.cleanup.dismiss()
     try await waitUntil { self.window.panel.attachedSheet == nil }
   }
 
@@ -360,8 +360,8 @@ import XCTest
     try await window.waitFor("message-worker")
     try await window.press("tool-clean-up")
     try await waitUntil { self.window.panel.attachedSheet != nil }
-    XCTAssertEqual(model.cleanupPresentation?.scope, .entry(repository: app, branch: "work", worktreePath: work))
-    model.dismissCleanup()
+    XCTAssertEqual(model.cleanup.presentation?.scope, .entry(repository: app, branch: "work", worktreePath: work))
+    model.cleanup.dismiss()
     try await waitUntil { self.window.panel.attachedSheet == nil }
   }
 
