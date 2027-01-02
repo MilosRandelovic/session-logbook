@@ -11,7 +11,8 @@ struct NewBranch: Equatable {
   }
 
   var name = ""
-  var start: Branch.Reference?
+  /// Where the user wants it to start. Until they say so, its name and the default branch decide.
+  var chosenStart: Branch.Reference?
   var destination = Destination.worktree
 
   static let unknownWorktree = "config.yml says where worktrees belong, but it couldn’t be read."
@@ -19,14 +20,33 @@ struct NewBranch: Equatable {
   private var trimmedName: String { name.trimmingCharacters(in: .whitespaces) }
 
   /// Nil while something is missing.
-  func action(in repository: RepositoryEntry, branches: [Branch], settings: LogbookConfiguration.Settings?) -> CheckoutAction? {
-    guard !trimmedName.isEmpty, let start, !isTaken(among: branches),
+  func action(in repository: RepositoryEntry, checkout: CheckoutEntry, branches: [Branch], settings: LogbookConfiguration.Settings?)
+    -> CheckoutAction?
+  {
+    guard !trimmedName.isEmpty, let start = start(in: repository, checkout: checkout, branches: branches),
+      problem(in: repository, branches: branches) == nil,
       let destination = Self.destination(destination, of: trimmedName, in: repository, settings: settings)
     else { return nil }
     return .createBranch(trimmedName, from: start, destination)
   }
 
-  func isTaken(among branches: [Branch]) -> Bool { branches.contains { !$0.isRemote && $0.name == trimmedName } }
+  /// Why there can’t be a new branch with this name.
+  func problem(in repository: RepositoryEntry, branches: [Branch]) -> String? {
+    if branches.contains(where: { !$0.isRemote && $0.name.utf8.elementsEqual(trimmedName.utf8) }) {
+      return "There is a branch with this name already."
+    }
+    guard let chosenStart, let pushed = pushed(in: repository, branches: branches), pushed.reference != chosenStart else { return nil }
+    return "\(pushed.name) has this name already, so the branch can only start there."
+  }
+
+  private func pushed(in repository: RepositoryEntry, branches: [Branch]) -> Branch? {
+    trimmedName.isEmpty ? nil : branches.pushed(as: trimmedName, remotes: repository.status?.remotes)
+  }
+
+  func start(in repository: RepositoryEntry, checkout: CheckoutEntry, branches: [Branch]) -> Branch.Reference? {
+    chosenStart ?? pushed(in: repository, branches: branches)?.reference
+      ?? Self.usualStart(in: repository, branches: branches, checkout: checkout)
+  }
 
   /// Without settings, nobody knows where a worktree belongs.
   static func destination(
@@ -40,11 +60,9 @@ struct NewBranch: Equatable {
   }
 
   /// The default branch, or what is checked out in a repository without one.
-  static func start(in repository: RepositoryEntry, branches: [Branch], checkout: CheckoutEntry) -> Branch.Reference? {
-    let isListed = { (reference: Branch.Reference) in branches.contains { $0.reference == reference } }
+  private static func usualStart(in repository: RepositoryEntry, branches: [Branch], checkout: CheckoutEntry) -> Branch.Reference? {
     let names = [repository.status?.defaultBranch, checkout.status.branch].compactMap { $0 }
-    return names.flatMap { [Branch.Reference(name: $0), .init(name: "origin/" + $0, isRemote: true)] }.first(where: isListed)
-      ?? branches.first?.reference
+    return (names.lazy.compactMap { branches.start(fromDefault: $0) }.first ?? branches.first)?.reference
   }
 
   func explanation(in repository: RepositoryEntry, checkout: CheckoutEntry, settings: LogbookConfiguration.Settings?) -> String {
@@ -88,14 +106,14 @@ struct NewBranchForm: View {
     self.checkout = checkout
     self.model = model
     self.close = close
-    self._branch = State(initialValue: NewBranch(start: start))
+    self._branch = State(initialValue: NewBranch(chosenStart: start))
   }
 
   private var branches: [Branch] { browser.branches.value(for: RepositoryBrowser.repositorySubject(of: repository)) ?? [] }
 
   var body: some View {
     let (branches, settings) = (branches, model.knownSettings(of: repository))
-    let action = branch.action(in: repository, branches: branches, settings: settings)
+    let action = branch.action(in: repository, checkout: checkout, branches: branches, settings: settings)
     VStack(alignment: .leading, spacing: 16) {
       VStack(alignment: .leading, spacing: 2) {
         Text("New branch").font(.headline)
@@ -109,7 +127,10 @@ struct NewBranchForm: View {
         }
         GridRow {
           FormLabel("Starts at")
-          BranchPicker(title: "Starts at", branches: branches, selection: $branch.start)
+          BranchPicker(
+            title: "Starts at", branches: branches,
+            selection: Binding(
+              get: { branch.start(in: repository, checkout: checkout, branches: branches) }, set: { branch.chosenStart = $0 }))
         }
         GridRow {
           FormLabel("Check out")
@@ -119,8 +140,7 @@ struct NewBranchForm: View {
         GridRow {
           Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
           Text(
-            branch.isTaken(among: branches)
-              ? "There is a branch with this name already." : branch.explanation(in: repository, checkout: checkout, settings: settings)
+            branch.problem(in: repository, branches: branches) ?? branch.explanation(in: repository, checkout: checkout, settings: settings)
           ).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).frame(
             maxWidth: .infinity, minHeight: 34, alignment: .topLeading
           ).accessibilityIdentifier("new-branch-explanation")
@@ -133,10 +153,7 @@ struct NewBranchForm: View {
           action == nil || editor[checkout.id].isWorking
         ).accessibilityIdentifier("create-branch")
       }
-    }.padding(18).frame(width: 440).task {
-      await browser.loadBranches(of: repository, in: model.workspaces)
-      if branch.start == nil { branch.start = NewBranch.start(in: repository, branches: self.branches, checkout: checkout) }
-    }
+    }.padding(18).frame(width: 440).task { await browser.loadBranches(of: repository, in: model.workspaces) }
   }
 
   private func create(_ action: CheckoutAction?) {

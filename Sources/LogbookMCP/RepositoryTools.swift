@@ -173,13 +173,13 @@ extension MCPServer {
       throw LogbookError.invalid("\(branch) is the branch of a remote. Leave out the name of the remote to check it out here.")
     }
     // One that somebody pushed goes on from there. Otherwise there would be two different branches with its name.
-    let pushed = (["origin"] + (repository.remotes ?? [])).map { $0 + "/" + branch }
-    if let start, !pushed.contains(start), let existing = branches.first(where: { $0.isRemote && pushed.contains($0.name) }) {
+    let existing = branches.pushed(as: branch, remotes: repository.remotes)
+    if let start, let existing, start != existing.name {
       throw LogbookError.invalid(
         "\(branch) exists already, as \(existing.name), so it can't start from another branch. Leave out startingFrom to continue it.")
     }
-    let names = start.map { [$0] } ?? pushed + (repository.defaultBranch.map { [$0, "origin/" + $0] } ?? [])
-    guard let origin = names.lazy.compactMap({ name in branches.first { $0.name == name } }).first else {
+    let usual = existing ?? repository.defaultBranch.flatMap { branches.start(fromDefault: $0) }
+    guard let origin = start.map({ name in branches.first { $0.name == name } }) ?? usual else {
       throw LogbookError.invalid(
         start.map { "There is no branch \($0)." } ?? "This repository has no default branch to start from. Name one with startingFrom.")
     }

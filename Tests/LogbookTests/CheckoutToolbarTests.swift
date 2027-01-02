@@ -56,10 +56,13 @@ final class CheckoutToolsTests: XCTestCase {
   }
 
   func testAWorktreeIsNamedAfterTheLastPartOfItsBranch() {
-    let repository = repository([checkout("/r/app", "main"), checkout("/r/app/.worktrees/drift", "fix/drift")])
-    var new = NewBranch(name: " feature/log ", start: .init(name: "main"))
+    let main = checkout("/r/app", "main")
+    let repository = repository([main, checkout("/r/app/.worktrees/drift", "fix/drift")])
+    var new = NewBranch(name: " feature/log ", chosenStart: .init(name: "main"))
     let action = {
-      new.action(in: repository, branches: [self.branch("taken"), self.branch("origin/new", isRemote: true)], settings: self.settings)
+      new.action(
+        in: repository, checkout: main, branches: [self.branch("taken"), self.branch("origin/new", isRemote: true)], settings: self.settings
+      )
     }
     XCTAssertEqual(action(), .createBranch("feature/log", from: .init(name: "main"), .worktree(folder: ".worktrees", name: "log")))
     new.name = "feature/drift"
@@ -73,17 +76,17 @@ final class CheckoutToolsTests: XCTestCase {
       new.name = name
       XCTAssertNil(action(), name)
     }
-    XCTAssertNil(NewBranch(name: "new").action(in: repository, branches: [], settings: settings), "It starts nowhere")
+    XCTAssertNil(NewBranch(name: "new").action(in: repository, checkout: main, branches: [], settings: settings), "It starts nowhere")
   }
 
   func testAWorktreeIsOnlyMadeWhereTheConfigurationSays() {
     let main = checkout("/r/app", "main")
     let repository = repository([main])
-    var new = NewBranch(name: "new", start: .init(name: "main"))
-    XCTAssertNil(new.action(in: repository, branches: [], settings: nil))
+    var new = NewBranch(name: "new", chosenStart: .init(name: "main"))
+    XCTAssertNil(new.action(in: repository, checkout: main, branches: [], settings: nil))
     XCTAssertEqual(new.explanation(in: repository, checkout: main, settings: nil), NewBranch.unknownWorktree)
     new.destination = .here
-    XCTAssertNotNil(new.action(in: repository, branches: [], settings: nil))
+    XCTAssertNotNil(new.action(in: repository, checkout: main, branches: [], settings: nil))
   }
 
   func testSaysWhereABranchWillBe() {
@@ -105,7 +108,7 @@ final class CheckoutToolsTests: XCTestCase {
   func testABranchStartsAtTheDefaultOne() {
     let work = checkout("/r/app", "work")
     let start = { (branches: [Branch], name: String?) in
-      NewBranch.start(in: self.repository([work], defaultBranch: name), branches: branches, checkout: work)
+      NewBranch(name: "new").start(in: self.repository([work], defaultBranch: name), checkout: work, branches: branches)
     }
     let (main, copy, own) = (branch("main"), branch("origin/main", isRemote: true), branch("work"))
     XCTAssertEqual(start([own, copy, main], "main"), main.reference)
@@ -113,6 +116,33 @@ final class CheckoutToolsTests: XCTestCase {
     XCTAssertEqual(start([branch("a"), own], nil), own.reference)
     XCTAssertEqual(start([branch("a")], nil), .init(name: "a"))
     XCTAssertNil(start([], "main"))
+    let state = { (ahead: Int, behind: Int, isHere: Bool) in
+      [copy, self.branch("main", upstream: Upstream(name: "origin/main", ahead: ahead, behind: behind, isHere: isHere))]
+    }
+    XCTAssertEqual(start(state(0, 2, false), "main"), copy.reference, "Only older commits are here")
+    XCTAssertEqual(start(state(1, 2, false), "main"), main.reference, "It would leave out a commit")
+    XCTAssertEqual(start(state(0, 0, false), "main"), main.reference)
+    XCTAssertEqual(start(state(0, 2, true), "main"), main.reference, "That is another branch on this Mac")
+  }
+
+  func testANewBranchGoesOnFromTheOneWithItsNameOnARemote() {
+    let main = checkout("/r/app", "main")
+    let repository = repository([main], remotes: ["origin", "fork"])
+    let branches = [
+      branch("main"), branch("origin/fix", isRemote: true), branch("fork/mine", isRemote: true), branch("gone/old", isRemote: true),
+    ]
+    var new = NewBranch(name: "fix", destination: .here)
+    let action = { new.action(in: repository, checkout: main, branches: branches, settings: nil) }
+    XCTAssertEqual(action(), .createBranch("fix", from: .init(name: "origin/fix", isRemote: true), .here))
+    new.name = "mine"
+    XCTAssertEqual(action(), .createBranch("mine", from: .init(name: "fork/mine", isRemote: true), .here))
+    new.name = "old"
+    XCTAssertEqual(action(), .createBranch("old", from: .init(name: "main"), .here), "There is no such remote any more")
+    (new.name, new.chosenStart) = ("fix", .init(name: "main"))
+    XCTAssertNil(action())
+    XCTAssertEqual(new.problem(in: repository, branches: branches), "origin/fix has this name already, so the branch can only start there.")
+    new.chosenStart = .init(name: "origin/fix", isRemote: true)
+    XCTAssertNotNil(action())
   }
 
   func testARemoteBranchIsCheckedOutUnderItsOwnName() {

@@ -395,6 +395,19 @@ final class AgentToolTests: XCTestCase {
     }
   }
 
+  func testStartsWhereTheDefaultBranchWasFetchedLast() throws {
+    let first = try fixture.hash("HEAD")
+    let later = try fixture.commit("Later")
+    try runGit(["config", "remote.origin.url", "/nowhere"], at: fixture.repository)
+    try runGit(["config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"], at: fixture.repository)
+    try runGit(["update-ref", "refs/remotes/origin/main", later], at: fixture.repository)
+    try runGit(["branch", "-q", "--set-upstream-to", "origin/main"], at: fixture.repository)
+    try runGit(["reset", "-q", "--hard", first], at: fixture.repository)
+    let made = try call("create_worktree", ["repositoryPath": fixture.repository.path, "branch": "next"])
+    XCTAssertEqual(made.payload["startedFrom"] as? String, "origin/main", made.text)
+    XCTAssertEqual(try fixture.hash("next"), later)
+  }
+
   func testContinuesABranchThatIsOnlyOnARemote() throws {
     try runGit(["switch", "-q", "-c", "pushed"], at: fixture.repository)
     let head = try fixture.commit("Pushed")

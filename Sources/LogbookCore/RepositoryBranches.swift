@@ -18,6 +18,26 @@ extension Branch {
   public var reference: Reference { Reference(name: name, isRemote: isRemote) }
 }
 
+extension Collection<Branch> {
+  /// The branch of a remote that a new one with this name has to go on from. One that starts elsewhere would be another branch with its name,
+  /// which can’t be pushed there.
+  public func pushed(as name: String, remotes: [String]?) -> Branch? {
+    (["origin"] + (remotes ?? [])).lazy.compactMap { self.named($0 + "/" + name, isRemote: true) }.first
+  }
+
+  /// Where a new branch starts when nobody says it: at the default branch, or where its remote had it last when this Mac only lacks commits
+  /// of that.
+  public func start(fromDefault name: String) -> Branch? {
+    guard let local = named(name, isRemote: false) else { return named("origin/" + name, isRemote: true) }
+    guard let upstream = local.upstream, upstream.behind > 0, upstream.ahead == 0, !upstream.isHere else { return local }
+    return named(upstream.name, isRemote: true) ?? local
+  }
+
+  private func named(_ name: String, isRemote: Bool) -> Branch? {
+    first { $0.isRemote == isRemote && $0.name.utf8.elementsEqual(name.utf8) }
+  }
+}
+
 public enum BranchDestination: Equatable, Sendable {
   case here
   /// A new folder with this name in `folder`, which is inside the main checkout unless it starts with `/` or `~/`.
