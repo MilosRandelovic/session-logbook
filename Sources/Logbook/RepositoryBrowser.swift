@@ -310,6 +310,9 @@ extension RepositoryBrowser {
       ?? files.first
   }
 
+  /// What ⌫ discards. After one was discarded, the next is shown in its place, which nobody has picked.
+  var discardable: ChangedFile? { files.first { $0.id == pickedFile && $0.canBeDiscarded } }
+
   func load(_ source: Source?, finding found: Set<String> = [], after edits: Int = 0, in workspaces: [WorkspaceRoot]) async {
     self.found = found
     guard let source else {

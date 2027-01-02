@@ -501,6 +501,22 @@ import XCTest
     XCTAssertEqual(text("notes.txt"), "one\nthree\n")
   }
 
+  func testTheFileThatTakesThePlaceOfADiscardedOneStays() async throws {
+    try write("another\n", to: "other.txt")
+    try await openFileStatus()
+    try await window.moveKeyboard(to: "file-notes.txt")
+    window.press(.delete)
+    try await window.waitFor("Discarded notes.txt")
+    try await waitUntil { self.window.isSelected("file-other.txt") && !self.editor[self.work].isWorking }
+    window.press(.delete)
+    await window.settle()
+    XCTAssertFalse(editor[work].isWorking)
+    XCTAssertEqual(text("other.txt"), "another\n")
+    try await window.moveKeyboard(to: "file-other.txt")
+    window.press(.delete)
+    try await window.waitFor("Discarded other.txt")
+  }
+
   func testTheKeyboardPassesOverLinesThatDidNotChange() async throws {
     try write("1\n2\n3\n", to: "notes.txt")
     try runGit(["add", "notes.txt"], at: URL(fileURLWithPath: work))
