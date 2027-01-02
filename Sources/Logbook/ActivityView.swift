@@ -186,7 +186,7 @@ struct ActivityView: View {
       } header: {
         SidebarSectionLabel(title: "Attention")
       }
-    }.listStyle(.sidebar).scrollContentBackground(.hidden).onDeleteCommand { model.removeSelectedWorkspace() }
+    }.listStyle(.sidebar).scrollContentBackground(.hidden).onDeleteCommand { model.askToRemoveSelectedWorkspace() }
   }
 
   var workspaceSidebarRows: some View {
@@ -198,14 +198,15 @@ struct ActivityView: View {
         WorkspaceSidebarButton(
           workspace: workspace, count: model.workCount(in: workspace), selected: model.selectedWorkspaceID == workspace.id,
           workspaceIDs: model.workspaces.map(\.id), draggedWorkspaceID: $draggedWorkspaceID,
-          action: { model.selectedWorkspaceID = workspace.id }, remove: { model.removeWorkspace(workspace) },
+          action: { model.selectedWorkspaceID = workspace.id }, remove: { model.askToRemove(workspace) },
           move: { model.moveWorkspace(id: $0, onto: $1) }
         ).swipeActions(edge: .trailing, allowsFullSwipe: true) {
-          Button(role: .destructive) {
-            model.removeWorkspace(workspace)
+          // Without the role for it, which would take the row away before the user has answered.
+          Button {
+            model.askToRemove(workspace)
           } label: {
             Label("Remove", systemImage: "trash")
-          }
+          }.tint(.red)
         }
       }
     }
@@ -601,7 +602,7 @@ struct WorkspaceSidebarButton: View {
       return move(draggedID, workspace.id)
     } isTargeted: {
       isDropTarget = $0
-    }.contextMenu { Button(role: .destructive, action: remove) { Label("Remove Workspace", systemImage: "minus.circle") } }.overlay(
+    }.contextMenu { Button(role: .destructive, action: remove) { Label("Remove Workspace…", systemImage: "minus.circle") } }.overlay(
       alignment: dropIndicatorAlignment
     ) {
       if showsDropIndicator {

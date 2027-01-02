@@ -183,7 +183,7 @@ struct RepositorySidebar: View {
         }
       }
       Button("Clean Up…") { model.showCleanup(.repository(repository.path)) }
-      Button("Remove from Workspace") { model.removeRepository(repository) }
+      Button("Remove from Workspace…") { model.askToRemove(repository) }
     }
     if !isCollapsed {
       ForEach(row.worktrees) { worktree in

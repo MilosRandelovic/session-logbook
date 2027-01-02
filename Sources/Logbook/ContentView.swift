@@ -51,7 +51,7 @@ package struct ContentView: View {
         Button("OK") {}
       } message: {
         Text($0)
-      }.task {
+      }.asksAboutRemoval($model.removal) { model.remove($0) }.task {
         while !Task.isCancelled {
           await model.refresh()
           do { try await model.waitForRefresh() } catch { break }

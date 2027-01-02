@@ -124,7 +124,7 @@ A `root` that is a symlink is resolved when Logbook first loads it. If the link 
 
 In **Activity**, select a workspace to filter Themes, Sessions, search results, counts, and attention filters to that root. Select **All Workspaces** to clear the filter. The **Repositories** tab has its own choice of workspaces in the view options.
 
-Drag the workspace rows in **Activity** to reorder them. To remove a workspace, right-click its row and choose **Remove Workspace**, or select it and use **Remove Workspace** from the File menu, which names the one it removes. Both change the configuration file. Removing a workspace leaves its folder alone.
+Drag the workspace rows in **Activity** to reorder them. To remove a workspace, right-click its row and choose **Remove Workspace…**, or select it and use **Remove Workspace…** from the File menu, which names the one it removes. Logbook asks first, because everything that the configuration file says about the workspace goes with it. The folder stays as it is.
 
 Discovery queries Git for branch, worktree, commit, and status information and reads dirty-file modification times. Git may read repository contents while answering those queries. Discovery refreshes periodically and when **Rescan Workspaces** is used. A repository can report a linked worktree outside the workspace roots; Logbook may display that metadata, but it never inspects the external location.
 

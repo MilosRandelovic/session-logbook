@@ -437,7 +437,8 @@ final class RepositoryDescriptionTests: XCTestCase {
     model.addRepositories([folder])
     try await waitUntil { self.model.repositories.count == 2 }
     XCTAssertEqual(try listed()["code"]?.map { Array($0.utf8) }, [Array("listed".utf8), Array(name.utf8)])
-    model.removeRepository(try XCTUnwrap(model.repositories.last))
+    model.askToRemove(try XCTUnwrap(model.repositories.last))
+    model.remove(try XCTUnwrap(model.removal))
     try await waitUntil { self.model.repositories.count == 1 }
     XCTAssertEqual(try listed()["code"], ["listed"])
   }
@@ -456,12 +457,17 @@ final class RepositoryDescriptionTests: XCTestCase {
 
   func testRemovesARepositoryFromTheListAndLeavesItsFolder() async throws {
     let entry = try XCTUnwrap(model.repositories.first)
-    model.removeRepository(entry)
+    let before = try listed()
+    model.askToRemove(entry)
+    let removal = try XCTUnwrap(model.removal)
+    XCTAssertEqual(removal, .repository("listed", from: "code"))
+    XCTAssertEqual(try listed(), before, "It asks first")
+    model.remove(removal)
     try await waitUntil { self.model.repositories.isEmpty }
     XCTAssertEqual(try listed(), ["code": [], "inner": []])
     XCTAssertTrue(FileManager.default.fileExists(atPath: entry.path))
     // Asked for again from a menu that was open meanwhile.
-    model.removeRepository(entry)
+    model.remove(removal)
     model.addRepositories([root.appendingPathComponent("new")])
     try await waitUntil { self.model.repositories.count == 1 }
     XCTAssertNil(model.refusedChange)

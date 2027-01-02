@@ -519,7 +519,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
       gate.arm()
       switch action {
       case "add": model.addWorkspaces([roots[2]])
-      case "remove": model.removeWorkspace(first)
+      case "remove": model.remove(.workspace(first.name))
       case "reorder": model.moveWorkspaces(fromOffsets: IndexSet(integer: 0), toOffset: 2)
       case "status": model.setStatus(.completed, for: claim)
       default:
@@ -894,7 +894,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     try FileManager.default.createSymbolicLink(at: file, withDestinationURL: dotfiles.appendingPathComponent("config.yml"))
     try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: dotfiles.path)
     defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dotfiles.path) }
-    model.removeWorkspace(model.workspaces[0])
+    model.remove(.workspace(model.workspaces[0].name))
     try await waitUntil { model.refusedChange != nil }
     XCTAssertTrue(model.refusedChange?.contains("config.yml") == true, model.refusedChange ?? "")
     XCTAssertEqual(try Data(contentsOf: file), saved)
@@ -1225,7 +1225,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
       runtime: fixtureRuntime, store: store, discovery: pausedDiscovery, harnessActivityDiscovery: StubHarnessActivityDiscovery())
     await model.refresh()
     XCTAssertEqual(model.discoveredWork.map(\.branch), ["feature/retained"])
-    model.removeWorkspace(parent)
+    model.remove(.workspace(parent.name))
     try await waitUntil { model.workspaces.map(\.id) == [child.id] && pausedDiscovery.count == 2 }
     model.selectedWorkspaceID = child.id
     XCTAssertEqual(model.discoveredWork.map(\.branch), ["feature/retained"])
@@ -1585,7 +1585,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     await model.refresh()
     XCTAssertEqual(model.sidebarScanStatus, .ready)
     XCTAssertEqual(model.discoveredWork.count, 1)
-    model.removeWorkspace(workspace)
+    model.remove(.workspace(workspace.name))
     try await waitUntil { model.workspaces.isEmpty && model.lastDiscoveryAt == nil }
     XCTAssertEqual(model.sidebarScanStatus, .unconfigured)
     XCTAssertTrue(model.discoveredWork.isEmpty)
@@ -1607,7 +1607,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
       runtime: fixtureRuntime, store: store, discovery: discovery, harnessActivityDiscovery: StubHarnessActivityDiscovery())
     let refresh = Task { await model.refresh() }
     try await waitUntil { model.isDiscovering }
-    model.removeWorkspace(workspace)
+    model.remove(.workspace(workspace.name))
     try await waitUntil { model.workspaces.isEmpty }
     discovery.resume.signal()
     await refresh.value
@@ -1904,7 +1904,10 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     let added = try XCTUnwrap(model.workspaces.first { $0.path == third.path })
     XCTAssertEqual(added.repositories, [added.path + "/repo"])
     model.selectedWorkspaceID = added.id
-    model.removeSelectedWorkspace()
+    model.askToRemoveSelectedWorkspace()
+    XCTAssertEqual(model.removal, .workspace(added.name))
+    XCTAssertEqual(try fixture.store.listWorkspaces().count, 3, "It asks first")
+    model.remove(.workspace(added.name))
     try await waitUntil { model.workspaces.count == 2 }
     XCTAssertNil(model.selectedWorkspaceID)
     XCTAssertFalse(try fixture.store.listWorkspaces().contains { $0.id == added.id })

@@ -103,7 +103,7 @@ struct MissingRepositoryView: View {
               .accessibilityIdentifier("clone")
           }
           Button("Find It on This Mac…", action: find).accessibilityIdentifier("find-repository")
-          Button("Remove from \(workspace.name)") { model.removeRepository(repository) }.accessibilityIdentifier("remove-repository")
+          Button("Remove from \(workspace.name)…") { model.askToRemove(repository) }.accessibilityIdentifier("remove-repository")
         }
       }
       if let failure = state.failure { FailureNote(text: failure) { editor.dismissFailure(in: repository.path) }.frame(maxWidth: 520) }

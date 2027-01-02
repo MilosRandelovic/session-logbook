@@ -4,7 +4,7 @@ import SwiftUI
 
 package struct WorkspaceSettingsView: View {
   @Bindable private var model: WorkspaceSettingsModel
-  @State private var removing: LogbookConfiguration.Workspace?
+  @State private var removing: Removal?
 
   package init(model: WorkspaceSettingsModel) { self.model = model }
 
@@ -19,7 +19,7 @@ package struct WorkspaceSettingsView: View {
         HStack(spacing: 0) {
           workspaceList.frame(width: 180).padding([.leading, .vertical], SettingsPage.margin)
           if let workspace = model.selected {
-            WorkspaceForm(model: model, workspace: workspace).id(workspace.name)
+            WorkspaceForm(model: model, workspace: workspace, remove: { removing = $0 }).id(workspace.name)
           } else {
             ContentUnavailableView {
               Label("No Workspaces", systemImage: "square.stack.3d.up")
@@ -42,14 +42,7 @@ package struct WorkspaceSettingsView: View {
       footer
     }.onAppear { model.load() }.onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
       model.load()
-    }.confirmationDialog(
-      "Remove the workspace “\(removing?.name ?? "")”?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-      presenting: removing
-    ) { workspace in
-      Button("Remove Workspace", role: .destructive) { model.perform(.removeWorkspace(workspace.name)) }
-    } message: { _ in
-      Text("This removes it from the configuration file. The folder and its repositories stay where they are.")
-    }
+    }.asksAboutRemoval($removing) { model.perform($0.edit) }
   }
 
   private var workspaceList: some View {
@@ -57,13 +50,13 @@ package struct WorkspaceSettingsView: View {
       List(selection: Binding(get: { model.selected?.name }, set: { model.selectedName = $0 })) {
         ForEach(model.workspaces) { workspace in
           Label(workspace.name, systemImage: "folder").badge(workspace.repositories.count).tag(workspace.name).contextMenu {
-            Button("Remove Workspace…", role: .destructive) { removing = workspace }
+            Button("Remove Workspace…", role: .destructive) { removing = .workspace(workspace.name) }
           }
         }.onMove { source, destination in
           guard let index = source.first else { return }
           model.perform(.moveWorkspace(model.workspaces[index].name, to: index < destination ? destination - 1 : destination))
         }
-      }.listStyle(.inset).scrollContentBackground(.hidden).onDeleteCommand { removing = model.selected }.accessibilityIdentifier(
+      }.listStyle(.inset).scrollContentBackground(.hidden).onDeleteCommand { removeSelected() }.accessibilityIdentifier(
         "workspace-settings-list")
       Divider()
       HStack(spacing: 2) {
@@ -71,7 +64,7 @@ package struct WorkspaceSettingsView: View {
           model.isFindingRepositories
         ).help("Add a workspace").accessibilityLabel("Add Workspace")
         Button {
-          removing = model.selected
+          removeSelected()
         } label: {
           Image(systemName: "minus").frame(width: 24, height: 22).contentShape(Rectangle())
         }.disabled(model.selected == nil).help("Remove the selected workspace").accessibilityLabel("Remove Workspace")
@@ -80,6 +73,8 @@ package struct WorkspaceSettingsView: View {
       }.buttonStyle(.borderless).padding(4)
     }.settingsBox()
   }
+
+  private func removeSelected() { removing = model.selected.map { .workspace($0.name) } }
 
   private var footer: some View {
     HStack(spacing: 8) {
@@ -113,6 +108,7 @@ package struct WorkspaceSettingsView: View {
 private struct WorkspaceForm: View {
   let model: WorkspaceSettingsModel
   let workspace: LogbookConfiguration.Workspace
+  let remove: (_ removal: Removal) -> Void
   @State private var search = ""
   @State private var expanded: String?
   @State private var isAdding = false
@@ -159,7 +155,7 @@ private struct WorkspaceForm: View {
         ForEach(repositories) { repository in
           RepositoryRows(
             model: model, workspace: workspace, repository: repository, isExpanded: expanded == repository.name,
-            toggle: { expanded = expanded == repository.name ? nil : repository.name })
+            toggle: { expanded = expanded == repository.name ? nil : repository.name }, remove: remove)
         }
       } header: {
         HStack {
@@ -259,6 +255,7 @@ private struct RepositoryRows: View {
   let repository: LogbookConfiguration.Repository
   let isExpanded: Bool
   let toggle: () -> Void
+  let remove: (_ removal: Removal) -> Void
   @State private var isEnteringRemote = false
   @State private var isAddingCheck = false
 
@@ -294,9 +291,7 @@ private struct RepositoryRows: View {
           }
         }.help("Only the entry moves. The folder stays where it is.")
       }
-      Button("Remove from \(workspace.name)", role: .destructive) {
-        model.perform(.removeRepository(repository.name, from: workspace.name))
-      }
+      Button("Remove from \(workspace.name)…", role: .destructive) { remove(.repository(repository.name, from: workspace.name)) }
     }
     // Under the name, which the chevron moves in.
     if isExpanded { Group { details }.padding(.leading, 21) }

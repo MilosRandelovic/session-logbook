@@ -107,8 +107,11 @@ private struct LogbookCommands: Commands {
       Button("Session Messages…") { openWindow(id: "messages") }
       Divider()
       // Named, because it can be picked in a tab that isn’t in front.
-      Button(model.selectedWorkspace.map { "Remove Workspace “\($0.name)”" } ?? "Remove Workspace") { model.removeSelectedWorkspace() }
-        .disabled(model.selectedWorkspace == nil)
+      Button(model.selectedWorkspace.map { "Remove Workspace “\($0.name)”…" } ?? "Remove Workspace…") {
+        // It asks there, and can have been closed.
+        openWindow(id: "main")
+        model.askToRemoveSelectedWorkspace()
+      }.disabled(model.selectedWorkspace == nil)
       Divider()
       Button("Rescan Workspaces") { model.reloadScan() }.keyboardShortcut("r", modifiers: .command)
     }

@@ -176,6 +176,7 @@ struct CleanupPresentation: Identifiable {
   @ObservationIgnored private let findRepositories: @Sendable (_ folder: URL) throws -> [String]
   private(set) var configurationError: String?
   /// What the file said when it could last be read.
+  ///
   /// Nil until the file could be read. The workspaces of an earlier one are in use then, but nobody knows what it says about them.
   private(set) var configured: LogbookConfiguration?
   /// Repositories whose remote the user wants to decide about later, for as long as Logbook is running.
@@ -183,6 +184,8 @@ struct CleanupPresentation: Identifiable {
   /// Why the last change from the sidebar was not saved. Separate from `configurationError`, which every refresh decides again, so the reason
   /// stays until the user dismisses it.
   var refusedChange: String?
+  /// What the user is asked about.
+  var removal: Removal?
   @ObservationIgnored var cleanupInspectionFinished: (@Sendable () -> Void)?
   private(set) var isRefreshing = false
   private(set) var isDiscovering = false
@@ -811,18 +814,14 @@ struct CleanupPresentation: Identifiable {
     }
   }
 
-  func removeRepository(_ repository: RepositoryEntry) {
-    guard let (workspace, name) = listing(of: repository) else { return }
-    changeConfiguration { configuration, _ in
-      let listed = configuration.workspaces.first { $0.name == workspace.name }?.repositories.contains { $0.name == name } ?? false
-      return listed ? [.removeRepository(name, from: workspace.name)] : []
-    }
+  func askToRemove(_ repository: RepositoryEntry) {
+    if let (workspace, name) = listing(of: repository) { removal = .repository(name, from: workspace.name) }
   }
 
-  func removeWorkspace(_ workspace: WorkspaceRoot) {
-    changeConfiguration { configuration, _ in
-      configuration.workspaces.contains { $0.name == workspace.name } ? [.removeWorkspace(workspace.name)] : []
-    }
+  func askToRemove(_ workspace: WorkspaceRoot) { removal = .workspace(workspace.name) }
+
+  func remove(_ removal: Removal) {
+    changeConfiguration { configuration, _ in removal.isPossible(in: configuration) ? [removal.edit] : [] }
   }
 
   private typealias ConfigurationChange =
@@ -905,10 +904,7 @@ struct CleanupPresentation: Identifiable {
     configurationError = nil
   }
 
-  package func removeSelectedWorkspace() {
-    guard let selectedWorkspace else { return }
-    removeWorkspace(selectedWorkspace)
-  }
+  package func askToRemoveSelectedWorkspace() { if let selectedWorkspace { askToRemove(selectedWorkspace) } }
 
   func moveWorkspaces(fromOffsets source: IndexSet, toOffset destination: Int) {
     let moving = source.sorted().compactMap { workspaces.indices.contains($0) ? workspaces[$0] : nil }
