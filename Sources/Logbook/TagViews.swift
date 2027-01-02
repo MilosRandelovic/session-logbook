@@ -37,6 +37,39 @@ extension TagList {
   }
 }
 
+/// What can be done about a tag that isn’t as it is on the remote.
+struct TagActions: View {
+  let tag: Tag
+  let remote: String?
+  let perform: (_ action: CheckoutAction) -> Void
+
+  var body: some View {
+    if let remote {
+      switch tag.difference {
+      case .onlyHere: push("Push Tag…", to: remote).buttonStyle(.borderedProminent)
+      case .moved(let object):
+        Button("Use \(remote)’s") { perform(.replaceTag(tag.reference, with: object)) }.buttonStyle(.borderedProminent)
+          .accessibilityIdentifier("replace-tag")
+      case .deleted:
+        push("Push Again…", to: remote)
+        DeleteTagButton(tag: tag, perform: perform).buttonStyle(.borderedProminent)
+      case nil: EmptyView()
+      }
+    }
+  }
+
+  private func push(_ title: String, to remote: String) -> some View {
+    Button(title) { perform(.pushTag(tag.reference, to: remote)) }.accessibilityIdentifier("push-tag")
+  }
+}
+
+struct DeleteTagButton: View {
+  let tag: Tag
+  let perform: (_ action: CheckoutAction) -> Void
+
+  var body: some View { Button("Delete Here") { perform(.deleteTag(tag.reference)) }.accessibilityIdentifier("delete-tag") }
+}
+
 /// A line about a tag, above the files it changed.
 struct TagNote: View {
   let text: String

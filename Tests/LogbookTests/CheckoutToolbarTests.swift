@@ -166,6 +166,9 @@ final class CheckoutToolsTests: XCTestCase {
     let cancel = CheckoutAction.cancel(.init(kind: .cherryPick, source: nil, message: "")).question(about: nil)
     XCTAssertEqual(cancel?.confirm, "Cancel Cherry-Pick")
     XCTAssertEqual(cancel?.isDestructive, true)
+    let tag = Tag.Reference(name: "v1", object: "t")
+    XCTAssertEqual(CheckoutAction.pushTag(tag, to: "origin").question(about: nil)?.title, "Push v1 to origin?")
+    XCTAssertNil(CheckoutAction.deleteTag(tag).question(about: .protected("main")), "It can be undone")
   }
 
   func testSaysWhatIsUnfinishedAndWhoseLinesAreWhose() {

@@ -12,6 +12,8 @@ public struct Tag: Identifiable, Equatable, Sendable {
       self.name = name
       self.object = object
     }
+
+    var fullName: String { "refs/tags/" + name }
   }
 
   /// How it is unlike the tag of the same name on the main remote, as of the last fetch.
@@ -86,6 +88,7 @@ struct RemoteTags: Codable, Equatable {
 
   /// The tags that another remote had say nothing about this one.
   let address: String
+  /// Nil while only tags that were pushed since are known.
   private(set) var checkedAt: Date?
   /// The object of each tag, by its name as Git has it.
   private var present: [Data: String] = [:]
@@ -94,12 +97,16 @@ struct RemoteTags: Codable, Equatable {
 
   init(address: String) { self.address = address }
 
+  func objects(among here: [Data: String]) -> [String] { here.filter { present[$0.key] == $0.value }.map(\.value) }
+
   func difference(of tag: Tag.Reference) -> Tag.Difference? {
     let name = Data(tag.name.utf8)
     if let object = present[name] { return object == tag.object ? nil : .moved(to: object) }
     guard checkedAt != nil else { return nil }
     return gone[name] == tag.object ? .deleted : .onlyHere
   }
+
+  mutating func add(_ tag: Tag.Reference) { present[Data(tag.name.utf8)] = tag.object }
 
   mutating func replace(with tags: [Data: String], besides here: [Data: String], at date: Date) {
     gone = gone.merging(present) { $1 }.filter { tags[$0.key] == nil && here[$0.key] == $0.value }
@@ -167,6 +174,15 @@ extension RepositoryReader {
   }
 }
 
+/// What was done to a tag.
+struct TagChange: Equatable, Sendable {
+  let name: String
+  /// Nil when there was none.
+  let from: String?
+  /// Nil when it was deleted.
+  let to: String?
+}
+
 extension RepositoryWriter {
   /// Gets the tags of the main remote that aren’t here, and notes which it has.
   ///
@@ -207,4 +223,73 @@ extension RepositoryWriter {
     return Set(output.split(separator: "\n").filter { $0.hasSuffix(" missing") }.map { String($0.dropLast(" missing".count)) })
   }
 
+  /// Sends one tag to a remote, which can’t be undone.
+  public func push(_ tag: Tag.Reference, to remote: String, at path: String, in workspaces: [WorkspaceRoot]) throws {
+    try write(path, in: workspaces) { directory in
+      try refuseChange(of: tag, at: directory)
+      // The user can have Git send other tags along.
+      let arguments = ["push", "--porcelain", "--no-follow-tags", remote, "\(tag.object):\(tag.fullName)"]
+      let result = try run(arguments, at: directory)
+      guard result.status == 0 else {
+        guard !Self.isRejected(result) else {
+          throw LogbookError.invalid("\(remote) has another \(tag.name) already. Fetch to compare the two.")
+        }
+        throw failure(result, at: directory)
+      }
+      guard let (main, stored) = try reader.remoteTags(at: directory), main == remote else { return }
+      var known = stored
+      known.add(tag)
+      try known.store(in: reader.commonDirectory(of: directory))
+    }
+  }
+
+  /// Deletes a tag here, and nowhere else.
+  public func delete(_ tag: Tag.Reference, at path: String, in workspaces: [WorkspaceRoot]) throws -> UndoableChange {
+    try write(path, in: workspaces) { directory in
+      try refuseChange(of: tag, at: directory)
+      return try change(TagChange(name: tag.name, from: tag.object, to: nil), at: directory)
+    }
+  }
+
+  /// Has a tag stand for what it does on the main remote.
+  public func replace(_ tag: Tag.Reference, with object: String, at path: String, in workspaces: [WorkspaceRoot]) throws -> UndoableChange {
+    try reader.validate(object)
+    return try write(path, in: workspaces) { directory in
+      try refuseChange(of: tag, at: directory)
+      if try !missingObjects(among: [object], at: directory).isEmpty, let remote = try reader.mainRemote(at: directory) {
+        try fetchTags([Data(tag.name.utf8)], from: remote.name, at: directory)
+      }
+      guard try missingObjects(among: [object], at: directory).isEmpty else {
+        throw LogbookError.invalid("\(tag.name) was moved again on the remote. Fetch to see where it is now.")
+      }
+      return try change(TagChange(name: tag.name, from: tag.object, to: object), at: directory)
+    }
+  }
+
+  func undo(_ change: TagChange, at directory: OwnedDirectory) throws {
+    guard try resolve("refs/tags/" + change.name, at: directory) == change.to else {
+      throw LogbookError.invalid("\(change.name) has changed since, so this can’t be undone.")
+    }
+    try self.change(TagChange(name: change.name, from: change.to, to: change.from), at: directory)
+  }
+
+  /// The tags that are on the main remote, as `git rev-list --stdin` takes what is to be left out. A commit can be there only through one.
+  func pushedTags(at directory: OwnedDirectory) throws -> Data {
+    guard let known = try reader.remoteTags(at: directory)?.known else { return Data() }
+    return Data(try known.objects(among: reader.tagObjects(at: directory)).map { "^\($0)\n" }.joined().utf8)
+  }
+
+  private func refuseChange(of tag: Tag.Reference, at directory: OwnedDirectory) throws {
+    guard try resolve(tag.fullName, at: directory) == tag.object else {
+      throw LogbookError.invalid("\(tag.name) has changed in the meantime. Look at it again first.")
+    }
+  }
+
+  /// Names what Git should find, so that a tag that somebody else makes or moves in the same moment stays.
+  @discardableResult private func change(_ change: TagChange, at directory: OwnedDirectory) throws -> UndoableChange {
+    let name = "refs/tags/" + change.name
+    let arguments = change.to.map { [name, $0, change.from ?? ""] } ?? ["-d", name, change.from ?? ""]
+    try git(["update-ref"] + arguments, at: directory)
+    return UndoableChange(.tag(change))
+  }
 }

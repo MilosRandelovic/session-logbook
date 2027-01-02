@@ -29,6 +29,12 @@ enum CheckoutAction: Equatable, Sendable {
   case createBranch(String, from: Branch.Reference, BranchDestination)
   case checkOut(String, BranchDestination)
 
+  case pushTag(Tag.Reference, to: String)
+  /// Deletes it here only.
+  case deleteTag(Tag.Reference)
+  /// Takes over what it stands for on the main remote.
+  case replaceTag(Tag.Reference, with: String)
+
   case setRemote(String)
   /// Gets the repository that belongs at this path.
   case clone(String)
@@ -70,6 +76,9 @@ extension CheckoutAction {
     case .delete: "Delete Stash"
     case .createBranch: "Create Branch"
     case .checkOut: "Check Out"
+    case .pushTag: "Push Tag"
+    case .deleteTag: "Delete Tag"
+    case .replaceTag: "Change Tag"
     case .setRemote: "Change Remote"
     case .clone: "Clone"
     }
@@ -152,6 +161,12 @@ extension CheckoutAction {
     case .checkOut(let name, let destination):
       try writer.checkOut(name, destination, at: path, in: workspaces)
       return Outcome(text: "Checked out \(name)", endsSteps: destination == .here)
+    case .pushTag(let tag, let remote):
+      try writer.push(tag, to: remote, at: path, in: workspaces)
+      return Outcome(text: "Pushed \(tag.name) to \(remote)")
+    case .deleteTag(let tag): return Outcome(change: try writer.delete(tag, at: path, in: workspaces), text: "Deleted \(tag.name)")
+    case .replaceTag(let tag, let object):
+      return Outcome(change: try writer.replace(tag, with: object, at: path, in: workspaces), text: "Changed \(tag.name)")
     case .setRemote(let address):
       return Outcome(change: try writer.setRemote(address, at: path, in: workspaces), text: "Changed the remote")
     case .clone(let address):
@@ -181,6 +196,11 @@ extension CheckoutAction {
       return protection.map {
         Question(title: $0.reason, explanation: "Push to \(upstream ?? branch) all the same?", confirm: "Push Anyway", cancel: "Cancel")
       }
+    case .pushTag(let tag, let remote):
+      return Question(
+        title: "Push \(tag.name) to \(remote)?",
+        explanation: "In some repositories a new tag starts a release. Logbook can’t take a pushed tag back.", confirm: "Push Tag",
+        cancel: "Cancel")
     case .cancel(let unfinished):
       let noun = unfinished.kind.noun
       return Question(

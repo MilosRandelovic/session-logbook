@@ -32,6 +32,7 @@ final class TagTextTests: XCTestCase {
 
 /// The tags of `app`, whose remote is a folder beside the workspace.
 @MainActor final class TagWindowTests: RepositoryWindowTestCase {
+  private var editor: CheckoutEditor { tabs.editor }
   private var server: URL { root.deletingLastPathComponent().appendingPathComponent("server.git") }
 
   override func setUp() async throws {
@@ -68,6 +69,12 @@ final class TagTextTests: XCTestCase {
     if showsTags { try await window.press("section-tags") }
   }
 
+  private func confirm() async throws {
+    try await waitUntil { self.editor[self.app].confirmation != nil }
+    let action = try XCTUnwrap(editor[app].confirmation?.action)
+    editor[app].confirmation = nil
+    await editor.perform(action, in: app, of: model.workspaces)?.value
+  }
   private func says(_ text: String, _ name: String) -> Bool { window.text(of: name).contains { $0.contains(text) } }
 
   func testTagsThatDifferComeFirstWithWhatIsDifferent() async throws {
@@ -84,10 +91,48 @@ final class TagTextTests: XCTestCase {
     XCTAssertEqual(tags?.count, 5)
     try await window.press("tag-same")
     try await waitUntil { self.window.isSelected("tag-same") }
+    XCTAssertNil(window.element("push-tag"))
     XCTAssertNil(window.element("tag-note"))
   }
 
-  func testAMovedTagIsCompared() async throws {
+  func testATagIsPushedAfterAQuestion() async throws {
+    try makeDifferences()
+    try await show()
+    try await window.press("tag-own")
+    try await waitUntil { self.says("origin didn’t have this tag", "tag-note") }
+    try await window.press("push-tag")
+    try await waitUntil { self.editor[self.app].confirmation?.question.title == "Push own to origin?" }
+    XCTAssertEqual(try git("tag", at: server.path), "nightly\nsame")
+    try await confirm()
+    try await window.waitFor("Pushed own to origin")
+    XCTAssertEqual(try git("tag", at: server.path), "nightly\nown\nsame")
+    try await waitUntil { self.window.element("tag-note") == nil && !self.says("Only here", "tag-own") }
+    XCTAssertTrue(says("Only here", "tag-own-too"), window.outline)
+  }
+
+  func testATagIsDeletedHereFromItsMenuAndComesBack() async throws {
+    try makeDifferences()
+    try await show()
+    try await window.waitFor("tag-own")
+    try await window.choose("Delete Here", from: "tag-own")
+    try await window.waitFor("Deleted own")
+    try await waitUntil { self.window.element("tag-own") == nil }
+    try await window.press("undo")
+    try await window.waitFor("tag-own")
+  }
+
+  func testWhatWasDeletedThereCanBeDeletedHere() async throws {
+    try makeDifferences()
+    try await show()
+    try await window.press("tag-old")
+    try await waitUntil { self.says("no longer does", "tag-note") }
+    try await window.waitFor("Push Again…")
+    try await window.press("delete-tag")
+    try await window.waitFor("Deleted old")
+    XCTAssertEqual(try git("tag", "--list", "old"), "")
+  }
+
+  func testAMovedTagIsComparedAndTakenOver() async throws {
     try makeDifferences()
     let theirs = try git("rev-parse", "nightly", at: server.path)
     try await show()
@@ -96,6 +141,12 @@ final class TagTextTests: XCTestCase {
     try await waitUntil { self.window.outline.contains("Tonight") }
     XCTAssertTrue(window.outline.contains(theirs.prefix(7)), window.outline)
     XCTAssertNil(window.element("file-README.md"))
+    try await window.press("replace-tag")
+    try await window.waitFor("Changed nightly")
+    XCTAssertEqual(try git("rev-parse", "nightly"), theirs)
+    try await window.press("undo")
+    try await waitUntil { (try? self.git("rev-parse", "nightly")) != theirs }
+    XCTAssertNil(editor[app].failure)
   }
 
   func testATagThatOnlyHasAnotherMessageThereIsSaidToBeOnTheSameCommit() async throws {

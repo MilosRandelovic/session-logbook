@@ -207,11 +207,13 @@ A fetch gets every tag that the main remote has and your repository doesn't, whi
 
 From the first fetch on, Logbook says how your tags differ from those on the remote. That is as old as the last fetch.
 
-- **Only here**: the remote doesn't have the tag.
-- **Moved on origin**: the remote has another tag by this name. Both commits are shown.
-- **Deleted on origin**: the remote had the tag at an earlier fetch.
+- **Only here**: the remote doesn't have the tag. **Push Tag…** sends it.
+- **Moved on origin**: the remote has another tag by this name. Both commits are shown, and **Use origin's** takes over the one on the remote.
+- **Deleted on origin**: the remote had the tag at an earlier fetch. **Delete Here** deletes it on this Mac too, and **Push Again…** sends it once more.
 
-Pushing a branch never sends tags along, also when Git's `push.followTags` is set.
+**Undo** takes back a deleted or replaced tag, but not one that was pushed.
+
+Each tag is pushed by itself, after a question, because a new tag starts a release in some repositories. Pushing a branch never sends tags along, also when Git's `push.followTags` is set.
 
 ### Search
 

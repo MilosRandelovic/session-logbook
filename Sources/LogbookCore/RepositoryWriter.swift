@@ -289,7 +289,7 @@ public struct RepositoryWriter: Sendable {
   }
 
   func isOnRemote(_ commit: String, at directory: OwnedDirectory) throws -> Bool {
-    try !git(["for-each-ref", "--count=1", "--contains=" + commit, "refs/remotes"], at: directory).isEmpty
+    try git(["rev-list", "--max-count=1", "--stdin", commit, "--not", "--remotes"], input: pushedTags(at: directory), at: directory).isEmpty
   }
 
   // MARK: Undoing
@@ -308,6 +308,7 @@ public struct RepositoryWriter: Sendable {
       case .chosen(let file, let folder, let changes): try unchoose(file, from: folder, changes, in: directory)
       case .stashed(let stash): try takeBack(stash, in: directory)
       case .remote(let change): try setBack(change, in: directory)
+      case .tag(let change): try undo(change, at: directory)
       case .deletedStash(let stash, let message): try git(["stash", "store", "--message", message, stash], at: directory)
       case .commit(let created, let previous, let branch):
         guard try head(of: directory) == created, try self.branch(of: directory) == branch else {
@@ -429,6 +430,7 @@ public struct UndoableChange: Equatable, Sendable {
     case stashed(String)
     case deletedStash(String, message: String)
     case remote(RemoteChange)
+    case tag(TagChange)
   }
 
   let action: Action
@@ -440,7 +442,7 @@ public struct UndoableChange: Equatable, Sendable {
   /// Whether it can still be taken back once the branch ends at another commit, or its commits are on a remote.
   public var isApartFromCommits: Bool {
     switch action {
-    case .files, .lines, .deletedStash, .remote: true
+    case .files, .lines, .deletedStash, .remote, .tag: true
     case .index, .commit, .moved, .squashed, .solved, .chosen, .stashed: false
     }
   }

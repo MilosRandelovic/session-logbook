@@ -52,7 +52,7 @@ extension RepositoryWriter {
 
   /// Sends the commits of a branch to the one of the same name that it follows, or to a new one that it then follows. It can’t be undone, so
   /// it only does so while that branch is the one that is checked out. Tags stay here, even when the user has Git send them along: each can
-  /// set something off on the remote, so a push of a branch has to leave them out.
+  /// set something off on the remote, so it is only pushed when it is asked for.
   public func push(_ name: String, publishing: Bool = false, at path: String, in workspaces: [WorkspaceRoot]) throws {
     try write(path, in: workspaces) { directory in
       try refuseBranch(otherThan: name, at: directory)
@@ -69,13 +69,19 @@ extension RepositoryWriter {
         (destination, arguments) = (upstream.name, [upstream.remote, "\(branch):\(upstream.reference)"])
       }
       let result = try run(["push", "--porcelain", "--no-follow-tags"] + arguments, at: directory)
-      guard result.status != 0 else { return }
-      // One line for the branch: its flag, its two names and what became of it.
-      let isRejected = result.standardOutput.split(separator: UInt8(ascii: "\n")).contains {
-        $0.first == UInt8(ascii: "!") && String(decoding: $0, as: UTF8.self).contains("\t[rejected]")
+      guard result.status == 0 else {
+        guard !Self.isRejected(result) else {
+          throw LogbookError.invalid("\(destination) has commits that aren’t here yet. Pull them first.")
+        }
+        throw failure(result, at: directory)
       }
-      guard !isRejected else { throw LogbookError.invalid("\(destination) has commits that aren’t here yet. Pull them first.") }
-      throw failure(result, at: directory)
+    }
+  }
+
+  /// `git push --porcelain` has one line for each reference: its flag, its two names and what became of it.
+  static func isRejected(_ result: SubprocessOutput) -> Bool {
+    result.standardOutput.split(separator: UInt8(ascii: "\n")).contains {
+      $0.first == UInt8(ascii: "!") && String(decoding: $0, as: UTF8.self).contains("\t[rejected]")
     }
   }
 
@@ -182,7 +188,8 @@ extension RepositoryWriter {
   /// It stops at each commit that conflicts, where a merge has everything to solve at once. So Logbook only rebases when nothing conflicts.
   private func rebase(_ head: String, onto tip: String, named name: String, at directory: OwnedDirectory) throws {
     let own = ["rev-list", "--count", head, "^" + tip]
-    guard try git(own, at: directory) == git(own + ["--not", "--remotes"], at: directory) else {
+    let onlyHere = try git(own + ["--stdin", "--not", "--remotes"], input: pushedTags(at: directory), at: directory)
+    guard try git(own, at: directory) == onlyHere else {
       throw LogbookError.invalid("Some commits of this branch are on a remote already, so others can have them. Merge instead.")
     }
     try refuseFilesInTheWay(ofMovingTo: tip, at: directory)

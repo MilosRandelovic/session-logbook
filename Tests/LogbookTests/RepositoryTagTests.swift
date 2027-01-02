@@ -46,6 +46,10 @@ final class RepositoryTagTests: XCTestCase {
   private func differences() throws -> [String: Tag.Difference] {
     Dictionary(uniqueKeysWithValues: try list().tags.compactMap { tag in tag.difference.map { (tag.name, $0) } })
   }
+  private func push(_ tag: Tag, to remote: String = "origin") throws {
+    try writer.push(tag.reference, to: remote, at: fixture.repository.path, in: workspaces)
+  }
+  private func undo(_ change: UndoableChange) throws { try writer.undo(change, at: fixture.repository.path, in: workspaces) }
 
   // MARK: Fetching
 
@@ -92,6 +96,10 @@ final class RepositoryTagTests: XCTestCase {
     try git("tag", "own")
     XCTAssertEqual(try differences(), [:])
     XCTAssertNil(try list().checkedAt)
+    try push(tag("own"))
+    try git("tag", "--force", "own", try fixture.commit("Later"))
+    try git("tag", "second")
+    XCTAssertEqual(try Set(differences().keys), ["own"], "Only what was pushed is known")
   }
 
   func testWorktreesShareWhatIsKnown() throws {
@@ -167,6 +175,131 @@ final class RepositoryTagTests: XCTestCase {
     try fetch()
     let writer = writer.answering { $0.first == "ls-remote" ? 128 : nil }
     assertRefuses("told to fail", try fetch(with: writer))
+  }
+
+  // MARK: Pushing
+
+  func testATagIsPushedByItself() throws {
+    try fetch()
+    try git("tag", "--annotate", "--message", "Mine", "own")
+    try git("tag", "--annotate", "--message", "Also mine", "second")
+    try fetch()
+    let writer = try fixture.writer(configuration: "[push]\n\tfollowTags = true\n")
+    try writer.push(tag("own").reference, to: "origin", at: fixture.repository.path, in: workspaces)
+    XCTAssertEqual(try onServer(), ["own"])
+    XCTAssertEqual(try differences(), ["second": .onlyHere])
+    XCTAssertEqual(try git("rev-parse", "own", at: server), try tag("own").object)
+  }
+
+  func testATagThatTheRemoteHasOtherwiseIsNotReplacedThere() throws {
+    let theirs = try theirs("v1")
+    try git("tag", "v1")
+    assertRefuses("origin has another v1 already", try push(tag("v1")))
+    XCTAssertEqual(try git("rev-parse", "v1", at: server), theirs)
+  }
+
+  func testOnlyTheTagThatTheUserSawIsPushedDeletedOrReplaced() throws {
+    try git("tag", "own")
+    let seen = try tag("own")
+    try git("tag", "--force", "own", try fixture.commit("Later"))
+    let path = fixture.repository.path
+    assertRefuses("own has changed in the meantime", try push(seen))
+    assertRefuses("own has changed in the meantime", _ = try writer.delete(seen.reference, at: path, in: workspaces))
+    assertRefuses("own has changed in the meantime", _ = try writer.replace(seen.reference, with: seen.object, at: path, in: workspaces))
+    XCTAssertEqual(try onServer(), [])
+  }
+
+  func testAPushThatFailsSaysWhy() throws {
+    try git("tag", "own")
+    assertRefuses(
+      "told to fail",
+      try writer.answering { $0.first == "push" ? 1 : nil }.push(
+        tag("own").reference, to: "origin", at: fixture.repository.path, in: workspaces))
+  }
+
+  func testATagOnAnotherRemoteSaysNothingAboutTheMainOne() throws {
+    let second = fixture.root.appendingPathComponent("second.git")
+    try runGit(["init", "--quiet", "--bare", second.path], at: fixture.root)
+    try git("remote", "add", "backup", second.path)
+    try git("tag", "own")
+    try fetch()
+    try push(tag("own"), to: "backup")
+    XCTAssertEqual(try git("tag", at: second), "own")
+    XCTAssertEqual(try differences(), ["own": .onlyHere])
+  }
+
+  // MARK: Changing
+
+  func testACommitThatIsOnTheRemoteThroughATagStays() throws {
+    try fixture.write("one\n", to: "a.txt")
+    try git("add", "--all")
+    let change = try XCTUnwrap(try writer.commit("Second", on: "main", at: fixture.repository.path, in: workspaces))
+    try git("tag", "own")
+    try push(tag("own"))
+    assertRefuses("on a remote already", try undo(change))
+    assertRefuses(
+      "on a remote already",
+      _ = try writer.commit("Other", amending: fixture.hash("HEAD"), on: "main", at: fixture.repository.path, in: workspaces))
+    try git("branch", "base", "HEAD~1")
+    try git("switch", "--quiet", "base")
+    try fixture.commit("Base")
+    try git("switch", "--quiet", "main")
+    assertRefuses(
+      "on a remote already", _ = try writer.merge(.init(name: "base"), by: .rebase, at: fixture.repository.path, in: workspaces))
+  }
+
+  func testDeletingHereCanBeUndone() throws {
+    let commit = try theirs("old")
+    try fetch()
+    try git("push", "--quiet", "origin", ":refs/tags/old", at: other)
+    try fetch()
+    let change = try writer.delete(tag("old").reference, at: fixture.repository.path, in: workspaces)
+    XCTAssertEqual(try list().tags, [])
+    try undo(change)
+    XCTAssertEqual(try tag("old").commit, commit)
+    XCTAssertEqual(try tag("old").difference, .deleted)
+    try push(tag("old"))
+    XCTAssertEqual(try onServer(), ["old"])
+    XCTAssertEqual(try differences(), [:])
+  }
+
+  func testTakingOverTheTagOfTheRemoteCanBeUndone() throws {
+    let first = try theirs("nightly")
+    try fetch()
+    let second = try theirs("nightly")
+    try fetch()
+    let change = try writer.replace(tag("nightly").reference, with: second, at: fixture.repository.path, in: workspaces)
+    XCTAssertEqual(try tag("nightly").commit, second)
+    XCTAssertEqual(try differences(), [:])
+    try undo(change)
+    XCTAssertEqual(try tag("nightly").commit, first)
+    XCTAssertEqual(try differences(), ["nightly": .moved(to: second)])
+  }
+
+  func testWhatTheRemoteHasIsFetchedOnceMoreWhenGitClearedItAway() throws {
+    try theirs("nightly")
+    try fetch()
+    let second = try theirs("nightly")
+    try fetch()
+    try git("prune", "--expire=now")
+    XCTAssertNil(try fixture.reader.compare(tag("nightly"), with: second, at: fixture.repository.path, in: workspaces).there)
+    _ = try writer.replace(tag("nightly").reference, with: second, at: fixture.repository.path, in: workspaces)
+    XCTAssertEqual(try tag("nightly").commit, second)
+  }
+
+  func testATagThatMovedOnceMoreIsNotTakenOver() throws {
+    let first = try theirs("nightly")
+    try fetch()
+    let second = try theirs("nightly")
+    try fetch()
+    try git("prune", "--expire=now")
+    // Otherwise the commit before would come along.
+    try git("reset", "--quiet", "--hard", "HEAD~1", at: other)
+    try theirs("nightly", "Another")
+    assertRefuses(
+      "was moved again on the remote",
+      _ = try writer.replace(tag("nightly").reference, with: second, at: fixture.repository.path, in: workspaces))
+    XCTAssertEqual(try tag("nightly").commit, first)
   }
 
   func testWhatCanNotBeReadCountsAsNeverFetched() throws {

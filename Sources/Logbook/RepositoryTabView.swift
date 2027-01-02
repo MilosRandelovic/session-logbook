@@ -38,7 +38,7 @@ struct RepositoryTabView: View {
     SidebarLayout(preferences: preferences) {
       RepositoryTabSidebar(
         model: model, tab: tab, repository: repository, toggled: toggledSections, startBranch: { newBranch = NewBranchRequest(start: $0) },
-        branchActions: branchActions)
+        branchActions: branchActions, tagActions: tagActions)
     } detail: {
       detail.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.detailBackground)
     }.task(id: Key(revision: model.scanRevision, defaultBranch: repository.status?.defaultBranch)) {
@@ -57,6 +57,22 @@ struct RepositoryTabView: View {
         model: model, editor: editor, repository: repository, branch: branch,
         branches: tab.browser.branches.value(for: RepositoryBrowser.repositorySubject(of: repository)) ?? [], checkout: checkout,
         show: { tab.show(.checkout($0), in: repository) }, startBranch: { newBranch = NewBranchRequest(start: $0) })
+    }
+  }
+
+  @ViewBuilder private func tagActions(_ tag: Tag) -> some View {
+    withTagEditing { perform in
+      TagActions(
+        tag: tag, remote: tab.browser.tags.value(for: RepositoryBrowser.repositorySubject(of: repository))?.remote, perform: perform)
+      if tag.difference == .onlyHere { DeleteTagButton(tag: tag, perform: perform) }
+    }
+  }
+
+  @ViewBuilder private func withTagEditing(@ViewBuilder _ content: (_ perform: @escaping (CheckoutAction) -> Void) -> some View)
+    -> some View
+  {
+    if let checkout = tab.checkout(in: repository) {
+      content { editor.request($0, in: checkout.id, of: model.workspaces) }.disabled(editor[checkout.id].isWorking)
     }
   }
 
@@ -91,7 +107,7 @@ struct RepositoryTabView: View {
       case .tag(let tag):
         let list = tab.browser.tags.value(for: RepositoryBrowser.repositorySubject(of: repository))
         DetailHeader(title: tag.name, subtitle: tab.browser.summary(of: tag, in: repository, remote: list?.remote, at: date), symbol: "tag")
-        {}
+        { withTagEditing { TagActions(tag: tag, remote: list?.remote, perform: $0).fixedSize() } }
         Divider()
         if case .moved = tag.difference, let remote = list?.remote {
           withFeedback(MovedTagView(model: model, browser: tab.browser, repository: repository, tag: tag, remote: remote))
@@ -153,7 +169,7 @@ extension RepositoryEntry {
 }
 
 /// The sections of an opened repository, with a search over all of them.
-private struct RepositoryTabSidebar<BranchMenu: View>: View {
+private struct RepositoryTabSidebar<BranchMenu: View, TagMenu: View>: View {
   let model: LogbookModel
   @Bindable var tab: RepositoryTab
   let repository: RepositoryEntry
@@ -161,6 +177,7 @@ private struct RepositoryTabSidebar<BranchMenu: View>: View {
   /// Asks about a new branch, which starts at this one.
   let startBranch: (_ start: Branch.Reference?) -> Void
   @ViewBuilder let branchActions: (_ branch: Branch) -> BranchMenu
+  @ViewBuilder let tagActions: (_ tag: Tag) -> TagMenu
   @FocusState private var isListFocused: Bool
 
   var body: some View {
@@ -286,7 +303,7 @@ private struct RepositoryTabSidebar<BranchMenu: View>: View {
         if let remote = tags?.remote, let mark = tag.mark(remote: remote) {
           Text(mark.text).font(.caption).foregroundStyle(mark.isWarning ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
         }
-      }
+      }.contextMenu { tagActions(tag) }
     }
   }
 
