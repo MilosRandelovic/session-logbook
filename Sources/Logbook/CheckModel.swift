@@ -17,6 +17,8 @@ import Observation
   /// Those in which checks are being run.
   private(set) var running: Set<String> = []
   @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
+  /// The output of a check is on its way to a session.
+  private(set) var isSending = false
   private let store: LogbookStore
   /// Reads how they went last in a checkout.
   @ObservationIgnored var stored: @Sendable (_ checkout: String) throws -> CheckRun?
@@ -161,8 +163,11 @@ import Observation
   func stop(_ checkout: String) { tasks[checkout]?.cancel() }
 
   /// Gives the session of a claim what a check printed.
-  @discardableResult func send(_ result: CheckRun.Result, of run: CheckRun, to claim: WorkItem) -> Task<Void, Never> {
-    Task {
+  @discardableResult func send(_ result: CheckRun.Result, of run: CheckRun, to claim: WorkItem) -> Task<Void, Never>? {
+    guard !isSending else { return nil }
+    isSending = true
+    return Task {
+      defer { isSending = false }
       do {
         try await ownedBackgroundTask(priority: .userInitiated) { [store, notify] in
           guard let contact = try store.mailboxContacts().first(where: { $0.workID == claim.id }) else {

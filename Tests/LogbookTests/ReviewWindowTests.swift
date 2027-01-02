@@ -368,6 +368,17 @@ final class ReviewWindowTests: RepositoryWindowTestCase {
     }
   }
 
+  func testTheLastTickCountsHoweverFastTheyFollowEachOther() async throws {
+    for last in [true, false] {
+      for isViewed in [true, false, true, false, last] { reviews.setViewed(isViewed, "a.txt", contents: "1..2", of: subject) }
+      reviews.setViewed(true, "b.txt", contents: "1..2", of: subject)
+      await reviews.savingTicks?.value
+      XCTAssertEqual(try store.reviews().viewed.map(\.path).sorted(), last ? ["a.txt", "b.txt"] : ["b.txt"])
+      XCTAssertEqual(reviews.isViewed("a.txt", contents: "1..2", of: subject), last)
+      XCTAssertNil(reviews.failure)
+    }
+  }
+
   func testTellsACodexSessionThatSomethingArrived() async throws {
     claim = try registerWork(in: store, sessionID: UUID().uuidString, repositoryPath: app, branch: "work", worktreePath: work)
     try openInbox(.codexQueue)
@@ -386,8 +397,11 @@ final class ReviewWindowTests: RepositoryWindowTestCase {
 
     var run = CheckRun(checkout: work, head: "0123456789", startedAt: fixtureRuntime.now(), commands: ["make"])
     run.results[0].outcome = .ended(2)
-    await model.checks.send(run.results[0], of: run, to: claim).value
+    let output = model.checks.send(run.results[0], of: run, to: claim)
+    XCTAssertNil(model.checks.send(run.results[0], of: run, to: claim), "The session would get it twice")
+    await output?.value
     XCTAssertNil(model.checks.failure)
+    XCTAssertFalse(model.checks.isSending)
     XCTAssertEqual(notified.queued.count { $0.hasPrefix(claim.sessionID + ":") }, 2)
     XCTAssertEqual(try store.mailboxSnapshot().messages.map(\.deliveryState), [.queueAccepted, .queueAccepted])
   }
@@ -543,7 +557,7 @@ final class ReviewWindowTests: RepositoryWindowTestCase {
     let run = CheckRun(checkout: work, head: "0123456789", startedAt: fixtureRuntime.now(), commands: ["make"])
     try openInbox()
     _ = try store.update(id: claim.id, status: .completed)
-    await model.checks.send(result, of: run, to: claim).value
+    await model.checks.send(result, of: run, to: claim)?.value
     XCTAssertEqual(model.checks.failure, "Codex has closed its inbox.")
   }
 

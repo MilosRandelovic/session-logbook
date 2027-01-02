@@ -27,6 +27,13 @@ import Observation
   var deletion: ReviewComment?
   private let store: LogbookStore
   private let notify: @Sendable (_ message: SessionMessage) throws -> Void
+  private struct Tick {
+    let file: ViewedFile
+    let isViewed: Bool
+  }
+  /// What was ticked and unticked and isn’t saved yet, in that order.
+  @ObservationIgnored private var unsavedTicks: [Tick] = []
+  @ObservationIgnored private(set) var savingTicks: Task<Void, Never>?
   @ObservationIgnored private var canonicalPaths: [String: String] = [:]
 
   /// `notify` is called with each message that is sent, for a session that doesn’t notice by itself.
@@ -97,7 +104,23 @@ import Observation
     let file = ViewedFile(subject: subject, path: path, contents: contents)
     // At once, because a checkbox that waits feels broken.
     if isViewed { snapshot.viewed.insert(file) } else { snapshot.viewed.remove(file) }
-    change { try $0.setViewed(path, contents: isViewed ? contents : nil, of: subject) }
+    unsavedTicks.append(Tick(file: file, isViewed: isViewed))
+    if savingTicks == nil { savingTicks = Task { await saveTicks() } }
+  }
+
+  /// One after another, because the last one counts. The list is read again once all are saved, and until then shows what was ticked.
+  private func saveTicks() async {
+    failure = nil
+    while !unsavedTicks.isEmpty {
+      let (file, isViewed) = (unsavedTicks[0].file, unsavedTicks.removeFirst().isViewed)
+      do {
+        try await ownedBackgroundTask(priority: .userInitiated) { [store] in
+          try store.setViewed(file.path, contents: isViewed ? file.contents : nil, of: file.subject)
+        }
+      } catch { failure = error.localizedDescription }
+    }
+    savingTicks = nil
+    do { try await refresh() } catch { failure = failure ?? error.localizedDescription }
   }
 
   /// What is being saved stays as it is, because the editor closes with it.

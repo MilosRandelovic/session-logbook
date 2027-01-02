@@ -65,7 +65,7 @@ struct ChecksView: View {
       if let last, let shown, !isOutdated, let recipient, last.failures.contains(last.results[shown]) {
         Button("Send Output to \(recipient.harness.displayHarnessName)", systemImage: "bubble.left") {
           model.send(last.results[shown], of: last, to: recipient)
-        }.fixedSize().accessibilityIdentifier("send-output")
+        }.fixedSize().disabled(model.isSending).accessibilityIdentifier("send-output")
       }
       if isRunning {
         Button("Stop", systemImage: "stop.fill") { model.stop(checkout.id) }.fixedSize().accessibilityIdentifier("stop-checks")
