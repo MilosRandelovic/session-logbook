@@ -82,7 +82,8 @@ public struct LogbookConfiguration: Equatable, Sendable {
   /// What applies to one repository, with what its workspace says for all.
   public struct Settings: Equatable, Sendable {
     public var remote: String?
-    /// The folder for new worktrees when it is written down. It is inside the main checkout, unless it starts with `/` or `~/`.
+    /// The folder for new worktrees of this repository when one is written down. It is inside the main checkout, unless it starts with `/` or
+    /// `~/`.
     public var worktrees: String?
     public var protectedBranches: [String] = []
     public var checks: [String] = []
@@ -140,7 +141,10 @@ public struct LogbookConfiguration: Equatable, Sendable {
     else { return settings }
     settings.workspace = workspace.name
     settings.remote = workspace.remote(for: repository)
-    settings.worktrees = workspace.worktrees
+    settings.worktrees = workspace.worktrees.map { folder in
+      // Several repositories share a folder outside of them, and two can have a branch of the same name.
+      Self.isInsideRepository(folder) ? folder : (folder.hasSuffix("/") ? folder : folder + "/") + repository.name
+    }
     settings.protectedBranches = repository.protectedBranches ?? workspace.protectedBranches
     settings.checks = repository.checks
     return settings

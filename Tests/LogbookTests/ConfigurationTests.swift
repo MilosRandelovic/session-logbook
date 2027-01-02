@@ -101,6 +101,21 @@ final class ConfigurationTests: XCTestCase {
     XCTAssertEqual(isProtected("/home/elsewhere"), [])
   }
 
+  func testEachRepositoryHasAPlaceOfItsOwnInASharedFolderForWorktrees() {
+    let root = WorkspaceRoot(id: "1", path: "/home/a", name: "a", addedAt: Date(timeIntervalSince1970: 0))
+    for (folder, worktrees, full) in [
+      ("/trees", "/trees/x/app", "/trees/x/app"), ("/trees/", "/trees/x/app", "/trees/x/app"), ("trees", "trees", "/home/a/x/app/trees"),
+      ("~/trees", "~/trees/x/app", LogbookConfiguration.expandedPath("~/trees/x/app")), (nil, nil, "/home/a/x/app/.worktrees"),
+    ] as [(String?, String?, String)] {
+      let configuration = LogbookConfiguration(workspaces: [
+        .init(name: "a", root: "~/a", worktrees: folder, repositories: [.init(name: "x/app")])
+      ])
+      let settings = configuration.settings(ofRepositoryAt: "/home/a/x/app", in: root)
+      XCTAssertEqual(settings.worktrees, worktrees)
+      XCTAssertEqual(settings.worktreeFolder(ofRepositoryAt: "/home/a/x/app"), full)
+    }
+  }
+
   func testAStarProtectsEveryBranchThatFits() {
     let root = WorkspaceRoot(id: "1", path: "/home/a", name: "a", addedAt: Date(timeIntervalSince1970: 0))
     for (pattern, expected) in [

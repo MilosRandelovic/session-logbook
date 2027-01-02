@@ -96,8 +96,8 @@ final class CheckoutToolsTests: XCTestCase {
     let text = { new.explanation(in: repository, checkout: $0, settings: settings) }
     XCTAssertEqual(text(main), "The worktree will be in .worktrees.")
     new.name = "feature/drift"
-    (settings.worktrees, settings.workspace) = ("~/trees", "personal")
-    XCTAssertEqual(text(main), "The worktree will be in ~/trees/drift, as config.yml says for personal.")
+    (settings.worktrees, settings.workspace) = ("~/trees/app", "personal")
+    XCTAssertEqual(text(main), "The worktree will be in ~/trees/app/drift, as config.yml says for personal.")
     new.destination = .here
     XCTAssertEqual(text(main), "The main checkout changes to the new branch. Uncommitted changes stay as they are.")
     XCTAssertEqual(text(work), "This worktree changes to the new branch. Uncommitted changes stay as they are.")
