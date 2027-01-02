@@ -260,7 +260,7 @@ extension RepositoryBrowser {
     /// Only for a comparison with the default branch.
     var comparison: Comparison?
     let files: [ChangedFile]
-    /// What waits to be finished in a folder.
+    /// The merge, rebase, cherry-pick or revert that Git has begun in a folder and not finished.
     var unfinished: UnfinishedMerge?
     /// The files in which conflicts were solved.
     var solved: Set<String> = []

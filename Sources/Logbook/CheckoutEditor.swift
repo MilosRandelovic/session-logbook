@@ -28,7 +28,7 @@ import Observation
 
   enum MergeRequest: Equatable {
     case defaultBranch
-    /// The one that most likely is wanted, when there is no reason for another.
+    /// The form starts with the branch that is most likely meant, and the user can pick another.
     case anyBranch
     case branch(Branch.Reference)
   }
@@ -79,7 +79,7 @@ import Observation
     var hasMessage: Bool { !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var isMessageOpen: Bool { !hasMessage || message == suggestion?.text }
 
-    /// A message to start from. One that was begun stays.
+    /// A commit message to start from. It never replaces one that the user has begun.
     fileprivate mutating func suggest(_ text: String, for reason: Suggestion.Reason) {
       guard isMessageOpen, !text.isEmpty else { return }
       (message, suggestion) = (text, Suggestion(text: text, reason: reason))
@@ -307,7 +307,7 @@ import Observation
 
   func stopAmending(in path: String) { self[path].stopAmending() }
 
-  /// Has the message of what waits to be finished there, or takes it away once nothing waits any more.
+  /// Suggests the message that Git prepared for an unfinished merge, cherry-pick or revert, or takes it away once that is finished.
   func suggest(_ unfinished: UnfinishedMerge?, in path: String) {
     if let unfinished { self[path].suggest(unfinished.message, for: .unfinished) } else { self[path].withdrawSuggestion(for: .unfinished) }
   }
@@ -337,7 +337,8 @@ import Observation
     guard lastShown?.step.id != registeredStep else { return }
     undoManager?.removeAllActions(withTarget: self)
     registeredStep = nil
-    // Another one can be gone in the same moment. What is registered and removed in one event leaves an Undo behind that does nothing.
+    // Another checkout can close in the same turn of the run loop. An undo that is registered and removed in one turn leaves an Undo command
+    // behind that does nothing.
     Task { registerLastStep() }
   }
 
