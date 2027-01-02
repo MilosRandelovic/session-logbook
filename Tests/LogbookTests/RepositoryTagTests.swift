@@ -296,7 +296,8 @@ final class RepositoryTagTests: XCTestCase {
     try fixture.commit("Base")
     try git("switch", "--quiet", "main")
     assertRefuses(
-      "on a remote already", _ = try writer.merge(.init(name: "base"), by: .rebase, at: fixture.repository.path, in: workspaces))
+      "on a remote already",
+      _ = try writer.merge(.init(name: "base"), into: "main", by: .rebase, at: fixture.repository.path, in: workspaces))
   }
 
   func testDeletingHereCanBeUndone() throws {

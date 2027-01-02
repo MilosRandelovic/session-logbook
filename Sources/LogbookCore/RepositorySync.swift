@@ -7,6 +7,8 @@ struct BranchMove: Equatable, Sendable {
   let branch: String?
   /// It was moved to a commit that somebody else made, so that it doesn’t matter when that is on a remote.
   let wasThereBefore: Bool
+  /// The newest of the commits that came from another branch. Nothing but this one may have them by now.
+  let broughtIn: String
 }
 
 public enum PullOutcome: Equatable, Sendable {
@@ -55,7 +57,7 @@ extension RepositoryWriter {
       }
       try refuseFilesInTheWay(ofMovingTo: tip, at: directory)
       try git(["merge", "--quiet", "--ff-only", "--no-overwrite-ignore", tip], at: directory)
-      return .moved(head.map { UndoableChange(.moved(.init(from: $0, to: tip, branch: branch, wasThereBefore: true))) })
+      return .moved(head.map { UndoableChange(.moved(.init(from: $0, to: tip, branch: branch, wasThereBefore: true, broughtIn: tip))) })
     }
   }
 
@@ -148,18 +150,20 @@ public enum MergeMethod: CaseIterable, Sendable {
 }
 
 public enum MergeOutcome: Equatable, Sendable {
-  case merged(UndoableChange)
+  /// Nil when somebody else made a commit here in the same moment, which undoing it would take away.
+  case merged(UndoableChange?)
   /// Everything is staged, with a message to start from.
   case staged(UndoableChange, message: String)
   case conflicts
 }
 
 extension RepositoryWriter {
-  /// Brings the commits of another branch into the checked out one.
-  public func merge(_ branch: Branch.Reference, by method: MergeMethod, at path: String, in workspaces: [WorkspaceRoot]) throws
-    -> MergeOutcome
-  {
+  /// Brings the commits of another branch into the checked out one, as long as that is still `target`.
+  public func merge(
+    _ branch: Branch.Reference, into target: String?, by method: MergeMethod, at path: String, in workspaces: [WorkspaceRoot]
+  ) throws -> MergeOutcome {
     try write(path, in: workspaces) { directory in
+      try refuseBranch(otherThan: target, at: directory)
       guard let head = try head(of: directory) else { throw LogbookError.invalid("This branch has no commits to merge into yet.") }
       guard let tip = try resolve(branch.fullName, at: directory) else { throw LogbookError.invalid("\(branch.name) no longer exists.") }
       guard try !reader.hasUnmergedFiles(at: directory) else { throw LogbookError.invalid("Solve the conflicts that are here first.") }
@@ -192,7 +196,11 @@ extension RepositoryWriter {
       guard let result = try self.head(of: directory), result != head else {
         throw LogbookError.invalid("This branch has all commits of \(branch.name) already.")
       }
-      return .merged(UndoableChange(.moved(.init(from: head, to: result, branch: current, wasThereBefore: result == tip))))
+      let isOwn =
+        try method == .rebase
+        ? isRebased(from: head, to: result, at: directory) : result == tip || parents(of: result, at: directory) == [head, tip]
+      guard isOwn else { return .merged(nil) }
+      return .merged(UndoableChange(.moved(.init(from: head, to: result, branch: current, wasThereBefore: result == tip, broughtIn: tip))))
     }
   }
 
@@ -215,6 +223,10 @@ extension RepositoryWriter {
     let passing = try IncomingFiles { RepositoryContentsParser.exactPaths(try git(paths + [$0, head, "^" + tip, "--"], at: directory)) }
     try refuseFilesInTheWay(of: passing, at: directory)
     try refuseFilesInTheWay(of: pathsWritten(merging: head, into: tip, at: directory), at: directory)
+    // Git would leave the merge out, and with it what was changed to solve its conflicts.
+    guard try git(["rev-list", "--max-count=1", "--merges", head, "^" + tip], at: directory).isEmpty else {
+      throw LogbookError.invalid("This branch has a merge of its own, which a rebase would leave out. Merge instead.")
+    }
     // The user can have Git move the other branches in between along, which undoing this wouldn’t move back.
     let result = try run(["-c", "rebase.updateRefs=false", "rebase", "--quiet", "--no-autosquash", tip], at: directory)
     guard result.status != 0 else { return }
@@ -225,8 +237,15 @@ extension RepositoryWriter {
     throw LogbookError.invalid("The commits can’t be moved onto \(name) without conflicts. Merge instead, and solve them all at once.")
   }
 
+  /// Git notes where a rebase began, and its last step is the last thing that happened to HEAD unless somebody made a commit since.
+  private func isRebased(from head: String, to result: String, at directory: OwnedDirectory) throws -> Bool {
+    let last = GitOutput.line(
+      from: try git(["log", "--walk-reflogs", "--max-count=1", "--no-show-signature", "--format=%H %gs"], at: directory))
+    return try resolve("ORIG_HEAD", at: directory) == head && last?.hasPrefix(result + " rebase") == true
+  }
+
   private func squashMessage(of tip: String, named name: String, since head: String, at directory: OwnedDirectory) throws -> String {
-    let output = try git(["log", "--reverse", "--format=%s", "--max-count=100", tip, "^" + head], at: directory)
+    let output = try git(["log", "--reverse", "--no-show-signature", "--format=%s", "--max-count=100", tip, "^" + head], at: directory)
     let subjects = String(decoding: output, as: UTF8.self).split(separator: "\n").map(String.init)
     return subjects.count == 1 ? subjects[0] : "Merge \(name)\n\n" + subjects.map { "- \($0)" }.joined(separator: "\n")
   }
@@ -272,11 +291,21 @@ extension RepositoryWriter {
     guard try change.wasThereBefore || !isOnRemote(change.to, at: directory) else {
       throw LogbookError.invalid("The result is on a remote already, so others can have it.")
     }
+    guard try isOnBranch(change.broughtIn, besides: change.branch, at: directory) else {
+      throw LogbookError.invalid("The branch that this brought in is gone, so undoing it would lose its commits.")
+    }
     try restore(change.from, from: change.to, at: directory)
     do { try git(["update-ref", "-m", "reset: undo", "HEAD", change.from, change.to], at: directory) } catch {
       try? restore(change.to, from: change.from, at: directory)
       throw error
     }
+  }
+
+  /// Whether another branch has this commit, here or on a remote, or a tag does.
+  private func isOnBranch(_ commit: String, besides branch: String?, at directory: OwnedDirectory) throws -> Bool {
+    let names = try git(
+      ["for-each-ref", "--contains=" + commit, "--format=%(refname)", "refs/heads", "refs/remotes", "refs/tags"], at: directory)
+    return names.split(separator: UInt8(ascii: "\n")).contains { Data($0) != branch.map { Data($0.utf8) } }
   }
 
   func unsquash(_ tree: String, onto head: String, in directory: OwnedDirectory) throws {

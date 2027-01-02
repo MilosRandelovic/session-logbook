@@ -489,7 +489,7 @@ final class CheckoutToolsTests: XCTestCase {
     let started = { (tool: CheckoutTools.Tool, actions: [CheckoutAction]) in actions.filter(tool.starts) }
     let (main, here) = (Branch.Reference(name: "main", isRemote: false), CheckoutAction.checkOut("a", .here))
     let actions: [CheckoutAction] = [
-      .commit("m", amending: nil, on: nil), .fetch, .pull, .push("a", to: nil), .update, .merge(main, by: .rebase), .stash(""),
+      .commit("m", amending: nil, on: nil), .fetch, .pull, .push("a", to: nil), .update, .merge(main, into: nil, by: .rebase), .stash(""),
       .createBranch("a", from: main, .here), here, .discard([]),
     ]
     let tools: [CheckoutTools.Tool] = [.commit, .fetch, .pull(0), .push(1), .update, .merge, .stash]
@@ -731,7 +731,7 @@ final class CheckoutToolsTests: XCTestCase {
     try await window.waitFor("file-new.txt")
     try tab.browser.section = .history
     try await waitUntil { self.window.element("commit-message") == nil }
-    await editor.perform(.merge(.init(name: "side"), by: .squash), in: work, of: model.workspaces)?.value
+    await editor.perform(.merge(.init(name: "side"), into: "work", by: .squash), in: work, of: model.workspaces)?.value
     try tab.browser.section = .changes
     try await window.waitFor("staged-more.txt")
     await window.settle()

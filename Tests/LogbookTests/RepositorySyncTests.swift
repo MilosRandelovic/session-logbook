@@ -47,8 +47,12 @@ final class RepositorySyncTests: XCTestCase {
     try writer.push(git("branch", "--show-current"), publishing: publishing, at: place.path, in: place.workspaces)
   }
   private func undo(_ change: UndoableChange?) throws { try writer.undo(try XCTUnwrap(change), at: place.path, in: place.workspaces) }
+  private func checkedOut() throws -> String? {
+    let name = try git("branch", "--show-current")
+    return name.isEmpty ? nil : name
+  }
   private func merge(_ name: String, by method: MergeMethod = .merge, isRemote: Bool = false) throws -> MergeOutcome {
-    try writer.merge(.init(name: name, isRemote: isRemote), by: method, at: place.path, in: place.workspaces)
+    try writer.merge(.init(name: name, isRemote: isRemote), into: checkedOut(), by: method, at: place.path, in: place.workspaces)
   }
   private func merged(_ name: String, by method: MergeMethod = .merge) throws -> UndoableChange? {
     guard case .merged(let change) = try merge(name, by: method) else { return nil }
@@ -244,6 +248,53 @@ final class RepositorySyncTests: XCTestCase {
     assertRefuses("gone no longer exists", try merge("gone"))
   }
 
+  func testOnlyTheBranchThatTheUserSawIsMergedInto() throws {
+    try makeBranches()
+    let before = try fixture.hash("HEAD")
+    for method in MergeMethod.allCases {
+      assertRefuses(
+        "main is checked out here by now, and not work",
+        _ = try writer.merge(.init(name: "side"), into: "work", by: method, at: place.path, in: place.workspaces))
+    }
+    XCTAssertEqual(try fixture.hash("HEAD"), before)
+    XCTAssertEqual(try status(), [])
+  }
+
+  func testACommitThatSomebodyMakesMeanwhileIsNotTakenAway() throws {
+    try makeBranches()
+    let before = try fixture.hash("HEAD")
+    let commit: @Sendable () -> Void = { [fixture] in
+      try? runGit(["commit", "--quiet", "--allow-empty", "-m", "Theirs"], at: fixture!.repository)
+    }
+    for method in [MergeMethod.merge, .rebase] {
+      for isBefore in [true, false] {
+        var writer = writer
+        writer.capture = { [capture = writer.capture] command in
+          let isNext = command.arguments.contains(method == .rebase ? "rebase" : "merge")
+          if isNext, isBefore { commit() }
+          defer { if isNext, !isBefore { commit() } }
+          return try capture(command)
+        }
+        let outcome = try writer.merge(.init(name: "side"), into: "main", by: method, at: place.path, in: place.workspaces)
+        XCTAssertEqual(outcome, .merged(nil), "\(method) \(isBefore)")
+        XCTAssertNoThrow(try fixture.hash("HEAD^{/^Theirs}"))
+        try git("reset", "--quiet", "--hard", before)
+      }
+    }
+  }
+
+  func testUndoingKeepsCommitsThatNoOtherBranchHasByNow() throws {
+    try makeBranches()
+    for method in [MergeMethod.merge, .rebase] {
+      let change = try merged("side", by: method)
+      let tip = try fixture.hash("side")
+      try git("branch", "--quiet", "--force", "--delete", "side")
+      assertRefuses("is gone, so undoing it would lose its commits", try undo(change))
+      try git("branch", "side", tip)
+      try undo(change)
+    }
+  }
+
   func testMergingWithoutOwnCommitsMovesTheBranchOn() throws {
     try makeBranches()
     try git("push", "--quiet", "origin", "side")
@@ -263,6 +314,20 @@ final class RepositorySyncTests: XCTestCase {
     XCTAssertEqual(try fixture.hash("HEAD"), before)
     try push()
     assertRefuses("are on a remote already", try merge("side", by: .rebase))
+  }
+
+  func testABranchWithAMergeOfItsOwnIsNotRebased() throws {
+    try makeBranches()
+    try git("switch", "--quiet", "--create", "work", "main~1")
+    try fixture.write("work\n", to: "work")
+    try fixture.commit("Work")
+    try git("merge", "--quiet", "--no-ff", "--no-commit", "side")
+    try fixture.write("by hand\n", to: "a")
+    try git("add", "a")
+    try git("commit", "--quiet", "-m", "Merge side by hand")
+    let before = try fixture.hash("HEAD")
+    assertRefuses("has a merge of its own", try merge("main", by: .rebase))
+    XCTAssertEqual(try fixture.hash("HEAD"), before)
   }
 
   func testRebasingStopsWhereAMergeWouldHaveConflicts() throws {
@@ -507,7 +572,7 @@ final class RepositorySyncTests: XCTestCase {
     try fixture.write("mine\n", to: "old/secret")
 
     let merge = { (writer: RepositoryWriter, method: MergeMethod) in
-      try writer.merge(.init(name: "side"), by: method, at: self.place.path, in: self.place.workspaces)
+      try writer.merge(.init(name: "side"), into: self.checkedOut(), by: method, at: self.place.path, in: self.place.workspaces)
     }
     let withoutFolders = try fixture.writer(configuration: "[merge]\n  directoryRenames = false\n")
     for method in [MergeMethod.merge, .squash] { assertRefuses("old/secret isn’t in Git", try merge(withoutFolders, method)) }
@@ -554,8 +619,8 @@ final class RepositorySyncTests: XCTestCase {
       ("switch", { try late.checkOut("tracking", .here, at: self.place.path, in: self.place.workspaces) as Any }),
       (
         "branch", { try late.createBranch("other", from: target, checkedOut: .here, at: self.place.path, in: self.place.workspaces) as Any }
-      ), ("merge", { try late.merge(target, by: .merge, at: self.place.path, in: self.place.workspaces) }),
-      ("squash", { try late.merge(target, by: .squash, at: self.place.path, in: self.place.workspaces) }),
+      ), ("merge", { try late.merge(target, into: self.checkedOut(), by: .merge, at: self.place.path, in: self.place.workspaces) }),
+      ("squash", { try late.merge(target, into: self.checkedOut(), by: .squash, at: self.place.path, in: self.place.workspaces) }),
     ]
     for (name, action) in actions {
       XCTAssertThrowsError(try action(), name) { XCTAssertTrue($0.localizedDescription.contains("would be overwritten"), "\(name): \($0)") }
@@ -1329,7 +1394,7 @@ final class RepositorySyncTests: XCTestCase {
     assertRefuses(
       "told to fail",
       try writer.answering { $0[0] == "merge-tree" ? 129 : nil }.merge(
-        .init(name: "side"), by: .merge, at: place.path, in: place.workspaces))
+        .init(name: "side"), into: "main", by: .merge, at: place.path, in: place.workspaces))
   }
 
   func testAProgramThatHasTheIndexIsNamedAsTheReason() throws {

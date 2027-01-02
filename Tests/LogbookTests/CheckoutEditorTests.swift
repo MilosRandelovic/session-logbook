@@ -205,7 +205,7 @@ import XCTest
     try runGit(["add", "side.txt"], at: at)
     try runGit(["commit", "-q", "-m", "Side"], at: at)
     try runGit(["checkout", "-q", "work"], at: at)
-    await perform(.merge(.init(name: "side"), by: .squash))
+    await perform(.merge(.init(name: "side"), into: "work", by: .squash))
     XCTAssertEqual(editor[work].message, "Side")
     await undo()
     XCTAssertEqual(editor[work].message, "")

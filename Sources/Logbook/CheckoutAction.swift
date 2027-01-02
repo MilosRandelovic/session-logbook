@@ -18,7 +18,7 @@ enum CheckoutAction: Equatable, Sendable {
   case push(String, to: String?)
   /// Finds out what is new on the remotes before the default branch is merged.
   case update
-  case merge(Branch.Reference, by: MergeMethod)
+  case merge(Branch.Reference, into: String?, by: MergeMethod)
   case cancel(UnfinishedMerge)
   case solve(FileConflict.Part, with: ConflictChoice, in: ChangedFile)
   case choose(FileConflict.Side, for: ChangedFile)
@@ -146,9 +146,10 @@ extension CheckoutAction {
     case .update:
       try writer.fetch(at: path, in: workspaces)
       return Outcome(merge: .defaultBranch)
-    case .merge(let branch, let method):
-      switch try writer.merge(branch, by: method, at: path, in: workspaces) {
-      case .merged(let change): return Outcome(change: change, text: "\(method == .rebase ? "Rebased onto" : "Merged") \(branch.name)")
+    case .merge(let branch, let target, let method):
+      switch try writer.merge(branch, into: target, by: method, at: path, in: workspaces) {
+      case .merged(let change):
+        return Outcome(change: change, text: "\(method == .rebase ? "Rebased onto" : "Merged") \(branch.name)", endsSteps: change == nil)
       case .staged(let change, let message):
         return Outcome(change: change, text: "Staged the changes of \(branch.name)", message: message, continuesInFiles: true)
       case .conflicts: return Outcome(endsSteps: true, continuesInFiles: true)

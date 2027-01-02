@@ -270,7 +270,7 @@ public struct RepositoryWriter: Sendable {
 
   func resolve(_ name: String, at directory: OwnedDirectory) throws -> String? { try reader.resolve(name, at: directory) }
 
-  private func parents(of commit: String?, at directory: OwnedDirectory) throws -> [String] {
+  func parents(of commit: String?, at directory: OwnedDirectory) throws -> [String] {
     guard let commit else { return [] }
     return String(decoding: try git(["rev-parse", commit + "^@"], at: directory), as: UTF8.self).split(separator: "\n").map(String.init)
   }

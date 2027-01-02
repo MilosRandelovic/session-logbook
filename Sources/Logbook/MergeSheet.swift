@@ -77,7 +77,7 @@ struct MergeSheet: View {
   private func merge() {
     guard let selection else { return }
     close()
-    editor.perform(.merge(selection, by: method), in: checkout.id, of: model.workspaces) { outcome in
+    editor.perform(.merge(selection, into: checkout.status.branch, by: method), in: checkout.id, of: model.workspaces) { outcome in
       if outcome.continuesInFiles { browser.section = .changes }
     }
   }
