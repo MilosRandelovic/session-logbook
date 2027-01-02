@@ -302,7 +302,9 @@ final class OwnedDirectory: @unchecked Sendable {
     do {
       let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
       try file.write(contentsOf: contents)
-      guard fchmod(descriptor, information.st_mode & 0o7777) == 0, renameat(parent.descriptor, temporary, parent.descriptor, name) == 0
+      // By its handle, which closes it as soon as nothing uses that any more.
+      guard fchmod(file.fileDescriptor, information.st_mode & 0o7777) == 0,
+        renameat(parent.descriptor, temporary, parent.descriptor, name) == 0
       else { throw Self.posixError(operation: "Write \(relativePath) in \(url.path)", errorNumber: errno) }
     } catch {
       unlinkat(parent.descriptor, temporary, 0)
@@ -429,8 +431,9 @@ final class OwnedDirectory: @unchecked Sendable {
     }
   }
 
-  static func posixError(operation: String, errorNumber: Int32) -> NSError {
-    contextualError(NSError(domain: NSPOSIXErrorDomain, code: Int(errorNumber)), operation: operation)
+  /// Describing the operation can call the system as well, so that is left until after `errno` was read.
+  static func posixError(operation: @autoclosure () -> String, errorNumber: Int32) -> NSError {
+    contextualError(NSError(domain: NSPOSIXErrorDomain, code: Int(errorNumber)), operation: operation())
   }
 }
 
