@@ -119,6 +119,11 @@ public final class ConfigurationStore: Sendable {
       guard try readText() == previous else { return false }
       // The file can be a link into a dotfiles repository. Replacing the link would cut that repository off from later changes.
       let destination = fileURL.resolvingSymlinksInPath()
+      if let target = try? FileManager.default.destinationOfSymbolicLink(atPath: destination.path) {
+        let path = (fileURL.path as NSString).abbreviatingWithTildeInPath
+        throw ConfigurationError(
+          line: nil, message: "\(path) is a link to \(target), which isn’t there. Restore that file, or remove the link.")
+      }
       try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
       try Data(text.utf8).write(to: destination, options: .atomic)
       return true

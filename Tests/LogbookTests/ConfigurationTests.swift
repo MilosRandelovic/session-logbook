@@ -812,6 +812,16 @@ final class ConfigurationStoreTests: XCTestCase {
     XCTAssertTrue(try String(contentsOf: target, encoding: .utf8).contains("name: a"))
   }
 
+  func testALinkToAFileThatIsGoneIsNotReplaced() throws {
+    let target = directory.appendingPathComponent("unmounted/dotfiles.yml")
+    try FileManager.default.createSymbolicLink(at: file, withDestinationURL: target)
+    let configuration = ConfigurationStore(fileURL: file)
+    XCTAssertThrowsError(try configuration.edit(.addWorkspace(.init(name: "a", root: "~/a")), of: nil, for: store())) { error in
+      XCTAssertTrue(error.localizedDescription.contains("is a link to \(target.path), which isn’t there."), error.localizedDescription)
+    }
+    XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: file.path), target.path)
+  }
+
   func testScanVisitsListedRepositoriesOnly() throws {
     let root = try folder("root")
     for name in ["listed", "unlisted", "group/nested"] {
