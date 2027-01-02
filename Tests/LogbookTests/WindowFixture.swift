@@ -21,7 +21,7 @@ import XCTest
   let panel: OffscreenPanel
   private let accessibilityMode: NSNumber?
 
-  init(_ view: some View, width: CGFloat = 1_280, height: CGFloat = 1_000) {
+  init(_ view: some View, width: CGFloat = 1_280, height: CGFloat = 1_000, styleMask: NSWindow.StyleMask = [.borderless]) {
     let application = NSApplication.shared
     application.finishLaunching()
     // Without it a scrolled list offers none of its rows.
@@ -29,7 +29,7 @@ import XCTest
     NativeAccessibilityMode.set(true, in: application)
     let size = NSSize(width: width, height: height)
     panel = OffscreenPanel(
-      contentRect: NSRect(origin: OffscreenPanel.origin, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+      contentRect: NSRect(origin: OffscreenPanel.origin, size: size), styleMask: styleMask, backing: .buffered, defer: false)
     panel.isReleasedWhenClosed = false
     panel.contentView = NSHostingView(rootView: view.frame(width: width, height: height).environment(\.accessibilityEnabled, true))
     panel.orderFrontRegardless()
@@ -323,9 +323,9 @@ import XCTest
   }
 
   /// Afterwards the window refreshes the model itself, so a test makes its changes before.
-  func open(reader: RepositoryReader = RepositoryReader(runtime: fixtureRuntime)) {
+  func open(reader: RepositoryReader = RepositoryReader(runtime: fixtureRuntime), styleMask: NSWindow.StyleMask = [.borderless]) {
     tabs = OpenedTabs(reader: reader, writer: RepositoryWriter(runtime: fixtureRuntime), preferences: preferences)
-    window = HostedView(ContentView(model: model, preferences: preferences, tabs: tabs))
+    window = HostedView(ContentView(model: model, preferences: preferences, tabs: tabs), styleMask: styleMask)
   }
 }
 

@@ -28,9 +28,11 @@ package struct ContentView: View {
 
   package var body: some View {
     VStack(spacing: 0) {
+      // Drawn last, because the backgrounds below reach up under the title bar, where the tabs are.
       WindowTabStrip(
         tabs: tabs, workspaces: model.workspaces, repositories: model.repositories, isFullScreen: isFullScreen,
-        search: { isSearching.toggle() })
+        search: { isSearching.toggle() }
+      ).zIndex(1)
       switch tabs.current(in: model.repositories) {
       case .repositories:
         RepositoriesView(model: model, browser: tabs.browser, editor: tabs.editor, preferences: preferences) { tabs.open($0, at: $1) }

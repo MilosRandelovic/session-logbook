@@ -291,6 +291,22 @@ final class SessionActivityTests: XCTestCase {
 @MainActor final class RepositoryTabViewTests: RepositoryWindowTestCase {
   private var tab: String { "tab-\(entry("app").id)" }
 
+  func testNothingIsDrawnOverTheTabsWhereTheTitleBarIs() async throws {
+    open(styleMask: [.titled, .resizable, .fullSizeContentView])
+    try await window.waitFor("tab-activity")
+    let view = try XCTUnwrap(window.panel.contentView)
+    XCTAssertGreaterThan(view.safeAreaInsets.top, 0)
+    let image = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+    view.cacheDisplay(in: view.bounds, to: image)
+    let scale = CGFloat(image.pixelsWide) / view.bounds.width
+    let colors = try ["tab-repositories", "tab-activity"].map { name in
+      let center = try XCTUnwrap(window.location(of: name))
+      // Above the title of the tab.
+      return try XCTUnwrap(image.colorAt(x: Int(center.x * scale), y: Int((view.bounds.height - center.y - 15) * scale)))
+    }
+    XCTAssertNotEqual(colors[0], colors[1], "Only the tab in front has the colour of what is below it")
+  }
+
   func testADoubleClickOpensACheckoutInATab() async throws {
     open()
     try await window.doubleClick("worktree-\(work)") { self.window.isSelected(self.tab) }
