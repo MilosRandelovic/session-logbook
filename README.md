@@ -213,7 +213,7 @@ From the first fetch on, Logbook says how your tags differ from those on the rem
 
 **Undo** takes back a deleted or replaced tag, but not one that was pushed.
 
-Each tag is pushed by itself, after a question, because a new tag starts a release in some repositories. Pushing a branch never sends tags along, also when Git's `push.followTags` is set.
+Each tag is pushed by itself, after a question, because a new tag starts a release in some repositories. Pushing a branch never sends tags along, also when Git's `push.followTags` is set. If a commit it sent has a tag that is only here, Logbook says so and offers to push that.
 
 ### Search
 

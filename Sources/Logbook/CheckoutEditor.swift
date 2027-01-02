@@ -15,6 +15,15 @@ import Observation
     let text: String
     /// Nil for something that can’t be undone.
     let step: Step.ID?
+    var tagOnlyHere: TagOnlyHere?
+  }
+
+  /// A tag that a push has left here, which is easily forgotten.
+  struct TagOnlyHere: Equatable {
+    let tag: Tag.Reference
+    let remote: String
+    /// How many more there are.
+    let others: Int
   }
 
   enum MergeRequest: Equatable {
@@ -189,7 +198,7 @@ import Observation
       if action.movesBranch { self[path].stopAmending() }
       if case .cancel = action { self[path].withdrawSuggestion(for: .unfinished) }
       if let message = outcome.message { self[path].suggest(message, for: .unfinished) }
-      self[path].announcement = outcome.text.map { .init(text: $0, step: step?.id) }
+      self[path].announcement = outcome.text.map { .init(text: $0, step: step?.id, tagOnlyHere: outcome.tagOnlyHere) }
       if let merge = outcome.merge { self[path].merge = merge }
       if action.changesCounts { self.changed() }
       succeeded(outcome)

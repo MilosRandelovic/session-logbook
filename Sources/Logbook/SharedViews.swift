@@ -32,15 +32,19 @@ struct AnnouncementBar: View {
   var body: some View {
     if let announcement = editor[path].announcement {
       HStack(spacing: 12) {
-        Image(systemName: announcement.step == nil ? "checkmark" : "arrow.uturn.backward").foregroundStyle(.secondary).accessibilityHidden(
-          true)
-        Text(announcement.text).lineLimit(1).truncationMode(.middle)
+        Image(systemName: announcement.symbol).foregroundStyle(.secondary).accessibilityHidden(true)
+        announcement.message.lineLimit(1).truncationMode(.middle)
         if announcement.step != nil {
           Button {
             editor.undo(in: path, of: workspaces)
           } label: {
             Text("Undo \(Text("⌘Z").foregroundStyle(.secondary))")
           }.disabled(editor[path].isWorking).accessibilityLabel("Undo").accessibilityIdentifier("undo")
+        }
+        if let left = announcement.tagOnlyHere, left.others == 0 {
+          Button("Push Tag…") { editor.request(.pushTag(left.tag, to: left.remote), in: path, of: workspaces) }.disabled(
+            editor[path].isWorking
+          ).accessibilityIdentifier("push-tag-left")
         }
       }.padding(.leading, 14).padding(.trailing, 8).frame(height: 40).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
         .overlay { RoundedRectangle(cornerRadius: 10).stroke(Color(nsColor: .separatorColor)) }.shadow(
@@ -51,6 +55,18 @@ struct AnnouncementBar: View {
           if !Task.isCancelled { editor.dismiss(announcement, in: path) }
         }
     }
+  }
+}
+
+private extension CheckoutEditor.Announcement {
+  var symbol: String { tagOnlyHere != nil ? "tag" : step == nil ? "checkmark" : "arrow.uturn.backward" }
+
+  var message: Text {
+    guard let tagOnlyHere else { return Text(text) }
+    let name = Text(tagOnlyHere.tag.name).bold()
+    return tagOnlyHere.others == 0
+      ? Text("\(text) \(name) is still only here.")
+      : Text("\(text) \(name) and \(tagOnlyHere.others.counted("other tag")) are still only here.")
   }
 }
 

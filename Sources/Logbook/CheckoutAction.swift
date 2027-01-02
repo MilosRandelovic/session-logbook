@@ -46,6 +46,8 @@ extension CheckoutAction {
     var change: UndoableChange?
     /// Said when the lists don’t show it.
     var text: String?
+    /// Could still be pushed after what was done.
+    var tagOnlyHere: CheckoutEditor.TagOnlyHere?
     /// What was done to commits before can’t be undone any more.
     var endsSteps = false
     /// For the next commit, unless one is begun.
@@ -129,8 +131,13 @@ extension CheckoutAction {
       case .diverged(let upstream): return Outcome(merge: .branch(upstream))
       }
     case .push(let branch, let upstream):
-      try writer.push(branch, publishing: upstream == nil, at: path, in: workspaces)
-      return Outcome(text: upstream.map { "Pushed to \($0)" } ?? "Published \(branch)", endsSteps: true)
+      let pushed = try writer.push(branch, publishing: upstream == nil, at: path, in: workspaces)
+      guard let tag = pushed.tagsOnlyHere.first else {
+        return Outcome(text: upstream.map { "Pushed to \($0)" } ?? "Published \(branch)", endsSteps: true)
+      }
+      return Outcome(
+        text: "Pushed \(pushed.commits.counted("commit")).",
+        tagOnlyHere: .init(tag: tag, remote: pushed.remote, others: pushed.tagsOnlyHere.count - 1), endsSteps: true)
     case .update:
       try writer.fetch(at: path, in: workspaces)
       return Outcome(merge: .defaultBranch)

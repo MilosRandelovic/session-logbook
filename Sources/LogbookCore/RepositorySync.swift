@@ -17,6 +17,15 @@ public enum PullOutcome: Equatable, Sendable {
   case diverged(from: Branch.Reference)
 }
 
+public struct PushOutcome: Equatable, Sendable {
+  /// The remote it went to.
+  public let remote: String
+  /// How many commits the remote didn’t have before.
+  public let commits: Int
+  /// The tags on those commits that aren’t on the remote.
+  public let tagsOnlyHere: [Tag.Reference]
+}
+
 /// What is exchanged with remotes.
 extension RepositoryWriter {
   /// Finds out what is new on every remote, and forgets the branches that are gone there. Tags are only ever added.
@@ -53,12 +62,14 @@ extension RepositoryWriter {
   /// Sends the commits of a branch to the one of the same name that it follows, or to a new one that it then follows. It can’t be undone, so
   /// it only does so while that branch is the one that is checked out. Tags stay here, even when the user has Git send them along: each can
   /// set something off on the remote, so it is only pushed when it is asked for.
-  public func push(_ name: String, publishing: Bool = false, at path: String, in workspaces: [WorkspaceRoot]) throws {
+  @discardableResult public func push(_ name: String, publishing: Bool = false, at path: String, in workspaces: [WorkspaceRoot]) throws
+    -> PushOutcome
+  {
     try write(path, in: workspaces) { directory in
       try refuseBranch(otherThan: name, at: directory)
-      let (destination, arguments): (String, [String])
+      let (remote, destination, arguments): (String, String, [String])
       if publishing {
-        let remote = try publishingRemote(at: directory)
+        remote = try publishingRemote(at: directory)
         (destination, arguments) = (remote, ["--set-upstream", remote, "refs/heads/\(name):refs/heads/\(name)"])
       } else {
         let (branch, upstream) = try followed(at: directory)
@@ -66,8 +77,10 @@ extension RepositoryWriter {
         guard upstream.reference.utf8.elementsEqual(branch.utf8) else {
           throw LogbookError.invalid("This branch follows \(upstream.name), which has another name. Publish it instead.")
         }
-        (destination, arguments) = (upstream.name, [upstream.remote, "\(branch):\(upstream.reference)"])
+        (remote, destination, arguments) = (upstream.remote, upstream.name, [upstream.remote, "\(branch):\(upstream.reference)"])
       }
+      let unpushed = try git(["rev-list", "refs/heads/" + name, "--not", "--remotes=" + remote], at: directory)
+      let commits = Set(String(decoding: unpushed, as: UTF8.self).split(separator: "\n").map(String.init))
       let result = try run(["push", "--porcelain", "--no-follow-tags"] + arguments, at: directory)
       guard result.status == 0 else {
         guard !Self.isRejected(result) else {
@@ -75,6 +88,10 @@ extension RepositoryWriter {
         }
         throw failure(result, at: directory)
       }
+      // It is done by now, whether or not the tags can be read.
+      let list = try? reader.tags(at: directory)
+      let tags = list?.remote == remote ? list?.tags.filter { $0.difference == .onlyHere && commits.contains($0.commit) } : nil
+      return PushOutcome(remote: remote, commits: commits.count, tagsOnlyHere: tags?.map(\.reference) ?? [])
     }
   }
 

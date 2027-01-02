@@ -158,4 +158,26 @@ final class TagTextTests: XCTestCase {
     try await window.press("tag-v1")
     try await waitUntil { self.window.outline.contains("On the same commit as on origin, but not the same tag") }
   }
+
+  func testAPushSaysWhichTagItLeavesHere() async throws {
+    try fetch()
+    for name in ["One", "Two"] { try git("commit", "-q", "--allow-empty", "-m", name) }
+    try git("tag", "v1")
+    try await show(showsTags: false)
+    try await window.press("tool-push")
+    try await waitUntil { self.says("Pushed 2 commits. v1 is still only here.", "announcement") }
+    try await window.press("push-tag-left")
+    try await confirm()
+    try await window.waitFor("Pushed v1 to origin")
+    XCTAssertEqual(try git("rev-parse", "v1", at: server.path), try git("rev-parse", "HEAD"))
+
+    try git("commit", "-q", "--allow-empty", "-m", "Three")
+    for name in ["v2", "v3"] { try git("tag", name) }
+    await model.rescan()
+    try await waitUntil { self.says("1", "tool-push") }
+    try await window.press("tool-push")
+    try await waitUntil { self.says("Pushed 1 commit.", "announcement") }
+    XCTAssertTrue(says("and 1 other tag are still only here", "announcement"), window.outline)
+    XCTAssertNil(window.element("push-tag-left"))
+  }
 }

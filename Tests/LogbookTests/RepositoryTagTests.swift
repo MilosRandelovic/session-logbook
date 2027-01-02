@@ -228,6 +228,24 @@ final class RepositoryTagTests: XCTestCase {
     XCTAssertEqual(try differences(), ["own": .onlyHere])
   }
 
+  func testPushingABranchNamesTheTagsThatItLeavesHere() throws {
+    try git("tag", "before")
+    try fetch()
+    let commit = try fixture.commit("Second")
+    try git("tag", "--annotate", "--message", "Mine", "own", commit)
+    try fixture.commit("Third")
+    let writer = try fixture.writer(configuration: "[push]\n\tfollowTags = true\n")
+    let pushed = try writer.push("main", at: fixture.repository.path, in: workspaces)
+    XCTAssertEqual(pushed, PushOutcome(remote: "origin", commits: 2, tagsOnlyHere: [try tag("own").reference]))
+    XCTAssertEqual(try onServer(), [], "It is only pushed when it is asked for")
+    XCTAssertEqual(try git("rev-parse", "main", at: server), try fixture.hash("HEAD"))
+
+    try git("switch", "--quiet", "-c", "work")
+    try git("tag", "work", try fixture.commit("Fourth"))
+    let published = try writer.push("work", publishing: true, at: fixture.repository.path, in: workspaces)
+    XCTAssertEqual(published, PushOutcome(remote: "origin", commits: 1, tagsOnlyHere: [try tag("work").reference]))
+  }
+
   // MARK: Changing
 
   func testACommitThatIsOnTheRemoteThroughATagStays() throws {
