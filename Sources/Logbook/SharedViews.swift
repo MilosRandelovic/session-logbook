@@ -112,3 +112,33 @@ struct CenteredNote: View {
 
   var body: some View { Text(text).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity) }
 }
+
+extension View {
+  func pointingHandCursor() -> some View { cursor(.pointingHand) }
+
+  /// Shows this pointer over a view, and the one from before again when the view goes away under it.
+  func cursor(_ cursor: NSCursor) -> some View { modifier(CursorModifier(cursor: cursor)) }
+}
+
+private struct CursorModifier: ViewModifier {
+  let cursor: NSCursor
+  @State private var isActive = false
+
+  func body(content: Content) -> some View {
+    content.onContinuousHover { phase in
+      switch phase {
+      case .active:
+        guard !isActive else { return }
+        cursor.push()
+        isActive = true
+      case .ended: resetCursor()
+      }
+    }.onDisappear(perform: resetCursor)
+  }
+
+  private func resetCursor() {
+    guard isActive else { return }
+    NSCursor.pop()
+    isActive = false
+  }
+}

@@ -1328,29 +1328,4 @@ extension String {
   }
 }
 
-extension View { func pointingHandCursor() -> some View { modifier(CursorModifier(cursor: .pointingHand)) } }
-
-private struct CursorModifier: ViewModifier {
-  let cursor: NSCursor
-  @State private var isActive = false
-
-  func body(content: Content) -> some View {
-    content.onContinuousHover { phase in
-      switch phase {
-      case .active:
-        guard !isActive else { return }
-        cursor.push()
-        isActive = true
-      case .ended: resetCursor()
-      }
-    }.onDisappear(perform: resetCursor)
-  }
-
-  private func resetCursor() {
-    guard isActive else { return }
-    NSCursor.pop()
-    isActive = false
-  }
-}
-
 private extension WorkItem { var sessionLabel: String { "\(harness.displayHarnessName) · \(sessionTitle ?? String(sessionID.suffix(8)))" } }

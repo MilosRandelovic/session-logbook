@@ -59,10 +59,9 @@ struct SplitLayout<First: View, Second: View>: View {
 
   /// Wider than the line, so that it is easy to grab.
   private var handle: some View {
-    Color.clear.frame(width: axis == .horizontal ? 9 : nil, height: axis == .vertical ? 9 : nil).contentShape(Rectangle()).onHover {
-      let cursor = axis == .horizontal ? NSCursor.resizeLeftRight : .resizeUpDown
-      if $0 { cursor.push() } else { NSCursor.pop() }
-    }.gesture(
+    Color.clear.frame(width: axis == .horizontal ? 9 : nil, height: axis == .vertical ? 9 : nil).contentShape(Rectangle()).cursor(
+      axis == .horizontal ? .resizeLeftRight : .resizeUpDown
+    ).gesture(
       DragGesture(minimumDistance: 1, coordinateSpace: .global).onChanged { drag in
         let start = lengthBeforeDrag ?? shown
         lengthBeforeDrag = start
