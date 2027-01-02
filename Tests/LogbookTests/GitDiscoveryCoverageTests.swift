@@ -566,6 +566,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     let scan = discovery.scanFolders(in: [WorkspaceRoot(id: "root", path: root.path, name: "root", addedAt: fixtureRuntime.now())])
     XCTAssertTrue(scan.items.isEmpty)
     XCTAssertTrue(scan.diagnostics.contains { $0.contains("Workspace changed during scan") })
+    XCTAssertEqual(Set(scan.repositories.map(\.condition)), [.unreadable], "They are still listed")
   }
 
   func testReplacedOpenedChildRejectsRepositoryPublication() throws {

@@ -16,10 +16,8 @@ public struct RepositoryReader: Sendable {
       var environment = GitDiscoveryEnvironment.restricted(inherited: runtime.environment)
       // In a folder whose own .git is broken, Git would otherwise answer for a repository further up.
       environment["GIT_CEILING_DIRECTORIES"] = query.directory.url.deletingLastPathComponent().path
-      // In a partial clone, Git would otherwise fetch what is missing and store it in the repository.
-      environment["GIT_NO_LAZY_FETCH"] = "1"
       if let storage = query.storage { environment.merge(storage.environment) { $1 } }
-      let ignored = GitDiscoveryEnvironment.ignoreSetting(for: query, runtime: runtime)
+      let ignored = try GitDiscoveryEnvironment.ignoreSetting(for: query, runtime: runtime)
       return try SubprocessCapture(runtime: runtime).run(
         executable: URL(fileURLWithPath: "/usr/bin/git"), arguments: Self.fixedArguments + ignored + query.arguments, timeout: 20,
         maximumOutputBytes: 4 * 1_024 * 1_024, workingDirectoryDescriptor: query.directory.descriptor, environment: environment,
@@ -197,7 +195,7 @@ public struct RepositoryReader: Sendable {
       guard !branch.isRemote, !ActivityReconciler.sameIdentity(branch.name, as: defaultBranch), let counts = ahead[Data(branch.name.utf8)],
         let commits = counts.first
       else { return branch }
-      let hasOwnUpstream = RepositoryStatus.hasOwnUpstream(branch.name, following: branch.upstream?.name)
+      let hasOwnUpstream = RepositoryStatus.hasOwnUpstream(branch.name, following: branch.upstream)
       let isMerged = CheckoutStatusReader.isMerged(branch.name, isOnDefault: counts.contains(0), hasOwnUpstream: hasOwnUpstream) {
         (try? git($0, at: directory)).map { String(decoding: $0, as: UTF8.self) }
       }

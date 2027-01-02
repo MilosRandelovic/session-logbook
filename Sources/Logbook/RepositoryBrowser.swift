@@ -357,7 +357,7 @@ extension RepositoryBrowser {
 
 extension RepositoryEntry {
   func ownUpstream(of branch: Branch) -> CheckoutStatus.Upstream? {
-    RepositoryStatus.hasOwnUpstream(branch.name, following: branch.upstream?.name) ? branch.upstream : nil
+    RepositoryStatus.hasOwnUpstream(branch.name, following: branch.upstream) ? branch.upstream : nil
   }
 
   /// A checkout to read the repository’s shared history from: the chosen one when it can be read.

@@ -312,11 +312,38 @@ final class RepositoryStatusTests: XCTestCase {
     XCTAssertEqual(try reader.difference(of: folder, at: repository.path, in: [workspace]), .folder(["folder/b.tmp"]))
     XCTAssertEqual(try count(), 2)
 
+    // What the user ignores can’t be told from what is new while nobody can read which list it is.
+    try Data("[core\n".utf8).write(to: home.appendingPathComponent("more"))
+    assertRefuses("Your Git configuration couldn’t be read: ", try reader.changes(at: repository.path, in: [workspace]))
+    XCTAssertNil(try count())
+    try Data("[core]\n  excludesFile = ~/ignored everywhere\n".utf8).write(to: home.appendingPathComponent("more"))
+
     // A repository can have a list of its own in place of the user’s.
     try runGit(["config", "core.excludesFile", home.appendingPathComponent("ignored here").path], at: repository)
     XCTAssertEqual(try reader.changes(at: repository.path, in: [workspace]).map(\.path), ["a.log", "folder/"])
     XCTAssertEqual(try reader.difference(of: folder, at: repository.path, in: [workspace]), .folder(["folder/b.log"]))
     XCTAssertEqual(try count(), 2)
+  }
+
+  func testABrokenRepositoryIsNotReadAsTheOneAroundIt() throws {
+    var fixture = try StatusFixture()
+    defer { fixture.remove() }
+    try initializeRepository(at: fixture.root)
+    let repository = try fixture.addRepository("app")
+    try FileManager.default.removeItem(at: repository.appendingPathComponent(".git/HEAD"))
+    XCTAssertEqual(try fixture.status().condition, .unreadable)
+  }
+
+  func testTheScanStartsNoProgramOfTheRepository() throws {
+    var fixture = try StatusFixture()
+    defer { fixture.remove() }
+    let repository = try fixture.addRepository("app")
+    let started = fixture.folder("started")
+    try runGit(["config", "core.fsmonitor", "touch '\(started.path)'; false"], at: repository)
+    XCTAssertEqual(try fixture.status().mainCheckout?.changes?.count, 0)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: started.path))
+    try runGit(["status"], at: repository)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: started.path), "Git itself does start it")
   }
 
   func testACommitInAnotherEncodingHidesNoBranch() throws {
@@ -612,21 +639,21 @@ final class RepositoryStatusTests: XCTestCase {
         return nil
       })
     let record: (_ name: String, _ upstream: String?) -> BranchRecord = {
-      BranchRecord(name: $0, upstream: $1, tracking: "", timestamp: nil, subject: "")
+      BranchRecord(name: $0, following: $1 ?? "", tracking: "", timestamp: nil, subject: "")
     }
     let worktree = WorktreeRecord(path: "/work/app", head: String(repeating: "a", count: 40), branch: "main", isBare: false)
     _ = reader.status(of: worktree, authorization: .inside, branch: record("main", nil), changes: nil)
-    _ = reader.status(of: worktree, authorization: .inside, branch: record("feature", "origin/feature"), changes: nil)
+    _ = reader.status(of: worktree, authorization: .inside, branch: record("feature", "refs/remotes/origin/feature"), changes: nil)
     _ = reader.status(of: worktree, authorization: .inside, branch: nil, changes: nil)
     XCTAssertEqual(queries.values, [])
-    for upstream in ["main", "origin/main"] {
+    for upstream in ["refs/heads/main", "refs/remotes/origin/main", "refs/heads/team/feature"] {
       let following = reader.status(of: worktree, authorization: .inside, branch: record("feature", upstream), changes: nil)
       XCTAssertNil(following.upstream, upstream)
     }
-    XCTAssertEqual(queries.values.count, 2)
+    XCTAssertEqual(queries.values.count, 3)
     XCTAssertEqual(
-      reader.status(of: worktree, authorization: .inside, branch: record("main", "origin/main"), changes: nil).upstream?.name, "origin/main"
-    )
+      reader.status(of: worktree, authorization: .inside, branch: record("main", "refs/remotes/origin/main"), changes: nil).upstream?.name,
+      "origin/main")
     queries.removeAll()
     let status = reader.status(of: worktree, authorization: .inside, branch: record("feature", nil), changes: nil)
     XCTAssertEqual(queries.values, [["rev-list", "--count", "refs/remotes/origin/main..refs/heads/feature"]])

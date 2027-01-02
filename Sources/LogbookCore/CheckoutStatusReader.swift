@@ -44,7 +44,9 @@ struct CheckoutStatusReader {
     defaultBranch.map { ActivityReconciler.sameIdentity(branch.name, as: $0.name) } == true
   }
 
-  private func hasOwnUpstream(_ branch: BranchRecord) -> Bool { RepositoryStatus.hasOwnUpstream(branch.name, following: branch.upstream) }
+  private func hasOwnUpstream(_ branch: BranchRecord) -> Bool {
+    RepositoryStatus.hasOwnUpstream(branch.name, following: branch.upstreamStatus)
+  }
 
   private func aheadOfDefault(_ branch: BranchRecord) -> Int? {
     guard let defaultBranch, !hasOwnUpstream(branch), !isDefault(branch) else { return nil }
@@ -72,17 +74,31 @@ struct CheckoutStatusReader {
 
 struct BranchRecord {
   let name: String
+  /// Without the part of Git’s name for it that says where it is.
   let upstream: String?
+  private let isUpstreamHere: Bool
   /// What Git says of the branch against its upstream: `ahead 1, behind 2`, `gone`, or nothing when they are the same.
   let tracking: String
   let timestamp: TimeInterval?
   let subject: String
 
+  /// `reference` is Git’s whole name for what the branch follows, or nothing.
+  init(name: String, following reference: String, tracking: String, timestamp: TimeInterval?, subject: String) {
+    let local = GitOutput.referenceName(reference, under: "refs/heads/")
+    self.name = name
+    self.upstream = reference.isEmpty ? nil : local ?? GitOutput.referenceName(reference, under: "refs/remotes/") ?? reference
+    self.isUpstreamHere = local != nil
+    self.tracking = tracking
+    self.timestamp = timestamp
+    self.subject = subject
+  }
+
   var upstreamStatus: CheckoutStatus.Upstream? {
     guard let upstream else { return nil }
     let counts = tracking.components(separatedBy: ", ").map { $0.split(separator: " ") }
     let count: (_ side: String) -> Int = { side in counts.first { $0.count == 2 && $0[0] == side }.flatMap { Int($0[1]) } ?? 0 }
-    return CheckoutStatus.Upstream(name: upstream, ahead: count("ahead"), behind: count("behind"), isGone: tracking == "gone")
+    return CheckoutStatus.Upstream(
+      name: upstream, ahead: count("ahead"), behind: count("behind"), isGone: tracking == "gone", isHere: isUpstreamHere)
   }
 }
 

@@ -63,12 +63,15 @@ public struct CheckoutStatus: Identifiable, Equatable, Sendable {
     public let behind: Int
     /// The branch is set to follow one that its remote no longer has.
     public let isGone: Bool
+    /// It is a branch of this repository and not one on a remote.
+    public let isHere: Bool
 
-    public init(name: String, ahead: Int = 0, behind: Int = 0, isGone: Bool = false) {
+    public init(name: String, ahead: Int = 0, behind: Int = 0, isGone: Bool = false, isHere: Bool = false) {
       self.name = name
       self.ahead = ahead
       self.behind = behind
       self.isGone = isGone
+      self.isHere = isHere
     }
   }
 
@@ -141,8 +144,8 @@ public struct CheckoutStatus: Identifiable, Equatable, Sendable {
 extension RepositoryStatus {
   /// Whether a branch is on a remote itself. A new one often follows the branch it was made from, which says where its work will go and not
   /// that it was published.
-  public static func hasOwnUpstream(_ branch: String, following upstream: String?) -> Bool {
-    guard let upstream, let slash = upstream.utf8.firstIndex(of: UInt8(ascii: "/")) else { return false }
-    return upstream.utf8[slash...].dropFirst().elementsEqual(branch.utf8)
+  public static func hasOwnUpstream(_ branch: String, following upstream: CheckoutStatus.Upstream?) -> Bool {
+    guard let upstream, !upstream.isHere, let slash = upstream.name.utf8.firstIndex(of: UInt8(ascii: "/")) else { return false }
+    return upstream.name.utf8[slash...].dropFirst().elementsEqual(branch.utf8)
   }
 }

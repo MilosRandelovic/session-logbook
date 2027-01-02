@@ -28,11 +28,13 @@ public struct GitDiscovery: Sendable {
     self.concurrentRepositories = concurrentRepositories
     self.now = runtime.now
     self.capture = { query in
-      let ignored = GitDiscoveryEnvironment.ignoreSetting(for: query, runtime: runtime)
+      var environment = GitDiscoveryEnvironment.restricted(inherited: runtime.environment)
+      // In a folder whose own .git is broken, Git would otherwise answer for a repository further up.
+      environment["GIT_CEILING_DIRECTORIES"] = query.directory.url.deletingLastPathComponent().path
+      let settings = try GitDiscoveryEnvironment.startingNothing + GitDiscoveryEnvironment.ignoreSetting(for: query, runtime: runtime)
       return try SubprocessCapture(runtime: runtime).run(
-        executable: URL(fileURLWithPath: "/usr/bin/git"), arguments: ["-C", "."] + ignored + query.arguments, timeout: 20,
-        workingDirectoryDescriptor: query.directory.descriptor,
-        environment: GitDiscoveryEnvironment.restricted(inherited: runtime.environment), afterLaunch: nil)
+        executable: URL(fileURLWithPath: "/usr/bin/git"), arguments: ["-C", "."] + settings + query.arguments, timeout: 20,
+        workingDirectoryDescriptor: query.directory.descriptor, environment: environment, afterLaunch: nil)
     }
   }
 
@@ -106,11 +108,10 @@ public struct GitDiscovery: Sendable {
           return inspected
         }
       }.compactMap { $0 }
-      guard root.matchesCurrentPath, !Task.isCancelled else {
-        diagnostics.record("Workspace changed during scan: \(workspace.path)")
-        continue
-      }
-      stagedRepositories.append(contentsOf: repositories)
+      let isProven = root.matchesCurrentPath && !Task.isCancelled
+      if !isProven { diagnostics.record("Workspace changed during scan: \(workspace.path)") }
+      // What was read may then be about others, but that they are listed is still true.
+      stagedRepositories.append(contentsOf: isProven ? repositories : repositories.map(\.withoutWork))
     }
 
     var unproven: Set<Int> = []
@@ -531,7 +532,7 @@ public struct GitDiscovery: Sendable {
   }
 
   private func readBranches(at repository: OwnedDirectory, diagnostics: ScanDiagnostics) -> [BranchRecord] {
-    let format = "--format=%(refname)%09%(upstream:short)%09%(upstream:track,nobracket)%09%(committerdate:unix)%09%(subject)"
+    let format = "--format=%(refname)%09%(upstream)%09%(upstream:track,nobracket)%09%(committerdate:unix)%09%(subject)"
     guard let output = gitData(["for-each-ref", format, "refs/heads"], at: repository, diagnostics: diagnostics) else { return [] }
     let lines = output.split(separator: 0x0A).map { $0.split(separator: 0x09, maxSplits: 4, omittingEmptySubsequences: false) }
     // A subject can be in any encoding, and then is shown as far as it can be read. A name has to be exact.
@@ -543,7 +544,7 @@ public struct GitDiscovery: Sendable {
       let values = line.map { String(decoding: $0, as: UTF8.self) }
       guard let reference = values.first, let name = GitOutput.referenceName(reference, under: "refs/heads/") else { return nil }
       return BranchRecord(
-        name: name, upstream: values.count > 1 && !values[1].isEmpty ? values[1] : nil, tracking: values.count > 2 ? values[2] : "",
+        name: name, following: values.count > 1 ? values[1] : "", tracking: values.count > 2 ? values[2] : "",
         timestamp: values.count > 3 ? TimeInterval(values[3]) : nil,
         subject: values.count > 4 && !values[4].isEmpty ? values[4] : "Discovered local branch")
     }
@@ -827,6 +828,8 @@ private struct StagedRepository: Sendable {
     self.condition = inspected.isComplete ? .read : .unreadable
     self.inspected = inspected
   }
+
+  var withoutWork: Self { Self(workspaceID: workspaceID, path: path, condition: .unreadable) }
 
   /// Nil checkouts mean that the repository moved or was replaced during the scan, so what was read may be about another one.
   func status(checkouts: [String: CheckoutStatus]?) -> RepositoryStatus {

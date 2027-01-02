@@ -6,7 +6,7 @@ enum RepositoryContentsParser {
   static let historyFormat = "%H%n%P%n%an%n%at%n%D%n%s"
   static let detailsFormat = "%H%n%an%n%ae%n%at%n%B"
   static let branchFormat =
-    "%(refname)%00%(symref)%00%(objectname)%00%(upstream:short)%00%(upstream:track,nobracket)%00%(committerdate:unix)%00%(subject)"
+    "%(refname)%00%(symref)%00%(objectname)%00%(upstream)%00%(upstream:track,nobracket)%00%(committerdate:unix)%00%(subject)"
   static let stashFormat = "%H%n%P%n%ct%n%gs"
   static let tagFormat = "%(refname)%00%(objecttype)%00%(objectname)%00%(*objecttype)%00%(*objectname)%00%(creatordate:unix)%00%(subject)"
 
@@ -149,7 +149,7 @@ enum RepositoryContentsParser {
       guard let name = local ?? GitOutput.referenceName(fields[0], under: "refs/remotes/") else { throw unreadable("branches") }
       let timestamp = TimeInterval(fields[5])
       let record = BranchRecord(
-        name: name, upstream: fields[3].isEmpty ? nil : fields[3], tracking: fields[4], timestamp: timestamp, subject: subject)
+        name: name, following: fields[3], tracking: fields[4], timestamp: timestamp, subject: subject)
       return Branch(
         name: name, isRemote: local == nil, head: fields[2], upstream: record.upstreamStatus, lastCommitSubject: subject,
         lastCommitAt: timestamp.map(Date.init(timeIntervalSince1970:)))
