@@ -32,24 +32,25 @@ import XCTest
     let model = makeModel { isNotified.fulfill() }
     model.load()
     XCTAssertNil(model.selected)
-    await model.addWorkspace(directory.appendingPathComponent("code"))
+    await model.addWorkspace(directory.appendingPathComponent("code"))?.value
     await fulfillment(of: [isNotified], timeout: 5)
     XCTAssertEqual(model.selected?.repositories.map(\.name), ["listed", "new"])
     XCTAssertEqual(try configuration.read(), model.document)
     let workspace = try XCTUnwrap(model.selected)
     XCTAssertEqual(workspace.repositories.map { model.isMissing($0, in: workspace) }, [false, true])
-    await model.addWorkspace(directory.appendingPathComponent("code"))
+    await model.addWorkspace(directory.appendingPathComponent("code"))?.value
     XCTAssertEqual(model.workspaces.count, 1, "A folder that is already a workspace is selected, not added again")
     XCTAssertNil(model.errorMessage)
-    let unlisted = await makeModel(found: ["listed", "other"]).unlistedRepositories(in: workspace)
-    XCTAssertEqual(unlisted, ["other"])
+    let other = makeModel(found: ["listed", "other"])
+    await other.loadUnlistedRepositories(in: workspace)
+    XCTAssertEqual(other.unlistedRepositories.value(for: workspace.name), ["other"])
 
     let link = directory.appendingPathComponent("link")
     try FileManager.default.createSymbolicLink(at: link, withDestinationURL: directory.appendingPathComponent("code"))
     try write("version: 1\nworkspaces:\n  - name: linked\n    root: \(link.path)\n")
     let linked = makeModel()
     linked.load()
-    await linked.addWorkspace(directory.appendingPathComponent("code"))
+    await linked.addWorkspace(directory.appendingPathComponent("code"))?.value
     XCTAssertEqual(linked.workspaces.map(\.name), ["linked"], "The folder a linked root leads to is already a workspace")
     XCTAssertEqual(linked.errorMessage, "“code” uses the same folder as another workspace.")
   }
@@ -362,9 +363,12 @@ import XCTest
     let model = WorkspaceSettingsModel(
       store: store, configuration: configuration, findRepositories: { _ in throw LogbookError.invalid("Not readable") }, changed: {})
     model.load()
-    await model.addWorkspace(directory.appendingPathComponent("code"))
-    XCTAssertEqual(model.errorMessage, LogbookError.invalid("Not readable").localizedDescription)
+    await model.addWorkspace(directory.appendingPathComponent("code"))?.value
+    let reason = LogbookError.invalid("Not readable").localizedDescription
+    XCTAssertEqual(model.errorMessage, reason)
     XCTAssertEqual(model.workspaces, [])
+    await model.loadUnlistedRepositories(in: .init(name: "a", root: "/a", repositories: []))
+    XCTAssertEqual(model.unlistedRepositories.failure(for: "a"), reason, "“Every repository is already listed” would be wrong")
     XCTAssertFalse(FileManager.default.fileExists(atPath: configuration.fileURL.path))
   }
 
@@ -387,79 +391,77 @@ import XCTest
       """)
     let model = makeModel()
     model.load()
-    NSApplication.shared.finishLaunching()
-    let host = NSHostingView(rootView: WorkspaceSettingsView(model: model).environment(\.accessibilityEnabled, true))
-    let panel = OffscreenPanel(
-      contentRect: NSRect(x: 0, y: 0, width: 860, height: 600), styleMask: [.borderless], backing: .buffered, defer: false)
-    panel.isReleasedWhenClosed = false
-    panel.contentView = host
-    panel.orderFrontRegardless()
-    defer { panel.close() }
-    func element(_ label: String, in window: NSWindow? = nil) -> NSObject? {
-      accessibilityElements(window ?? panel).first {
-        stringValue($0, selector: #selector(NSAccessibilityProtocol.accessibilityLabel)) == label
-          || stringValue($0, selector: #selector(NSAccessibilityProtocol.accessibilityTitle)) == label
-      }
-    }
-    func press(_ label: String, in window: NSWindow? = nil) async throws {
-      try await waitUntil { element(label, in: window) != nil }
-      _ = element(label, in: window)?.perform(#selector(NSAccessibilityProtocol.accessibilityPerformPress))
-    }
+    let window = HostedView(WorkspaceSettingsView(model: model), width: 860, height: 600)
+    defer { window.close() }
+    func field(_ text: String) -> NSTextField? { window.fields.first { $0.stringValue == text } }
     func workspace() throws -> LogbookConfiguration.Workspace { try XCTUnwrap(configuration.read()?.configuration.workspaces.first) }
 
-    try await waitUntil { element("own") != nil }
-    XCTAssertNil(element("Address"))
-    let row = try XCTUnwrap(element("own"))
-    XCTAssertEqual(
-      stringValue(row, selector: #selector(NSAccessibilityProtocol.accessibilityValue)), "Collapsed, Not on this Mac · Own remote · Checks")
-    try await press("own")
-    try await waitUntil { element("Address") != nil && element("Check") != nil }
-    func field(_ text: String) -> NSTextField? { textFields(in: host).first { $0.stringValue == text } }
-    let check = try XCTUnwrap(field("make test"))
-    check.selectText(nil)
-    let editor = try XCTUnwrap(check.currentEditor() as? NSTextView)
-    editor.insertText("half", replacementRange: editor.selectedRange())
+    try await window.waitFor("own")
+    XCTAssertNil(window.element("Address"))
+    XCTAssertEqual(window.text(of: "own"), ["own", "Collapsed, Not on this Mac · Own remote · Checks"])
+    try await window.press("own")
+    try await window.waitFor("Address")
+    try await window.waitFor("Check")
+    try window.replaceText(of: XCTUnwrap(field("make test")), with: "half")
     XCTAssertNotNil(field("half"))
-    try await press("Remove check make test")
+    try await window.press("Remove check make test")
     // The model follows the file, and the next change is made to what the model shows.
     try await waitUntil { model.selected?.repositories.last?.checks == ["make lint"] }
     // Text typed for a check that was removed must not be saved as the one that took its place.
     try await waitUntil { field("half") == nil }
-    panel.makeFirstResponder(nil)
-    try await press("Stop protecting old")
+    window.panel.makeFirstResponder(nil)
+    try await window.press("Stop protecting old")
     try await waitUntil { model.selected?.protectedBranches == ["main"] }
     XCTAssertEqual(try workspace().protectedBranches, ["main"])
     XCTAssertEqual(try workspace().repositories.last?.checks, ["make lint"])
 
-    try await press("Add Repositories")
-    try await waitUntil { panel.attachedSheet != nil }
-    let sheet = try XCTUnwrap(panel.attachedSheet)
-    try await press("Select All", in: sheet)
-    try await waitUntil { element("Select None", in: sheet) != nil }
-    try await press("Add", in: sheet)
-    try await waitUntil { panel.attachedSheet == nil }
+    try await window.press("Add Repositories")
+    try await waitUntil { window.panel.attachedSheet != nil }
+    let sheet = try XCTUnwrap(window.panel.attachedSheet)
+    try await window.press("Select All", in: sheet)
+    try await waitUntil { window.element("Select None", in: sheet) != nil }
+    try await window.press("Add", in: sheet)
+    try await waitUntil { window.panel.attachedSheet == nil }
     XCTAssertEqual(try workspace().repositories.map(\.name), ["listed", "own", "new"])
 
-    try await press("Edit as Code")
-    try await waitUntil { element("Back to Form") != nil }
+    try await window.press("Edit as Code")
+    try await window.waitFor("Back to Form")
     XCTAssertEqual(model.code, try configuration.readText())
   }
 
-  private func textFields(in view: NSView) -> [NSTextField] {
-    view.subviews.flatMap { [$0 as? NSTextField].compactMap { $0 } + textFields(in: $0) }
-  }
+  func testWhatWasTypedIsSavedWhenTheRowIsCollapsed() async throws {
+    let text = """
+      version: 1
+      workspaces:
+        - name: a
+          root: \(directory.path)/code
+          repositories:
+            - name: own
+              checks: [make test]
 
-  private func accessibilityElements(_ object: Any) -> [NSObject] {
-    guard let element = object as? NSObject else { return [] }
-    // SwiftUI's virtual AX nodes implement getters without advertising the full AppKit protocol.
-    let selector = #selector(NSAccessibilityProtocol.accessibilityChildren)
-    guard element.responds(to: selector) else { return [element] }
-    let children = element.perform(selector)?.takeUnretainedValue() as? [Any] ?? []
-    return [element] + children.flatMap(accessibilityElements)
-  }
+      """
+    try write(text)
+    let model = makeModel()
+    model.load()
+    let window = HostedView(WorkspaceSettingsView(model: model), width: 860, height: 600)
+    defer { window.close() }
+    func type(_ typed: String, into text: String) throws {
+      try window.replaceText(of: XCTUnwrap(window.fields.first { $0.stringValue == text }), with: typed)
+    }
+    try await window.press("own")
+    try await window.waitFor("Check")
+    try type("make lint", into: "make test")
+    try await window.press("own")
+    try await waitUntil { model.selected?.repositories.first?.checks == ["make lint"] }
 
-  private func stringValue(_ object: NSObject, selector: Selector) -> String? {
-    guard object.responds(to: selector) else { return nil }
-    return object.perform(selector)?.takeUnretainedValue() as? String
+    try await window.press("own")
+    try await window.press("Add a Check")
+    try await window.waitFor("New check")
+    try window.replaceText(of: window.field("make test"), with: "make app")
+    window.press(.returnKey)
+    try await waitUntil { model.selected?.repositories.first?.checks == ["make lint", "make app"] }
+    try await waitUntil { window.element("New check") == nil }
+    await window.settle()
+    XCTAssertEqual(try configuration.read()?.configuration.workspaces.first?.repositories.first?.checks, ["make lint", "make app"])
   }
 }

@@ -75,9 +75,10 @@ import XCTest
     NSApplication.shared.windows.first { $0 !== panel && $0.isVisible && element(name, in: $0) != nil }
   }
 
-  func press(_ name: String, file: StaticString = #filePath, line: UInt = #line) async throws {
-    try await waitFor(name, file: file, line: line)
-    _ = element(name)?.perform(#selector(NSAccessibilityProtocol.accessibilityPerformPress))
+  func press(_ name: String, in window: NSWindow? = nil, file: StaticString = #filePath, line: UInt = #line) async throws {
+    let window = window ?? panel
+    try await waitUntil(file: file, line: line) { self.element(name, in: window) != nil }
+    _ = element(name, in: window)?.perform(#selector(NSAccessibilityProtocol.accessibilityPerformPress))
   }
 
   /// Presses a row and waits until its list has the keyboard, which SwiftUI moves when the main thread has nothing else to do. A key sent
@@ -117,9 +118,18 @@ import XCTest
   }
 
   /// The field with this prompt.
-  func field(_ prompt: String) throws -> NSTextField {
+  func field(_ prompt: String) throws -> NSTextField { try XCTUnwrap(fields.first { $0.placeholderString == prompt }) }
+
+  var fields: [NSTextField] {
     func fields(_ view: NSView) -> [NSTextField] { ((view as? NSTextField).map { [$0] } ?? []) + view.subviews.flatMap(fields) }
-    return try XCTUnwrap(panel.contentView.map(fields)?.first { $0.placeholderString == prompt })
+    return panel.contentView.map(fields) ?? []
+  }
+
+  /// Types over what a field holds, without ending to edit it.
+  func replaceText(of field: NSTextField, with text: String) throws {
+    field.selectText(nil)
+    let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+    editor.insertText(text, replacementRange: editor.selectedRange())
   }
 
   /// Chooses from the menu of a button, or from a menu in it, without showing it.

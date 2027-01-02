@@ -13,7 +13,10 @@ import Observation
   private(set) var unreadableText: String?
   private(set) var errorMessage: String?
   private(set) var missingRepositories: Set<String> = []
+  /// Looks in a folder that becomes a workspace.
   private(set) var isFindingRepositories = false
+  /// Repositories below the folder of a workspace that the configuration doesn’t list yet, by the workspace’s name.
+  let unlistedRepositories = Loader<String, [String]>()
   @ObservationIgnored private var lastChange: Task<Bool, Never>?
   @ObservationIgnored private var pendingEdit: (edit: ConfigurationEdit, change: Task<Bool, Never>)?
   private var codeSave: Task<Bool, Never>?
@@ -95,8 +98,9 @@ import Observation
   ///
   /// The change is made to the document that is shown now, not to what an earlier change leaves. A list of branches, for example, is saved
   /// whole, so one put together before an earlier change was shown would undo that change. It is refused like a change made elsewhere instead.
-  /// The same edit made twice in a row before it is saved, such as by pressing a button twice, is one change.
-  @discardableResult func perform(_ edit: ConfigurationEdit) -> Task<Bool, Never> {
+  /// The same edit made twice in a row before it is saved, such as by pressing a button twice, is one change. `saved` is called once it is in
+  /// the file.
+  @discardableResult func perform(_ edit: ConfigurationEdit, saved finish: @escaping @MainActor () -> Void = {}) -> Task<Bool, Never> {
     if let pendingEdit, pendingEdit.edit == edit { return pendingEdit.change }
     let change = inTurn { [self, document] in
       defer { if pendingEdit?.edit == edit { pendingEdit = nil } }
@@ -108,6 +112,7 @@ import Observation
         case .setWorkspace(let name, .name(let newName)) where selectedName == name: selectedName = newName
         default: break
         }
+        finish()
         return true
       } catch {
         // Without the line number, because it is a line of the edited text, which the user never sees. Set before the file is read again, because
@@ -183,31 +188,28 @@ import Observation
     isEditingCode = true
   }
 
-  func addWorkspace(_ folder: URL) async {
+  /// Goes on when the window closes, as every change does.
+  @discardableResult func addWorkspace(_ folder: URL) -> Task<Void, Never>? {
     if let existing = workspaces.first(where: { $0.usesFolder(folder) }) {
       selectedName = existing.name
-      return
-    }
-    let others = workspaces
-    let workspace = await finding { [findRepositories] in
-      LogbookConfiguration.Workspace(folder: folder, besides: others, repositories: try findRepositories(folder))
-    }
-    if let workspace { _ = await perform(.addWorkspace(workspace)).value }
-  }
-
-  /// Repositories below the workspace’s folder that the configuration does not list yet.
-  func unlistedRepositories(in workspace: LogbookConfiguration.Workspace) async -> [String] {
-    let folder = URL(fileURLWithPath: NSString(string: workspace.root).expandingTildeInPath)
-    let listed = Set(workspace.repositories.map(\.name))
-    return await finding { [findRepositories] in try findRepositories(folder).filter { !listed.contains($0) } } ?? []
-  }
-
-  private func finding<Result: Sendable>(_ find: @escaping @Sendable () throws -> Result) async -> Result? {
-    isFindingRepositories = true
-    defer { isFindingRepositories = false }
-    do { return try await ownedBackgroundTask(find) } catch is CancellationError { return nil } catch {
-      errorMessage = error.localizedDescription
       return nil
     }
+    guard !isFindingRepositories else { return nil }
+    isFindingRepositories = true
+    return Task { [findRepositories, others = workspaces] in
+      do {
+        let workspace = try await ownedBackgroundTask {
+          LogbookConfiguration.Workspace(folder: folder, besides: others, repositories: try findRepositories(folder))
+        }
+        _ = await perform(.addWorkspace(workspace)).value
+      } catch { errorMessage = error.localizedDescription }
+      isFindingRepositories = false
+    }
+  }
+
+  func loadUnlistedRepositories(in workspace: LogbookConfiguration.Workspace) async {
+    let folder = URL(fileURLWithPath: NSString(string: workspace.root).expandingTildeInPath)
+    let listed = Set(workspace.repositories.map(\.name))
+    await unlistedRepositories.load(workspace.name) { [findRepositories] in try findRepositories(folder).filter { !listed.contains($0) } }
   }
 }

@@ -101,7 +101,7 @@ package struct WorkspaceSettingsView: View {
 
   private func chooseWorkspace() {
     guard let folder = chooseFolders(title: "Add Workspace", prompt: "Add Workspace", allowsSeveral: false)?.first else { return }
-    Task { await model.addWorkspace(folder) }
+    model.addWorkspace(folder)
   }
 }
 
@@ -119,16 +119,19 @@ private struct WorkspaceForm: View {
     }
   }
 
-  @discardableResult private func set(_ setting: ConfigurationEdit.WorkspaceSetting) -> Task<Bool, Never> {
-    model.perform(.setWorkspace(workspace.name, setting))
+  private func set(_ setting: ConfigurationEdit.WorkspaceSetting, saved: @escaping @MainActor () -> Void = {}) {
+    model.perform(.setWorkspace(workspace.name, setting), saved: saved)
   }
+
+  /// A field can go away together with what it is about, and what was typed there then has no place any more.
+  private func commit(_ setting: ConfigurationEdit.WorkspaceSetting) { if model.workspaces.contains(workspace) { set(setting) } }
 
   var body: some View {
     Form {
       Section {
-        CommittedField("Name", text: workspace.name) { set(.name($0)) }
+        CommittedField("Name", text: workspace.name) { commit(.name($0)) }
         HStack {
-          CommittedField("Folder", text: workspace.root) { set(.root($0)) }
+          CommittedField("Folder", text: workspace.root) { commit(.root($0)) }
           Button("Choose…") {
             if let folder = chooseFolders(title: "Workspace Folder", prompt: "Choose", allowsSeveral: false)?.first {
               set(.root(folder.path.abbreviatedPath))
@@ -138,12 +141,14 @@ private struct WorkspaceForm: View {
       }
       Section {
         CommittedField("Remote", text: workspace.remote ?? "", prompt: "git@github.com:owner/{name}.git") {
-          set(.remote($0.isEmpty ? nil : $0))
+          commit(.remote($0.isEmpty ? nil : $0))
         }.help("{name} stands for each repository’s name")
         CommittedField("New worktrees", text: workspace.worktrees ?? "", prompt: "A folder inside each repository") {
-          set(.worktrees($0.isEmpty ? nil : $0))
+          commit(.worktrees($0.isEmpty ? nil : $0))
         }
-        LabeledContent("Protected branches") { BranchTokens(branches: workspace.protectedBranches) { set(.protectedBranches($0)) } }
+        LabeledContent("Protected branches") {
+          BranchTokens(branches: workspace.protectedBranches) { set(.protectedBranches($0), saved: $1) }
+        }
       } header: {
         Text("Defaults for its repositories")
       } footer: {
@@ -174,13 +179,15 @@ private struct WorkspaceForm: View {
   }
 }
 
-/// Saves when editing ends. A value that could not be saved stays in the field so it can be corrected, until the file has another one.
+/// Saves when editing ends, also because the field goes away. A value that could not be saved stays in the field so it can be corrected, until the file has another one.
 private struct CommittedField: View {
   let title: String
   let text: String
   let prompt: String
   let commit: (_ text: String) -> Void
   @State private var draft: String
+  /// What was handed over last, whether or not it could be saved.
+  @State private var committed: String?
   @FocusState private var isFocused: Bool
 
   init(_ title: String, text: String, prompt: String = "", commit: @escaping (_ text: String) -> Void) {
@@ -198,18 +205,22 @@ private struct CommittedField: View {
       // This also replaces text typed since. The field for a check stands for a position in the list, so after a check is removed, that text
       // would be saved over the one that took its place.
       draft = value
-    }.accessibilityLabel(title)
+    }.onDisappear { if value != committed { save() } }.accessibilityLabel(title)
   }
 
+  private var value: String { draft.trimmingCharacters(in: .whitespaces) }
+
   private func save() {
-    let value = draft.trimmingCharacters(in: .whitespaces)
-    if value != text { commit(value) }
+    guard value != text else { return }
+    committed = value
+    commit(value)
   }
 }
 
 private struct BranchTokens: View {
   let branches: [String]
-  let commit: (_ branches: [String]) -> Task<Bool, Never>
+  /// Calls `saved` once they are in the file.
+  let commit: (_ branches: [String], _ saved: @escaping @MainActor () -> Void) -> Void
   @State private var isAdding = false
   @State private var name = ""
 
@@ -219,7 +230,7 @@ private struct BranchTokens: View {
         HStack(spacing: 4) {
           Text(branch)
           Button {
-            _ = commit(branches.filter { $0 != branch })
+            commit(branches.filter { $0 != branch }) {}
           } label: {
             Image(systemName: "xmark").font(.caption2.bold())
           }.buttonStyle(.plain).accessibilityLabel("Stop protecting \(branch)")
@@ -234,12 +245,11 @@ private struct BranchTokens: View {
         TextField("Branch name", text: $name).textFieldStyle(.roundedBorder).frame(width: 200).padding(12).onSubmit {
           let branch = name.trimmingCharacters(in: .whitespaces)
           guard !branch.isEmpty else { return }
-          let change = branches.contains(branch) ? nil : commit(branches + [branch])
-          Task {
-            guard await change?.value ?? true else { return }
+          let finish = { @MainActor in
             name = ""
             isAdding = false
           }
+          if branches.contains(branch) { finish() } else { commit(branches + [branch], finish) }
         }
       }
     }
@@ -259,8 +269,15 @@ private struct RepositoryRows: View {
   @State private var isEnteringRemote = false
   @State private var isAddingCheck = false
 
-  @discardableResult private func set(_ setting: ConfigurationEdit.RepositorySetting) -> Task<Bool, Never> {
-    model.perform(.setRepository(repository.name, in: workspace.name, setting))
+  private func set(_ setting: ConfigurationEdit.RepositorySetting, saved: @escaping @MainActor () -> Void = {}) {
+    model.perform(.setRepository(repository.name, in: workspace.name, setting), saved: saved)
+  }
+
+  /// A field can go away together with what it is about, and what was typed there then has no place any more.
+  private func commit(_ setting: ConfigurationEdit.RepositorySetting, saved: @escaping @MainActor () -> Void = {}) {
+    if model.workspaces.contains(where: { $0.name == workspace.name && $0.repositories.contains(repository) }) {
+      set(setting, saved: saved)
+    }
   }
 
   private var summary: String {
@@ -306,7 +323,7 @@ private struct RepositoryRows: View {
       Text("Remote")
       if remoteSource.wrappedValue == .workspace, let remote = workspace.remote(for: repository) { Text(remote).textSelection(.enabled) }
     }
-    if remoteSource.wrappedValue == .own { CommittedField("Address", text: ownRemote) { set(.remote($0.isEmpty ? nil : .address($0))) } }
+    if remoteSource.wrappedValue == .own { CommittedField("Address", text: ownRemote) { commit(.remote($0.isEmpty ? nil : .address($0))) } }
     Picker(selection: protectedSource) {
       Text("From Workspace").tag(Source.workspace)
       Text("Its Own").tag(Source.own)
@@ -315,14 +332,14 @@ private struct RepositoryRows: View {
       if repository.protectedBranches == nil { Text(workspace.protectedBranches.joined(separator: ", ")) }
     }
     if let branches = repository.protectedBranches {
-      LabeledContent("Branches") { BranchTokens(branches: branches) { set(.protectedBranches($0)) } }
+      LabeledContent("Branches") { BranchTokens(branches: branches) { set(.protectedBranches($0), saved: $1) } }
     }
     ForEach(Array(repository.checks.enumerated()), id: \.offset) { index, check in
       HStack {
         CommittedField("Check", text: check) { value in
           var checks = repository.checks
           if value.isEmpty { checks.remove(at: index) } else { checks[index] = value }
-          set(.checks(checks))
+          commit(.checks(checks))
         }
         Button {
           set(.checks(repository.checks.filter { $0 != check }))
@@ -333,8 +350,7 @@ private struct RepositoryRows: View {
     }
     if isAddingCheck {
       CommittedField("New check", text: "", prompt: "make test") { value in
-        let change = set(.checks(repository.checks + [value]))
-        Task { if await change.value { isAddingCheck = false } }
+        commit(.checks(repository.checks + [value])) { isAddingCheck = false }
       }
     } else {
       Button("Add a Check") { isAddingCheck = true }
@@ -383,10 +399,10 @@ private struct AddRepositoriesSheet: View {
   let model: WorkspaceSettingsModel
   let workspace: LogbookConfiguration.Workspace
   @Environment(\.dismiss) private var dismiss
-  @State private var found: [String] = []
   @State private var chosen: Set<String> = []
   @State private var name = ""
 
+  private var found: [String] { model.unlistedRepositories.value(for: workspace.name) ?? [] }
   private var names: [String] {
     let typed = name.trimmingCharacters(in: .whitespaces)
     return found.filter(chosen.contains) + (typed.isEmpty || chosen.contains(typed) ? [] : [typed])
@@ -396,7 +412,9 @@ private struct AddRepositoriesSheet: View {
     VStack(alignment: .leading, spacing: 12) {
       Text("Add Repositories to \(workspace.name)").font(.headline)
       Group {
-        if model.isFindingRepositories {
+        if let failure = model.unlistedRepositories.failure(for: workspace.name) {
+          ContentUnavailableView("Couldn’t Look in the Folder", systemImage: "exclamationmark.triangle", description: Text(failure))
+        } else if model.unlistedRepositories.value(for: workspace.name) == nil {
           ProgressView("Looking in \(workspace.root)…")
         } else if found.isEmpty {
           Text("Every repository in \(workspace.root) is already listed.").foregroundStyle(.secondary)
@@ -416,11 +434,9 @@ private struct AddRepositoriesSheet: View {
         }
         Spacer()
         Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-        Button("Add") {
-          let change = model.perform(.addRepositories(names, to: workspace.name))
-          Task { if await change.value { dismiss() } }
-        }.keyboardShortcut(.defaultAction).disabled(names.isEmpty)
+        Button("Add") { model.perform(.addRepositories(names, to: workspace.name)) { dismiss() } }.keyboardShortcut(.defaultAction)
+          .disabled(names.isEmpty)
       }
-    }.padding(20).frame(width: 440, height: 420).task { found = await model.unlistedRepositories(in: workspace) }
+    }.padding(20).frame(width: 440, height: 420).task { await model.loadUnlistedRepositories(in: workspace) }
   }
 }
