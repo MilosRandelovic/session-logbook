@@ -164,8 +164,8 @@ final class CommandTests: XCTestCase {
     try runGit(["worktree", "add", "-q", "-b", "new", new.path], at: root.appendingPathComponent("app"))
     open("app-new")
     // The folder is looked for once before the scan that can't know it ends.
-    let before = model.reviewRevision
-    try await waitUntil { self.model.reviewRevision > before }
+    let before = model.claimReviewRevision
+    try await waitUntil { self.model.claimReviewRevision > before }
     await discovery.release()
     try await waitUntil { self.window.isSelected("worktree-\(new.path)") }
     XCTAssertNil(window.panel.attachedSheet)
@@ -202,9 +202,9 @@ final class CommandTests: XCTestCase {
     try await waitUntil { await discovery.isWaiting }
     let second = root.appendingPathComponent("app-second")
     try runGit(["worktree", "add", "-q", "-b", "second", second.path], at: root.appendingPathComponent("app"))
-    let before = model.reviewRevision
+    let before = model.claimReviewRevision
     open("app-second")
-    try await waitUntil { self.model.reviewRevision > before }
+    try await waitUntil { self.model.claimReviewRevision > before }
     await discovery.release()
     try await waitUntil { self.window.isSelected("worktree-\(second.path)") }
     XCTAssertNil(window.panel.attachedSheet)

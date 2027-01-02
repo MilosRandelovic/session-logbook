@@ -117,7 +117,7 @@ struct ActivityView: View {
   private var claimCheckKey: ClaimCheckKey? {
     guard model.selectedAttention == .readyToClose else { return nil }
     return ClaimCheckKey(
-      workspace: model.selectedWorkspaceID, scanBasis: ScanBasis(model.workspaces), revision: model.reviewRevision,
+      workspace: model.selectedWorkspaceID, scanBasis: ScanBasis(model.workspaces), revision: model.claimReviewRevision,
       claims: model.workspaceFilteredItems.filter {
         $0.status.isOpen && $0.pullRequestURL != nil && !model.archivedThemes.contains($0.theme)
       })
@@ -317,7 +317,7 @@ struct ActivityView: View {
       }
       if model.selectedAttention == .readyToClose {
         Button {
-          model.reviewRevision += 1
+          model.claimReviewRevision += 1
         } label: {
           Label("Check Again", systemImage: "arrow.clockwise")
         }.disabled(model.checkingClaims).help("Recheck linked pull requests").accessibilityIdentifier("claims-check-again")

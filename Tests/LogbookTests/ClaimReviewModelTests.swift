@@ -823,7 +823,7 @@ extension XCTestCase {
     XCTAssertTrue(model.cleanupCandidates.allSatisfy { $0.branch == claim.branch && $0.canSelect })
     XCTAssertTrue(try f.branchExists(), "Preview cannot remove anything.")
     XCTAssertTrue(FileManager.default.fileExists(atPath: f.checkout.path))
-    let revision = model.reviewRevision
+    let revision = model.claimReviewRevision
     model.executeCleanup(ids: Set(model.cleanupCandidates.map(\.id)))
     try await waitUntil { !model.isExecutingCleanup }
     XCTAssertEqual(model.cleanupResults.map(\.succeeded), [true, true])
@@ -831,7 +831,7 @@ extension XCTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: f.checkout.path))
     XCTAssertTrue(try f.branchExists(other.branch))
     XCTAssertTrue(try f.store.item(id: claim.id).status.isOpen)
-    XCTAssertGreaterThan(model.reviewRevision, revision)
+    XCTAssertGreaterThan(model.claimReviewRevision, revision)
     await model.checkReadyClaims()
     let refreshed = try XCTUnwrap(model.readyClaim(claim))
     XCTAssertNil(refreshed.localHead)
@@ -875,23 +875,23 @@ extension XCTestCase {
     await model.refresh()
     model.selectAttention(.readyToClose)
     await model.checkReadyClaims()
-    let initial = model.reviewRevision
+    let initial = model.claimReviewRevision
     date.set(date().addingTimeInterval(299))
     await model.refresh()
-    XCTAssertEqual(model.reviewRevision, initial)
+    XCTAssertEqual(model.claimReviewRevision, initial)
     date.set(date().addingTimeInterval(1))
     await model.refresh()
-    XCTAssertEqual(model.reviewRevision, initial + 1)
+    XCTAssertEqual(model.claimReviewRevision, initial + 1)
     await model.checkReadyClaims()
     let scanned = model.scanRevision
     model.reloadScan()
-    XCTAssertEqual(model.reviewRevision, initial + 2)
+    XCTAssertEqual(model.claimReviewRevision, initial + 2)
     try await waitUntil { model.scanRevision == scanned + 1 }
     await model.checkReadyClaims()
     model.selectAttention(nil)
     date.set(date().addingTimeInterval(600))
     await model.refresh()
-    XCTAssertEqual(model.reviewRevision, initial + 2)
+    XCTAssertEqual(model.claimReviewRevision, initial + 2)
   }
 
   func testReadyFilterActuallySuppressesAnOtherwiseVisibleDiscovery() async throws {

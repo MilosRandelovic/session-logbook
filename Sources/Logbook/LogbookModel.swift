@@ -137,12 +137,12 @@ struct CleanupPresentation: Identifiable {
   @ObservationIgnored private var storeRevision = 0
   private(set) var claimReview = ClaimReviewService.Report()
   private(set) var checkingClaims = false
-  var reviewRevision = 0
-  private var reviewGeneration = UUID()
+  var claimReviewRevision = 0
+  private var claimReviewGeneration = UUID()
   private var lastClaimReview: Date?
   private(set) var claimCompletionRefreshError: String?
   private(set) var skippedClaimReasons: [String: String] = [:]
-  private var reviewedBasis = ScanBasis([])
+  private var claimReviewBasis = ScanBasis([])
   private let reviewService: ClaimReviewService?
   let reviews: ReviewModel
   let checks: CheckModel
@@ -376,7 +376,7 @@ struct CleanupPresentation: Identifiable {
   package func refresh() async {
     if selectedAttention == .readyToClose, !checkingClaims, let lastClaimReview, now().timeIntervalSince(lastClaimReview) >= 300 {
       self.lastClaimReview = nil
-      reviewRevision += 1
+      claimReviewRevision += 1
     }
     guard !isRefreshing else { return }
     isRefreshing = true
@@ -511,13 +511,13 @@ struct CleanupPresentation: Identifiable {
 
   /// Scans the workspaces now, and checks claims again when those ready to close are shown.
   package func reloadScan() {
-    reviewRevision += 1
+    claimReviewRevision += 1
     startAction { [self] in await rescan() }
   }
 
   func readyClaim(_ item: WorkItem) -> ReviewedClaim? {
     guard item.status.isOpen, !archivedThemes.contains(item.theme), let row = claimReview.rows[item.id],
-      row.item.matchesReviewedClaim(item), reviewedBasis == ScanBasis(workspaces)
+      row.item.matchesReviewedClaim(item), claimReviewBasis == ScanBasis(workspaces)
     else { return nil }
     return row
   }
@@ -526,22 +526,22 @@ struct CleanupPresentation: Identifiable {
 
   func checkReadyClaims() async {
     let generation = UUID()
-    reviewGeneration = generation
+    claimReviewGeneration = generation
     // Keep still-matching results actionable while refreshing. Both actions inspect current state before writing.
     claimReview.issues.removeAll()
-    if reviewedBasis != ScanBasis(workspaces) { claimReview.rows.removeAll() }
+    if claimReviewBasis != ScanBasis(workspaces) { claimReview.rows.removeAll() }
     guard let reviewService else { return }
     checkingClaims = true
-    defer { if reviewGeneration == generation { checkingClaims = false } }
+    defer { if claimReviewGeneration == generation { checkingClaims = false } }
     let roots = workspaces
     let candidates = workspaceFilteredItems.filter { $0.status.isOpen && !archivedThemes.contains($0.theme) }
     do {
       let report = try await reviewService.check(items: candidates, workspaces: roots, maintenance: maintenance)
       try Task.checkCancellation()
-      guard reviewGeneration == generation, ScanBasis(roots) == ScanBasis(workspaces) else { return }
+      guard claimReviewGeneration == generation, ScanBasis(roots) == ScanBasis(workspaces) else { return }
       lastClaimReview = now()
       claimReview = report
-      reviewedBasis = ScanBasis(roots)
+      claimReviewBasis = ScanBasis(roots)
     } catch {}
   }
 
@@ -741,7 +741,7 @@ struct CleanupPresentation: Identifiable {
         cleanupResults = results
         cleanupCandidates = []
         isExecutingCleanup = false
-        reviewRevision += 1
+        claimReviewRevision += 1
         // One that is under way can have read the worktrees while they were still there.
         if isDiscovering { rescanAfterChange() } else { await rescan() }
       } catch is CancellationError {} catch { if !Task.isCancelled { cleanupError = error.localizedDescription } }
