@@ -269,8 +269,9 @@ import XCTest
     await empty.refresh()
     window = HostedView(
       ContentView(
-        model: empty, preferences: preferences, reader: RepositoryReader(runtime: fixtureRuntime),
-        writer: RepositoryWriter(runtime: fixtureRuntime)))
+        model: empty, preferences: preferences,
+        tabs: OpenedTabs(
+          reader: RepositoryReader(runtime: fixtureRuntime), writer: RepositoryWriter(runtime: fixtureRuntime), preferences: preferences)))
     try await window.waitFor("No Workspaces")
     try Data("version: 1\nworkspaces: nope\n".utf8).write(to: store.fixtureConfiguration.fileURL)
     await empty.refresh()

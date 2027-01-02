@@ -6,6 +6,7 @@ import SwiftUI
 @main struct LogbookApp: App {
   @NSApplicationDelegateAdaptor private var delegate: ApplicationDelegate
   @State private var model: LogbookModel
+  @State private var tabs: OpenedTabs
   @State private var workspaceSettings: WorkspaceSettingsModel
   @State private var messages = LiveDependencies.makeMessages()
   @State private var integrations = LiveDependencies.makeIntegrations()
@@ -15,6 +16,10 @@ import SwiftUI
   init() {
     let model = LiveDependencies.makeModel()
     _model = State(initialValue: model)
+    _tabs = State(
+      initialValue: OpenedTabs(
+        reader: LiveDependencies.repositoryReader, writer: LiveDependencies.repositoryWriter, preferences: LiveDependencies.preferences,
+        selection: Self.firstTab))
     _workspaceSettings = State(initialValue: LiveDependencies.makeWorkspaceSettings { await model.refresh() })
     #if DEBUG
     let environment = ProcessInfo.processInfo.environment
@@ -25,6 +30,15 @@ import SwiftUI
     default: break
     }
     #endif
+  }
+
+  private static var firstTab: WindowTab {
+    #if DEBUG
+    if ["LOGBOOK_SNAPSHOT_LENS", "LOGBOOK_SNAPSHOT_SEARCH"].contains(where: { ProcessInfo.processInfo.environment[$0] != nil }) {
+      return .activity
+    }
+    #endif
+    return .repositories
   }
 
   var body: some Scene {
@@ -60,12 +74,9 @@ import SwiftUI
     if ProcessInfo.processInfo.environment["LOGBOOK_SNAPSHOT_VIEW"] == "integrations" {
       HarnessOnboardingView(model: integrations, finish: {}).background(DevelopmentWindowSnapshotter())
     } else {
-      ContentView(
-        model: model, preferences: LiveDependencies.preferences, reader: LiveDependencies.repositoryReader,
-        writer: LiveDependencies.repositoryWriter,
-        tab: ["LOGBOOK_SNAPSHOT_LENS", "LOGBOOK_SNAPSHOT_SEARCH"].contains { ProcessInfo.processInfo.environment[$0] != nil }
-          ? .activity : .repositories
-      ).frame(minWidth: 900, minHeight: 560).background(DevelopmentWindowSnapshotter()).onAppear {
+      ContentView(model: model, preferences: LiveDependencies.preferences, tabs: tabs).frame(minWidth: 900, minHeight: 560).background(
+        DevelopmentWindowSnapshotter()
+      ).onAppear {
         let environment = ProcessInfo.processInfo.environment
         guard environment["LOGBOOK_SNAPSHOT_PATH"] != nil else { return }
         if let lensName = environment["LOGBOOK_SNAPSHOT_LENS"],
@@ -77,12 +88,9 @@ import SwiftUI
       }
     }
     #else
-    ContentView(
-      model: model, preferences: LiveDependencies.preferences, reader: LiveDependencies.repositoryReader,
-      writer: LiveDependencies.repositoryWriter
-    ).frame(minWidth: 900, minHeight: 560).onAppear { if !didOfferHarnessIntegrations { showIntegrationOnboarding = true } }.sheet(
-      isPresented: $showIntegrationOnboarding
-    ) {
+    ContentView(model: model, preferences: LiveDependencies.preferences, tabs: tabs).frame(minWidth: 900, minHeight: 560).onAppear {
+      if !didOfferHarnessIntegrations { showIntegrationOnboarding = true }
+    }.sheet(isPresented: $showIntegrationOnboarding) {
       HarnessOnboardingView(model: integrations) {
         didOfferHarnessIntegrations = true
         showIntegrationOnboarding = false

@@ -5,24 +5,17 @@ import SwiftUI
 package struct ContentView: View {
   @Bindable var model: LogbookModel
   private let preferences: UserDefaults
-  @State private var tabs: OpenedTabs
+  private let tabs: OpenedTabs
   @State private var isFullScreen = false
   @State private var collapsed = CollapsedGroups()
   @State private var isSearching = false
   @Environment(\.openWindow) private var openWindow
   @Environment(\.openSettings) private var openSettings
 
-  package init(
-    model: LogbookModel, preferences: UserDefaults, reader: RepositoryReader, writer: RepositoryWriter, tab: WindowTab = .repositories
-  ) {
-    self.init(
-      model: model, preferences: preferences, tabs: OpenedTabs(reader: reader, writer: writer, preferences: preferences, selection: tab))
-  }
-
-  init(model: LogbookModel, preferences: UserDefaults, tabs: OpenedTabs) {
+  package init(model: LogbookModel, preferences: UserDefaults, tabs: OpenedTabs) {
     self.model = model
     self.preferences = preferences
-    self._tabs = State(initialValue: tabs)
+    self.tabs = tabs
     tabs.editor.changed = { [weak model] in model?.rescanAfterChange() }
   }
 

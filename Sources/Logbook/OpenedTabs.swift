@@ -8,8 +8,9 @@ package enum WindowTab: Hashable {
   case repository(String)
 }
 
-/// The tabs of a window: what is picked in the Repositories tab, and a tab for each opened repository.
-@MainActor @Observable final class OpenedTabs {
+/// The tabs of the main window: what is picked in the Repositories tab, and a tab for each opened repository. It outlives the window, because
+/// a message that was begun and the steps that can be undone are still wanted when the window is opened again.
+@MainActor @Observable package final class OpenedTabs {
   var selection: WindowTab
   let browser: RepositoryBrowser
   let editor: CheckoutEditor
@@ -20,7 +21,7 @@ package enum WindowTab: Hashable {
   private let preferences: UserDefaults
   private static let key = "openedRepositories"
 
-  init(reader: RepositoryReader, writer: RepositoryWriter, preferences: UserDefaults, selection: WindowTab = .repositories) {
+  package init(reader: RepositoryReader, writer: RepositoryWriter, preferences: UserDefaults, selection: WindowTab = .repositories) {
     self.reader = reader
     self.preferences = preferences
     self.selection = selection

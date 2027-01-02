@@ -8,8 +8,10 @@ import XCTest
 /// The whole window with the Activity tab in front.
 @MainActor func activityWindow(model: LogbookModel, preferences: UserDefaults) -> ContentView {
   ContentView(
-    model: model, preferences: preferences, reader: RepositoryReader(runtime: fixtureRuntime),
-    writer: RepositoryWriter(runtime: fixtureRuntime), tab: .activity)
+    model: model, preferences: preferences,
+    tabs: OpenedTabs(
+      reader: RepositoryReader(runtime: fixtureRuntime), writer: RepositoryWriter(runtime: fixtureRuntime), preferences: preferences,
+      selection: .activity))
 }
 
 @MainActor func activityView(model: LogbookModel, preferences: UserDefaults) -> ActivityView {
