@@ -262,7 +262,7 @@ extension RepositoryBrowser {
     var unstaged: [ChangedFile] { files.filter { !$0.isStaged && $0.kind != .conflicted } }
     var conflictCount: Int { files.count { $0.kind == .conflicted } }
     /// Git staged everything that it could merge, and the merge isn’t complete without it.
-    var isMergedByGit: Bool { unfinished.map { $0.kind != .squash } ?? false }
+    var isMergedByGit: Bool { unfinished.map { $0.kind != .squash && !$0.isBetweenCommits } ?? false }
     /// A rebase goes on with a command, which makes its commit. Without a change, the message of the last commit can still be amended.
     func canCommit(in status: CheckoutStatus) -> Bool {
       unfinished?.kind != .rebase && (!files.isEmpty || isMergedByGit || status.canAmend)

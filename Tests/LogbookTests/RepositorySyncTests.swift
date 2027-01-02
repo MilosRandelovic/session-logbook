@@ -534,6 +534,85 @@ final class RepositorySyncTests: XCTestCase {
     }
   }
 
+  func testARenamedFileDoesNotKeepFromCancelling() throws {
+    let lines = (1...20).map { "\($0)\n" }.joined()
+    try fixture.write(lines, to: "old")
+    try fixture.write("before\n", to: "file")
+    try fixture.commit("Before")
+    try git("switch", "--quiet", "--create", "side")
+    try fixture.write(lines + "side\n", to: "old")
+    try fixture.write("side\n", to: "file")
+    try fixture.commit("Side")
+    let both = try git("commit-tree", "side^{tree}", "-p", "side~1", "-p", "main~1", "-m", "Both")
+    try git("switch", "--quiet", "main")
+    try git("mv", "old", "new")
+    try fixture.write("main\n", to: "file")
+    try fixture.commit("Main")
+    let taken = try git("commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "Again")
+    for command in [["cherry-pick", "side"], ["cherry-pick", "-m", "1", both], ["rebase", "--onto", "main", "side~1", "side"]] {
+      XCTAssertThrowsError(try fixtureGit(command, at: fixture.repository))
+      let unfinished = try XCTUnwrap(unfinished(), "\(command)")
+      XCTAssertEqual(try git("diff", "--cached", "--name-only", "--diff-filter=M"), "new", "\(command)")
+      if unfinished.kind != .rebase {
+        try fixture.write("other\n", to: "other")
+        try git("add", "other")
+        assertRefuses("other has other changes", try cancel(unfinished))
+        try git("rm", "--quiet", "--force", "other")
+      }
+      try cancel(unfinished)
+      XCTAssertEqual(try status(), [], "\(command)")
+    }
+    try git("switch", "--quiet", "--create", "later", taken)
+    try fixture.write(lines + "later\n", to: "new")
+    try fixture.write("later\n", to: "file")
+    try fixture.commit("Later")
+    try git("mv", "new", "newer")
+    try fixture.write("last\n", to: "file")
+    try fixture.commit("Last")
+    XCTAssertThrowsError(try fixtureGit(["revert", "HEAD~1"], at: fixture.repository))
+    XCTAssertEqual(try git("diff", "--cached", "--name-only", "--diff-filter=M"), "newer")
+    try cancel(XCTUnwrap(unfinished()))
+    XCTAssertEqual(try status(), [])
+  }
+
+  func testCommitsThatGitStillHasToApplyAreUnfinished() throws {
+    try makeConflict()
+    try git("switch", "--quiet", "side")
+    for name in ["second", "third"] {
+      try fixture.write("\(name)\n", to: name)
+      try fixture.commit(name)
+    }
+    try git("switch", "--quiet", "main")
+    let before = try fixture.hash("HEAD")
+    XCTAssertThrowsError(try fixtureGit(["cherry-pick", "side~2", "side~1", "side"], at: fixture.repository))
+    let first = try XCTUnwrap(unfinished())
+    XCTAssertEqual([first.commit, first.source].map { $0?.prefix(7) }, Array(repeating: try fixture.hash("side~2").prefix(7), count: 2))
+    XCTAssertEqual(first.remaining, 2)
+    XCTAssertFalse(first.isBetweenCommits)
+    try fixture.write("solved\n", to: "file")
+    try git("add", "file")
+    XCTAssertNil(
+      try writer.commit("Solved", on: "main", at: place.path, in: place.workspaces), "Undoing it wouldn’t bring the cherry-pick back")
+    let solved = try fixture.hash("HEAD")
+    let rest = try XCTUnwrap(unfinished())
+    XCTAssertEqual(rest.kind, .cherryPick)
+    XCTAssertTrue(rest.isBetweenCommits)
+    XCTAssertEqual(rest.remaining, 2)
+    assertRefuses("has changed in the meantime", try cancel(first))
+    try fixture.write("other\n", to: "other")
+    try git("add", "other")
+    try cancel(rest)
+    XCTAssertNil(try unfinished())
+    XCTAssertEqual(try fixture.hash("HEAD"), solved)
+    XCTAssertEqual(try status(), ["A  other"])
+
+    try git("reset", "--quiet", "--hard", before)
+    XCTAssertThrowsError(try fixtureGit(["revert", "--no-edit", "HEAD~1", "HEAD"], at: fixture.repository))
+    let reverting = try XCTUnwrap(unfinished())
+    XCTAssertEqual(reverting.kind, .revert)
+    XCTAssertEqual(reverting.remaining, 1)
+  }
+
   func testAFileThatGitIgnoresIsNotReplacedInAFolderThatWasRenamed() throws {
     for name in ["a", "b", "c"] { try fixture.write("\(name)\n", to: "old/\(name)") }
     try fixture.commit("Before")

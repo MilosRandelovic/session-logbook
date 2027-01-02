@@ -80,8 +80,9 @@ struct CannotTryMerge: Error {}
 extension RepositoryWriter {
   /// The files that are not what `head` has once `tip` is merged into it, which is what cancelling the merge takes back. One that conflicts can
   /// look as it does in `head`, so these are added by their names.
-  func paths(ofMerging tip: String, into head: String, at directory: OwnedDirectory) throws -> Set<Data> {
-    try trying(toMerge: tip, into: head, at: directory) { tree, conflicts, storage in
+  /// `base` is what both are compared with, when it isn’t their last common commit.
+  func paths(ofMerging tip: String, into head: String, since base: String? = nil, at directory: OwnedDirectory) throws -> Set<Data> {
+    try trying(toMerge: tip, into: head, since: base, at: directory) { tree, conflicts, storage in
       try reader.changedPaths([head, tree], at: directory, storage: storage).union(conflicts.map { Data($0.utf8) })
     }
   }

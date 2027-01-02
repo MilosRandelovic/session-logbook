@@ -167,6 +167,8 @@ final class CheckoutToolsTests: XCTestCase {
     let cancel = CheckoutAction.cancel(.init(kind: .cherryPick, source: nil, message: "")).question(about: nil)
     XCTAssertEqual(cancel?.confirm, "Cancel Cherry-Pick")
     XCTAssertEqual(cancel?.isDestructive, true)
+    let rest = CheckoutAction.cancel(.init(kind: .revert, source: nil, message: "", remaining: 2)).question(about: nil)
+    XCTAssertEqual(rest?.explanation, "The commits that are made stay. Git forgets the 2 commits that it still has to do.")
     let tag = Tag.Reference(name: "v1", object: "t")
     XCTAssertEqual(CheckoutAction.pushTag(tag, to: "origin").question(about: nil)?.title, "Push v1 to origin?")
     XCTAssertNil(CheckoutAction.deleteTag(tag).question(about: .protected("main")), "It can be undone")
@@ -182,6 +184,14 @@ final class CheckoutToolsTests: XCTestCase {
     XCTAssertEqual(describe(.cherryPick, 0), "Applying main to this branch. Commit it to finish.")
     XCTAssertEqual(describe(.squash, 0), "Another branch is staged as one change. Commit it to finish.")
     XCTAssertTrue(describe(.rebase, 0).contains("git rebase --continue"))
+    let several = { (kind: UnfinishedMerge.Kind, source: String?, remaining: Int) in
+      UnfinishedMerge(kind: kind, source: source, message: "", remaining: remaining).summary(conflictCount: 0)
+    }
+    XCTAssertEqual(
+      several(.cherryPick, "main", 2),
+      "Applying main to this branch. Commit it, then go on with 2 more commits with the command git cherry-pick --continue.")
+    XCTAssertEqual(
+      several(.revert, nil, 1), "1 more commit is still to be reverted. Go on with the command git revert --continue, or cancel it.")
     let sides = { (unfinished: UnfinishedMerge?, isMain: Bool) in
       let sides = ConflictSides(unfinished, in: main, isMain: isMain)
       return [sides.ours, sides.theirs]

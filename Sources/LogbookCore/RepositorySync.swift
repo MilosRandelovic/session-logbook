@@ -250,11 +250,16 @@ extension RepositoryWriter {
     return subjects.count == 1 ? subjects[0] : "Merge \(name)\n\n" + subjects.map { "- \($0)" }.joined(separator: "\n")
   }
 
-  /// Goes back to before a merge, or something like it, that isn’t committed yet.
+  /// Goes back to before a merge, or something like it, that isn’t committed yet. Between two of several commits, it only forgets the rest.
   public func cancel(_ unfinished: UnfinishedMerge, at path: String, in workspaces: [WorkspaceRoot]) throws {
     _ = try write(path, in: workspaces) { directory in
       guard try reader.unfinishedMerge(at: directory) == unfinished else {
         throw LogbookError.invalid("What is unfinished here has changed in the meantime. Look at it again first.")
+      }
+      // The commits that were made stay, so no file changes.
+      if unfinished.isBetweenCommits {
+        try git([unfinished.kind == .revert ? "revert" : "cherry-pick", "--quit"], at: directory)
+        return
       }
       if let other = try otherWork(besides: unfinished.kind, at: directory) {
         let advice = unfinished.kind == .rebase ? "Discard them, or finish the rebase in the terminal" : "Unstage them first"

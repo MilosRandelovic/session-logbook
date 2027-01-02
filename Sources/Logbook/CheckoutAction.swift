@@ -156,7 +156,9 @@ extension CheckoutAction {
       }
     case .cancel(let unfinished):
       try writer.cancel(unfinished, at: path, in: workspaces)
-      return Outcome(text: "Back to before the \(unfinished.kind.noun)", endsSteps: true)
+      return Outcome(
+        text: unfinished.isBetweenCommits
+          ? "Left out the other \(unfinished.remaining.counted("commit"))" : "Back to before the \(unfinished.kind.noun)", endsSteps: true)
     case .solve(let part, let choice, let file):
       return Outcome(change: try writer.solve(part, with: choice, in: file, at: path, in: workspaces))
     case .choose(let side, let file): return Outcome(change: try writer.choose(side, for: file, at: path, in: workspaces))
@@ -222,7 +224,9 @@ extension CheckoutAction {
       let noun = unfinished.kind.noun
       return Question(
         title: "Cancel the \(noun)?",
-        explanation: "The files go back to how they were before it. What you solved since then is lost, and can’t be brought back.",
+        explanation: unfinished.isBetweenCommits
+          ? "The commits that are made stay. Git forgets the \(unfinished.remaining.counted("commit")) that it still has to do."
+          : "The files go back to how they were before it. What you solved since then is lost, and can’t be brought back.",
         confirm: "Cancel \(noun.capitalized)", cancel: "Keep It", isDestructive: true)
     default: return nil
     }

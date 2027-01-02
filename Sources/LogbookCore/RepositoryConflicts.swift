@@ -12,12 +12,17 @@ public struct UnfinishedMerge: Equatable, Sendable {
   public let message: String
   /// The commit that is being merged, or that a rebase began from. It tells one from another of the same kind and name.
   public let commit: String?
+  /// How many commits Git still has to apply or revert once this one is made. Only a command of Git goes on with them.
+  public let remaining: Int
+  /// Nothing waits for a commit, only the remaining ones are still to be done.
+  public var isBetweenCommits: Bool { remaining > 0 && source == nil }
 
-  public init(kind: Kind, source: String?, message: String, commit: String? = nil) {
+  public init(kind: Kind, source: String?, message: String, commit: String? = nil, remaining: Int = 0) {
     self.kind = kind
     self.source = source
     self.message = message
     self.commit = commit
+    self.remaining = remaining
   }
 }
 
@@ -153,17 +158,35 @@ extension RepositoryReader {
       let start = try commit(in: "rebase-merge/orig-head", of: folder) ?? commit(in: "rebase-apply/orig-head", of: folder)
       return UnfinishedMerge(kind: .rebase, source: nil, message: message ?? "", commit: start)
     }
+    let sequence = try sequence(in: folder)
     for (name, kind) in [("MERGE_HEAD", UnfinishedMerge.Kind.merge), ("CHERRY_PICK_HEAD", .cherryPick), ("REVERT_HEAD", .revert)] {
       guard let commit = try commit(in: name, of: folder) else { continue }
       let quoted = kind == .merge ? message?.split(separator: "\n").first?.split(separator: "'", omittingEmptySubsequences: false) : nil
       let source = quoted.flatMap { $0.count > 2 ? String($0[1]) : nil }
-      return UnfinishedMerge(kind: kind, source: source ?? String(commit.prefix(7)), message: message ?? "", commit: commit)
+      return UnfinishedMerge(
+        kind: kind, source: source ?? String(commit.prefix(7)), message: message ?? "", commit: commit,
+        remaining: sequence?.kind == kind ? sequence?.remaining ?? 0 : 0)
+    }
+    if let sequence {
+      return UnfinishedMerge(kind: sequence.kind, source: nil, message: "", commit: sequence.next, remaining: sequence.remaining)
     }
     // Git only forgets it with the next commit, also when nothing of it is staged any more.
     guard let tip = try squashedCommit(in: folder) else { return nil }
     let changed = try changedPaths(["HEAD...\(tip)"], at: directory)
     guard try !changed.isDisjoint(with: changedPaths(["--cached"], at: directory)) else { return nil }
     return UnfinishedMerge(kind: .squash, source: nil, message: "", commit: tip)
+  }
+
+  /// What `git cherry-pick` or `git revert` still has to do of several commits. Git lists the one that it stopped at as well, and forgets the
+  /// list with the commit for the last one.
+  private func sequence(in folder: OwnedDirectory) throws -> (kind: UnfinishedMerge.Kind, next: String, remaining: Int)? {
+    guard try folder.information(named: "sequencer") != nil, let list = try folder.contents(at: "sequencer/todo", limit: largestConflict)
+    else { return nil }
+    let steps = String(decoding: list, as: UTF8.self).split(separator: "\n").map { $0.split(separator: " ", maxSplits: 2) }.filter {
+      $0.count > 1 && $0[0] != "#"
+    }
+    guard steps.count > 1 else { return nil }
+    return (steps[1][0] == "revert" ? .revert : .cherryPick, String(steps[1][1]), steps.count - 1)
   }
 
   /// What the first line of a file in Git’s folder names.
@@ -239,22 +262,36 @@ extension RepositoryWriter {
   func otherWork(besides unfinished: UnfinishedMerge.Kind, at directory: OwnedDirectory) throws -> String? {
     var changed = try reader.changedPaths(["--cached"], at: directory)
     let merged = { (tip: String) in try paths(ofMerging: tip, into: "HEAD", at: directory) }
-    let picked = { (commit: String) in
-      let arguments = ["show", "-z", "--format=", "--name-only", "--no-renames", "--no-ext-diff"] + RepositoryReader.commitOptions
-      return RepositoryContentsParser.exactPaths(try reader.git(arguments + [commit, "--"], at: directory))
-    }
     switch unfinished {
     case .merge: changed.subtract(try merged("MERGE_HEAD"))
     case .squash: if let tip = try reader.squashedCommit(in: reader.gitDirectory(of: directory)) { changed.subtract(try merged(tip)) }
-    case .cherryPick: changed.subtract(try picked("CHERRY_PICK_HEAD"))
-    case .revert: changed.subtract(try picked("REVERT_HEAD"))
+    case .cherryPick: changed = try without("CHERRY_PICK_HEAD", isReverted: false, in: changed, at: directory)
+    case .revert: changed = try without("REVERT_HEAD", isReverted: true, in: changed, at: directory)
     case .rebase:
       // This is the only one for which Git also takes back what isn’t staged.
       changed.formUnion(try changedFiles(at: directory))
       // It can also wait between two commits.
-      changed.subtract((try? picked("REBASE_HEAD")) ?? [])
+      if try resolve("REBASE_HEAD", at: directory) != nil {
+        changed = try without("REBASE_HEAD", isReverted: false, in: changed, at: directory)
+      }
     }
     return changed.firstPath
+  }
+
+  /// The files that aren’t from applying this commit, or from reverting it. Git also finds them under the name that they have here by now, so
+  /// it tries it again with what the commit came after.
+  private func without(_ name: String, isReverted: Bool, in files: Set<Data>, at directory: OwnedDirectory) throws -> Set<Data> {
+    let show = ["show", "-z", "--format=", "--name-only", "--no-renames", "--no-ext-diff"] + RepositoryReader.commitOptions
+    let named = { files.subtracting(RepositoryContentsParser.exactPaths(try reader.git(show + [name, "--"], at: directory))) }
+    guard let commit = try resolve(name, at: directory) else { return files }
+    // Git doesn’t note which one the commit was compared with when it has several. Only the right one explains everything.
+    let others = try parents(of: commit, at: directory).map { parent in
+      let (tip, base) = isReverted ? (parent, commit) : (commit, parent)
+      do { return files.subtracting(try paths(ofMerging: tip, into: "HEAD", since: base, at: directory)) } catch is CannotTryMerge {
+        return try named()
+      }
+    }
+    return try others.min { $0.count < $1.count } ?? named()
   }
 
   /// Uses the whole file of one side, or deletes it when that side did.

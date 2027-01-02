@@ -144,6 +144,12 @@ struct ConflictView: View {
 
 extension UnfinishedMerge {
   func summary(conflictCount: Int) -> String {
+    let command = "git \(kind.noun) --continue"
+    if isBetweenCommits {
+      let verb = kind == .revert ? "reverted" : "applied"
+      return
+        "\(remaining.counted("more commit")) \(remaining == 1 ? "is" : "are") still to be \(verb). Go on with the command \(command), or cancel it."
+    }
     let source = source ?? "a commit"
     let what =
       switch kind {
@@ -156,7 +162,10 @@ extension UnfinishedMerge {
     guard conflictCount == 0 else {
       return "\(what) \(conflictCount.counted("file")) still \(conflictCount == 1 ? "has" : "have") conflicts."
     }
-    return what + (kind == .rebase ? " Finish it with the command git rebase --continue, or cancel it." : " Commit it to finish.")
+    guard kind != .rebase else { return "\(what) Finish it with the command \(command), or cancel it." }
+    return what
+      + (remaining == 0
+        ? " Commit it to finish." : " Commit it, then go on with \(remaining.counted("more commit")) with the command \(command).")
   }
 }
 
