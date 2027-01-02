@@ -551,7 +551,7 @@ final class RepositorySyncTests: XCTestCase {
     }
     let target = Branch.Reference(name: "tracking")
     let actions: [(String, () throws -> Any)] = [
-      ("switch", { try late.checkOut("tracking", .here, at: self.place.path, in: self.place.workspaces) }),
+      ("switch", { try late.checkOut("tracking", .here, at: self.place.path, in: self.place.workspaces) as Any }),
       (
         "branch", { try late.createBranch("other", from: target, checkedOut: .here, at: self.place.path, in: self.place.workspaces) as Any }
       ), ("merge", { try late.merge(target, by: .merge, at: self.place.path, in: self.place.workspaces) }),
