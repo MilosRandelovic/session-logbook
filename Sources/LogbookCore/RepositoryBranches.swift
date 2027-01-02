@@ -134,7 +134,7 @@ extension RepositoryWriter {
   private func location(of worktree: String, in folder: String, of directory: OwnedDirectory, _ workspaces: [WorkspaceRoot]) throws
     -> String
   {
-    guard !folder.hasPrefix("/"), !folder.hasPrefix("~/") else { return LogbookConfiguration.expandedPath(folder) + "/" + worktree }
+    guard LogbookConfiguration.isInsideRepository(folder) else { return LogbookConfiguration.expandedPath(folder) + "/" + worktree }
     // Git lists the main checkout first, whichever one it is asked in.
     let listed = RepositoryContentsParser.paths(try git(["worktree", "list", "--porcelain", "-z"], at: directory))
     guard let first = listed.first, first.hasPrefix("worktree ") else { throw RepositoryContentsParser.unreadable("list of worktrees") }

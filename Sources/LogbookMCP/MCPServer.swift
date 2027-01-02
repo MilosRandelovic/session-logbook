@@ -493,13 +493,12 @@ package struct MCPServer {
   let grokMonitorExecutable: URL?
   let channelEnabled: Bool
   let queueCodexMessage: (@Sendable (_ sessionID: String, _ notice: String) throws -> Bool)?
-  let writer: RepositoryWriter
   /// What the configuration file said when this call began. Empty while it can’t be used.
   private(set) var configured = LogbookConfiguration()
 
   package init(
     store: LogbookStore, configuration: ConfigurationStore, environment: [String: String], now: @escaping @Sendable () -> Date,
-    discovery: any WorkDiscovering, harnessActivityDiscovery: any HarnessActivityDiscovering, writer: RepositoryWriter,
+    discovery: any WorkDiscovering, harnessActivityDiscovery: any HarnessActivityDiscovering,
     writeResponse: @escaping @Sendable (_ data: Data) -> Void, serverVersion: String, channelEnabled: Bool = false,
     grokMonitorExecutable: URL? = nil, queueCodexMessage: (@Sendable (_ sessionID: String, _ notice: String) throws -> Bool)? = nil
   ) {
@@ -509,7 +508,6 @@ package struct MCPServer {
     self.now = now
     self.discovery = discovery
     self.harnessActivityDiscovery = harnessActivityDiscovery
-    self.writer = writer
     self.writeResponse = writeResponse
     self.serverVersion = serverVersion
     self.grokMonitorExecutable = grokMonitorExecutable

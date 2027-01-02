@@ -38,7 +38,7 @@ A **workspace** is a folder and the repositories listed under it. A **theme** is
 - Persistent workspace ordering and removal
 - SQLite WAL storage designed for concurrent app and MCP-process access
 - Codex, Claude Code and Grok Build integrations with a bundled MCP server and activity hooks
-- A bundled writable MCP server with which agents register, update, hand over, complete and list their work, look up repositories and their rules, make worktrees, ask for reviews and answer them, and read how the checks went
+- A bundled writable MCP server with which agents register, update, hand over, complete and list their work, look up repositories and their rules, ask for reviews and answer them, and read how the checks went
 - Native app versioning and an About window
 
 ## Install
@@ -73,7 +73,6 @@ Harness commands launch MCP subprocesses with independent stdio connections shar
 - `complete_work` — close an entry as completed or abandoned
 - `list_work` — inspect current or historical entries
 - `list_repositories` — look up the repositories of the configuration file with their checkouts, and the rules you set for each: protected branches, where worktrees go and which checks you run
-- `create_worktree` — check out an existing or new branch in a worktree, in the folder that the configuration names
 - `request_review` — ask you to review what a branch changes
 - `read_review` — read your comments
 - `answer_review_comment` — say what came of a comment, and in which commit

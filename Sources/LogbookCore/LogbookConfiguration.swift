@@ -91,7 +91,14 @@ public struct LogbookConfiguration: Equatable, Sendable {
 
     public init() {}
 
+    /// Where the worktrees of this repository go, whoever makes them.
+    public func worktreeFolder(ofRepositoryAt path: String) -> String {
+      let folder = worktrees ?? LogbookConfiguration.defaultWorktrees
+      return LogbookConfiguration.isInsideRepository(folder) ? path + "/" + folder : LogbookConfiguration.expandedPath(folder)
+    }
   }
+
+  static func isInsideRepository(_ worktrees: String) -> Bool { !worktrees.hasPrefix("/") && !worktrees.hasPrefix("~/") }
 
   /// Several workspaces can list a repository, and one that protects the branch is enough. In a repository that isn’t listed, the defaults of
   /// the workspaces that it is in count.
@@ -167,7 +174,7 @@ extension LogbookConfiguration {
           line: defaults.line("remote"), message: "The workspace’s “remote” needs {name} where the repository’s name goes.")
       }
       workspace.worktrees = try defaults.text("worktrees")
-      if let worktrees = workspace.worktrees, !worktrees.hasPrefix("/"), !worktrees.hasPrefix("~/"), !isPathBelow(worktrees) {
+      if let worktrees = workspace.worktrees, isInsideRepository(worktrees), !isPathBelow(worktrees) {
         throw ConfigurationError(
           line: defaults.line("worktrees"), message: "“worktrees” must be a folder inside the repository, or start with / or ~/.")
       }

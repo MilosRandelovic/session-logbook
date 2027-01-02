@@ -19,7 +19,7 @@ Logbook showed which agent works on which branch, and everything after that took
 - A repository whose remote isn't the one in the configuration file is marked, and either the file or the repository can be changed to match. A listed repository that isn't on this Mac can be cloned.
 - The checks that the configuration lists for a repository run in any of its checkouts, after asking, and their output is shown and can be sent to the session there.
 - **History** can be searched by message, author, path and contents. **Blame** shows which commit each line of a file comes from and what it was before, and a file has a history of its own. Keywords, strings and comments in code have colours.
-- The MCP server tells agents which repositories there are and which rules you set for them, makes worktrees where the configuration wants them, and lets agents ask for a review, read and answer your comments and read the results of your checks.
+- The MCP server tells agents which repositories there are and which rules you set for them, such as where new worktrees go, and lets agents ask for a review, read and answer your comments and read the results of your checks.
 - ⌘K searches repositories, worktrees, branches with unfinished work, sessions and commands, and opens what it finds in a tab.
 - The `logbook` command opens the repository or worktree of the current folder, or of another one, as a tab, and offers to add a repository that isn't listed.
 - There is one main window. After closing it, **Window → Logbook** or the command brings it back with the tabs it had.

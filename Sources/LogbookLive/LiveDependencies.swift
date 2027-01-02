@@ -153,7 +153,7 @@ package enum LiveDependencies {
       as? String ?? "0.0.0"
     var server = MCPServer(
       store: store, configuration: configuration, environment: runtime.environment, now: runtime.now,
-      discovery: gitDiscovery(runtime: runtime), harnessActivityDiscovery: harnessDiscovery(runtime: runtime), writer: repositoryWriter,
+      discovery: gitDiscovery(runtime: runtime), harnessActivityDiscovery: harnessDiscovery(runtime: runtime),
       writeResponse: { FileHandle.standardOutput.write($0) }, serverVersion: version,
       channelEnabled: CommandLine.arguments.contains("--channel"), grokMonitorExecutable: executable,
       queueCodexMessage: { try queueCodex(sessionID: $0, notice: $1, runtime: runtime) })

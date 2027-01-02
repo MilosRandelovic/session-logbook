@@ -5,21 +5,10 @@ let repositoryTools: [ToolDefinition] = [
   ToolDefinition(
     name: "list_repositories",
     description:
-      "List the repositories in the user's configuration with their checkouts: the main one and every worktree, each with its branch, uncommitted changes and the sessions that claim it. Also says which branches are protected, where new worktrees go and which checks the user runs. Follow these rules. Results can be provisional: inspect scanComplete and scanDiagnostics.",
+      "List the repositories in the user's configuration with their checkouts: the main one and every worktree, each with its branch, uncommitted changes and the sessions that claim it. Also says which branches are protected, in which folder new worktrees go and which checks the user runs. Follow these rules: make a new worktree with git worktree add in worktreeFolder, and if that folder is inside the repository and not ignored, list it in the info/exclude file of the repository first. Results can be provisional: inspect scanComplete and scanDiagnostics.",
     inputSchema: ObjectSchema(properties: [
       "repositoryPath": PropertySchema(type: "string", description: "Absolute path of one repository, or of one of its worktrees.")
-    ])),
-  ToolDefinition(
-    name: "create_worktree",
-    description:
-      "Check a branch out in a new worktree, in the folder that the user's configuration names. A branch that is only on a remote continues from there. Any other branch that does not exist yet is created from the default branch, or from startingFrom. Nothing is fetched. Call register_work for it afterwards.",
-    inputSchema: ObjectSchema(
-      properties: [
-        "repositoryPath": PropertySchema(type: "string", description: "Absolute path of a repository in the user's configuration."),
-        "branch": PropertySchema(type: "string", description: "The branch to check out, such as feature/search."),
-        "startingFrom": PropertySchema(
-          type: "string", description: "The branch to start a new one from, such as main or origin/main. Omit it for an existing branch."),
-      ], required: ["repositoryPath", "branch"])),
+    ]))
 ]
 
 private struct RepositoryPayload: Encodable {
@@ -68,14 +57,6 @@ private struct RepositoryListPayload: Encodable {
   let scanDiagnostics: [String]
 }
 
-private struct WorktreePayload: Encodable {
-  let repositoryPath: String
-  let worktreePath: String
-  let branch: String
-  let createdBranch: Bool
-  let startedFrom: String?
-}
-
 extension MCPServer {
   func callRepositoryTool(id: JSONValue, name: String, arguments: JSONValue?, evaluatedAt: Date, configurationProblem: String?) throws
     -> Bool
@@ -99,17 +80,6 @@ extension MCPServer {
           payload: RepositoryListPayload(
             count: repositories.count, repositories: repositories, scanComplete: scan.diagnostics.isEmpty, scanDiagnostics: scan.diagnostics
           )))
-    case "create_worktree":
-      let arguments = try ToolArguments(arguments, allowedKeys: ["repositoryPath", "branch", "startingFrom"])
-      // Where the folder goes depends on the configuration.
-      if let configurationProblem { throw LogbookError.invalid(configurationProblem) }
-      let worktree = try createWorktree(
-        for: arguments.requiredString("branch").trimmingCharacters(in: .whitespacesAndNewlines),
-        startingFrom: arguments.optionalString("startingFrom"), in: arguments.requiredString("repositoryPath"))
-      respond(
-        id: id,
-        result: toolResult(
-          summary: "Checked out \(worktree.branch) in \(worktree.worktreePath). Claim it with register_work.", payload: worktree))
     default: return false
     }
     return true
@@ -124,7 +94,7 @@ extension MCPServer {
       name: repository.name, path: repository.path, workspace: workspaces.first { $0.id == repository.workspaceID }?.name ?? "",
       state: repository.condition.name, defaultBranch: repository.defaultBranch,
       remote: settings?.remote.map(RemoteAddress.withoutCredentials), protectedBranches: settings?.protectedBranches,
-      worktreeFolder: settings.map { $0.worktrees ?? LogbookConfiguration.defaultWorktrees }, checks: settings?.checks,
+      worktreeFolder: settings?.worktreeFolder(ofRepositoryAt: repository.path), checks: settings?.checks,
       checkouts: repository.checkouts.map { checkout in
         // Nothing says how far a branch is from an upstream that was deleted, and a zero would read as pushed.
         let upstream = checkout.upstream.flatMap { $0.isGone ? nil : $0 }
@@ -143,49 +113,6 @@ extension MCPServer {
 
   private func settings(of repository: RepositoryStatus, _ workspaces: [WorkspaceRoot]) -> LogbookConfiguration.Settings {
     configured.settings(ofRepositoryAt: repository.path, in: workspaces.first { $0.id == repository.workspaceID })
-  }
-
-  private func createWorktree(for branch: String, startingFrom start: String?, in path: String) throws -> WorktreePayload {
-    let snapshot = try store.snapshot(repositoryPath: path)
-    let (workspaces, path) = (snapshot.workspaces, snapshot.repositoryPath ?? path)
-    // Only this repository is looked at, whichever workspaces list others.
-    let scanned = workspaces.compactMap { workspace -> WorkspaceRoot? in
-      var workspace = workspace
-      workspace.repositories = workspace.repositories.filter { canonicalWorkspacePath($0) == canonicalWorkspacePath(path) }
-      return workspace.repositories.isEmpty ? nil : workspace
-    }.prefix(1)
-    let scan = scanned.isEmpty ? nil : discovery.waitForScan(in: Array(scanned))
-    guard let repository = scan?.repositories.first else {
-      throw LogbookError.invalid("\(path) is not a repository in the user's configuration. list_repositories shows those that are.")
-    }
-    guard repository.condition == .read else { throw LogbookError.invalid(scan?.diagnostics.first ?? "There is no repository in \(path).") }
-    let branches = try writer.reader.branches(at: repository.path, in: workspaces)
-    let destination = BranchDestination.worktree(
-      for: branch, besides: repository.worktrees.map(\.path), settings: settings(of: repository, workspaces))
-    let isNew = !branches.contains { !$0.isRemote && $0.name == branch }
-    guard isNew else {
-      guard start == nil else { throw LogbookError.invalid("\(branch) exists already, so it can't start from another branch.") }
-      let folder = try writer.checkOut(branch, destination, at: repository.path, in: workspaces)
-      return WorktreePayload(
-        repositoryPath: repository.path, worktreePath: folder ?? "", branch: branch, createdBranch: false, startedFrom: nil)
-    }
-    guard !branches.contains(where: { $0.isRemote && $0.name == branch }) else {
-      throw LogbookError.invalid("\(branch) is the branch of a remote. Leave out the name of the remote to check it out here.")
-    }
-    // One that somebody pushed goes on from there. Otherwise there would be two different branches with its name.
-    let existing = branches.pushed(as: branch, remotes: repository.remotes)
-    if let start, let existing, start != existing.name {
-      throw LogbookError.invalid(
-        "\(branch) exists already, as \(existing.name), so it can't start from another branch. Leave out startingFrom to continue it.")
-    }
-    let usual = existing ?? repository.defaultBranch.flatMap { branches.start(fromDefault: $0) }
-    guard let origin = start.map({ name in branches.first { $0.name == name } }) ?? usual else {
-      throw LogbookError.invalid(
-        start.map { "There is no branch \($0)." } ?? "This repository has no default branch to start from. Name one with startingFrom.")
-    }
-    let folder = try writer.createBranch(branch, from: origin.reference, checkedOut: destination, at: repository.path, in: workspaces)
-    return WorktreePayload(
-      repositoryPath: repository.path, worktreePath: folder ?? "", branch: branch, createdBranch: true, startedFrom: origin.name)
   }
 }
 

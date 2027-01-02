@@ -23,8 +23,8 @@ final class AgentToolTests: XCTestCase {
     server = MCPServer(
       store: store, configuration: store.fixtureConfiguration, environment: [:], now: { [date] in date() },
       discovery: GitDiscovery(runtime: fixtureRuntime), harnessActivityDiscovery: FixtureEmptyHarnessDiscovery(),
-      writer: RepositoryWriter(runtime: fixtureRuntime), writeResponse: { responses.append($0) }, serverVersion: "test",
-      channelEnabled: false, grokMonitorExecutable: nil, queueCodexMessage: nil)
+      writeResponse: { responses.append($0) }, serverVersion: "test", channelEnabled: false, grokMonitorExecutable: nil,
+      queueCodexMessage: nil)
   }
   override func tearDown() { fixture.remove() }
 
@@ -73,7 +73,7 @@ final class AgentToolTests: XCTestCase {
     XCTAssertEqual(listed.map { $0["state"] as? String }, ["read", "absent"])
     XCTAssertEqual(listed[0]["workspace"] as? String, "personal")
     XCTAssertEqual(listed[0]["defaultBranch"] as? String, "main")
-    XCTAssertEqual(listed[0]["worktreeFolder"] as? String, ".trees")
+    XCTAssertEqual(listed[0]["worktreeFolder"] as? String, (listed[0]["path"] as? String ?? "") + "/.trees")
     XCTAssertEqual(listed[0]["protectedBranches"] as? [String], ["main", "release"])
     XCTAssertEqual(listed[0]["checks"] as? [String], ["make lint", "make test"])
     let checkouts = try XCTUnwrap(listed[0]["checkouts"] as? [[String: Any]])
@@ -152,24 +152,13 @@ final class AgentToolTests: XCTestCase {
             "remote" : "h:app",
             "state" : "read",
             "workspace" : "personal",
-            "worktreeFolder" : ".trees"
+            "worktreeFolder" : "ROOT/app/.trees"
           }
         ],
         "scanComplete" : true,
         "scanDiagnostics" : [
 
         ]
-      }
-      """)
-    XCTAssertEqual(
-      try wire("create_worktree", ["repositoryPath": fixture.repository.path, "branch": "feature/new"]),
-      """
-      {
-        "branch" : "feature/new",
-        "createdBranch" : true,
-        "repositoryPath" : "ROOT/app",
-        "startedFrom" : "main",
-        "worktreePath" : "ROOT/app/.trees/new"
       }
       """)
   }
@@ -262,8 +251,7 @@ final class AgentToolTests: XCTestCase {
   func testRefusesArgumentsThatTheToolsDoNotHave() throws {
     let work = try registerWork(in: store, repositoryPath: fixture.repository.path, branch: "main")
     for (tool, arguments) in [
-      ("list_repositories", [:]), ("create_worktree", ["repositoryPath": fixture.repository.path, "branch": "new"]),
-      ("request_review", ["workId": work.id]), ("read_review", ["workId": work.id]),
+      ("list_repositories", [:]), ("request_review", ["workId": work.id]), ("read_review", ["workId": work.id]),
       ("answer_review_comment", ["workId": work.id, "commentId": "a", "solved": true]),
       ("read_checks", ["checkoutPath": fixture.repository.path]),
     ] as [(String, [String: Any])] {
@@ -271,7 +259,6 @@ final class AgentToolTests: XCTestCase {
       XCTAssertTrue(refused.isError, tool)
       XCTAssertTrue(refused.text.contains("force"), refused.text)
     }
-    XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.root.path + "/app/.trees"))
     XCTAssertEqual(try store.reviews().requests, [])
   }
 
@@ -313,10 +300,7 @@ final class AgentToolTests: XCTestCase {
 
   func testRefusesAPathThatIsNotAWholeOne() throws {
     for (path, reason) in [("app", "Path must be absolute"), ("/work/a\0b", "Path must not contain NUL")] {
-      for (tool, arguments) in [
-        ("list_repositories", ["repositoryPath": path]), ("create_worktree", ["repositoryPath": path, "branch": "a"]),
-        ("read_checks", ["checkoutPath": path]),
-      ] {
+      for (tool, arguments) in [("list_repositories", ["repositoryPath": path]), ("read_checks", ["checkoutPath": path])] {
         let refused = try call(tool, arguments)
         XCTAssertTrue(refused.isError, tool)
         XCTAssertTrue(refused.text.contains(reason), "\(tool): \(refused.text)")
@@ -324,9 +308,16 @@ final class AgentToolTests: XCTestCase {
     }
   }
 
+  /// As the description of the tool says.
+  private func makeWorktree(for branch: String) throws -> String {
+    let folder = try XCTUnwrap(repositories().first?["worktreeFolder"] as? String)
+    try Data("/.trees/\n".utf8).write(to: fixture.repository.appendingPathComponent(".git/info/exclude"))
+    try runGit(["worktree", "add", "-q", "-b", branch, folder + "/new"], at: fixture.repository)
+    return canonicalWorkspacePath(folder + "/new")
+  }
+
   func testFindsARepositoryByOneOfItsWorktrees() throws {
-    let made = try call("create_worktree", ["repositoryPath": fixture.repository.path, "branch": "feature/search"])
-    let folder = try XCTUnwrap(made.payload["worktreePath"] as? String)
+    let folder = try makeWorktree(for: "feature/search")
     for path in [fixture.repository.path, folder] {
       XCTAssertEqual(try repositories(["repositoryPath": path]).map { $0["name"] as? String }, ["app"], path)
     }
@@ -346,48 +337,8 @@ final class AgentToolTests: XCTestCase {
     }
   }
 
-  func testMakesAWorktreeWhereTheConfigurationSays() throws {
-    let made = try call("create_worktree", ["repositoryPath": fixture.repository.path, "branch": " feature/search "])
-    XCTAssertFalse(made.isError, made.text)
-    let folder = fixture.repository.appendingPathComponent(".trees/search").path
-    XCTAssertEqual(made.payload["worktreePath"] as? String, folder)
-    XCTAssertEqual(made.payload["createdBranch"] as? Bool, true)
-    XCTAssertEqual(made.payload["startedFrom"] as? String, "main")
-    XCTAssertEqual(GitOutput.line(from: try fixtureGit(["branch", "--show-current"], at: URL(fileURLWithPath: folder))), "feature/search")
-    let second = try call("create_worktree", ["repositoryPath": fixture.repository.path, "branch": "fix/search"])
-    XCTAssertEqual(second.payload["worktreePath"] as? String, fixture.repository.appendingPathComponent(".trees/fix-search").path)
-  }
-
-  func testChecksOutABranchThatExists() throws {
-    try runGit(["branch", "old"], at: fixture.repository)
-    let moved = try call("create_worktree", ["repositoryPath": fixture.repository.path, "branch": "old", "startingFrom": "main"])
-    XCTAssertTrue(moved.isError)
-    XCTAssertTrue(moved.text.contains("so it can't start from another branch"), moved.text)
-    let made = try call("create_worktree", ["repositoryPath": fixture.repository.path, "branch": "old"])
-    XCTAssertFalse(made.isError, made.text)
-    XCTAssertEqual(made.payload["createdBranch"] as? Bool, false)
-    XCTAssertNil(made.payload["startedFrom"] as? String)
-    let used = try call("create_worktree", ["repositoryPath": fixture.repository.path, "branch": "old"])
-    XCTAssertTrue(used.isError)
-    XCTAssertTrue(used.text.contains("already exists"), used.text)
-  }
-
-  func testStartsANewBranchWhereItIsTold() throws {
-    let first = try fixture.hash("HEAD")
-    try runGit(["branch", "base"], at: fixture.repository)
-    try fixture.commit("Later")
-    let arguments = ["repositoryPath": fixture.repository.path, "branch": "next"]
-    let refused = try call("create_worktree", arguments.merging(["startingFrom": "nowhere"]) { $1 })
-    XCTAssertTrue(refused.isError)
-    XCTAssertTrue(refused.text.contains("There is no branch nowhere."), refused.text)
-    let made = try call("create_worktree", arguments.merging(["startingFrom": "base"]) { $1 })
-    XCTAssertEqual(made.payload["startedFrom"] as? String, "base")
-    XCTAssertEqual(try fixture.hash("next"), first)
-  }
-
   func testASessionThatClaimsTheWorktreeAsItsRepositoryFindsTheEarlierReview() throws {
-    let made = try call("create_worktree", ["repositoryPath": fixture.repository.path, "branch": "feature/search"])
-    let folder = try XCTUnwrap(made.payload["worktreePath"] as? String)
+    let folder = try makeWorktree(for: "feature/search")
     let subject = ReviewSubject(repositoryPath: fixture.repository.path, branch: "feature/search")
     let first = try registerWork(in: store, repositoryPath: fixture.repository.path, branch: subject.branch, worktreePath: folder)
     _ = try store.addComment("Here", at: .init(path: "a", line: 1, code: ""), of: subject)
@@ -398,56 +349,10 @@ final class AgentToolTests: XCTestCase {
     }
   }
 
-  func testStartsWhereTheDefaultBranchWasFetchedLast() throws {
-    let first = try fixture.hash("HEAD")
-    let later = try fixture.commit("Later")
-    try runGit(["config", "remote.origin.url", "/nowhere"], at: fixture.repository)
-    try runGit(["config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"], at: fixture.repository)
-    try runGit(["update-ref", "refs/remotes/origin/main", later], at: fixture.repository)
-    try runGit(["branch", "-q", "--set-upstream-to", "origin/main"], at: fixture.repository)
-    try runGit(["reset", "-q", "--hard", first], at: fixture.repository)
-    let made = try call("create_worktree", ["repositoryPath": fixture.repository.path, "branch": "next"])
-    XCTAssertEqual(made.payload["startedFrom"] as? String, "origin/main", made.text)
-    XCTAssertEqual(try fixture.hash("next"), later)
-  }
-
-  func testContinuesABranchThatIsOnlyOnARemote() throws {
-    try runGit(["switch", "-q", "-c", "pushed"], at: fixture.repository)
-    let head = try fixture.commit("Pushed")
-    let remote = fixture.root.appendingPathComponent("remote.git")
-    try runGit(["clone", "-q", "--bare", fixture.repository.path, remote.path], at: fixture.root)
-    try runGit(["remote", "add", "upstream", remote.path], at: fixture.repository)
-    try runGit(["fetch", "-q", "upstream"], at: fixture.repository)
-    try runGit(["switch", "-q", "main"], at: fixture.repository)
-    try runGit(["branch", "-q", "-D", "pushed"], at: fixture.repository)
-    let refused = try call("create_worktree", ["repositoryPath": fixture.repository.path, "branch": "upstream/pushed"])
-    XCTAssertTrue(refused.isError, "It would be another branch, with the same name as the one of the remote")
-    XCTAssertTrue(refused.text.contains("Leave out the name of the remote"), refused.text)
-    let other = try call("create_worktree", ["repositoryPath": fixture.repository.path, "branch": "pushed", "startingFrom": "main"])
-    XCTAssertTrue(other.isError)
-    XCTAssertTrue(other.text.contains("as upstream/pushed"), other.text)
-    let made = try call("create_worktree", ["repositoryPath": fixture.repository.path, "branch": "pushed"])
-    XCTAssertEqual(made.payload["startedFrom"] as? String, "upstream/pushed", made.text)
-    XCTAssertEqual(try fixture.hash("pushed"), head)
-  }
-
-  func testMakesNoWorktreeForWhatTheUserDidNotConfigure() throws {
-    let other = fixture.root.appendingPathComponent("other")
-    try initializeRepository(at: other)
-    for (path, reason) in [
-      (other.path, "is not a repository"), (fixture.root.appendingPathComponent("gone").path, "There is no repository"),
-    ] {
-      let refused = try call("create_worktree", ["repositoryPath": path, "branch": "a"])
-      XCTAssertTrue(refused.isError, path)
-      XCTAssertTrue(refused.text.contains(reason), refused.text)
-    }
+  func testDoesNotGuessTheRulesWhileTheConfigurationIsUnreadable() throws {
     let rules = ["protectedBranches", "worktreeFolder", "checks", "remote"]
     for rule in rules { XCTAssertNotNil(try repositories().first?[rule], rule) }
     try Data("version: [".utf8).write(to: store.fixtureConfiguration.fileURL)
-    let unread = try call("create_worktree", ["repositoryPath": fixture.repository.path, "branch": "a"])
-    XCTAssertTrue(unread.isError)
-    XCTAssertTrue(unread.text.contains("The configuration file could not be loaded"), unread.text)
-    XCTAssertEqual(try fixtureGit(["worktree", "list"], at: fixture.repository).split(separator: UInt8(ascii: "\n")).count, 1)
     let listed = try call("list_repositories")
     XCTAssertEqual(listed.payload["scanComplete"] as? Bool, false)
     let repository = try XCTUnwrap((listed.payload["repositories"] as? [[String: Any]])?.first)
