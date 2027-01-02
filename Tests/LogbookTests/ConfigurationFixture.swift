@@ -114,8 +114,6 @@ extension GitDiscovery {
     let names = try? listing.repositories(below: folder)
     var listed = workspace
     listed.repositories = (names ?? []).map { workspace.path + "/" + $0 }
-    // A configuration can’t list the workspace folder itself, so this shape exists only in tests.
-    if FileManager.default.fileExists(atPath: folder.appendingPathComponent(".git").path) { listed.repositories = [workspace.path] }
     return listed
   }
 }

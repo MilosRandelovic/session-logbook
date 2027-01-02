@@ -213,8 +213,9 @@ final class GitDiscoveryCoverageTests: XCTestCase {
   }
 
   func testEachMalformedInventoryGuardKeepsExactDiagnosticAndSafeBranchMetadata() throws {
-    let directory = try makeTemporaryDirectory(prefix: "MalformedInventoryGuards")
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let folder = try makeTemporaryDirectory(prefix: "MalformedInventoryGuards")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let directory = folder.appendingPathComponent("repository")
     try initializeRepository(at: directory)
     let head = String(repeating: "a", count: 40)
     let path = "worktree \(directory.path)"
@@ -229,7 +230,7 @@ final class GitDiscoveryCoverageTests: XCTestCase {
       ("empty branch", "\(path)\nHEAD \(head)\nbranch refs/heads/"),
     ]
     let evaluatedAt = Date(timeIntervalSince1970: 200)
-    let workspace = WorkspaceRoot(id: "root", path: directory.path, name: "root", addedAt: evaluatedAt)
+    let workspace = WorkspaceRoot(id: "root", path: folder.path, name: "root", addedAt: evaluatedAt)
     for (name, inventory) in cases {
       var discovery = GitDiscovery(runtime: fixtureRuntime)
       discovery.now = { evaluatedAt }
@@ -791,12 +792,13 @@ final class GitDiscoveryCoverageTests: XCTestCase {
   }
 
   func testMissingOriginHeadIsExpectedFallbackWithoutDiagnostic() throws {
-    let directory = try makeTemporaryDirectory(prefix: "GitDiscoveryMissingOriginHead")
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let folder = try makeTemporaryDirectory(prefix: "GitDiscoveryMissingOriginHead")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let directory = folder.appendingPathComponent("repository")
     try initializeRepository(at: directory)
     try createCommittedFeature(in: directory, name: "feature/work")
 
-    let root = WorkspaceRoot(id: "workspace", path: directory.path, name: "workspace", addedAt: fixtureRuntime.now())
+    let root = WorkspaceRoot(id: "workspace", path: folder.path, name: "workspace", addedAt: fixtureRuntime.now())
     let scan = GitDiscovery(runtime: fixtureRuntime).scanFolders(in: [root])
     XCTAssertTrue(scan.diagnostics.isEmpty)
     XCTAssertEqual(scan.items.map(\.branch), ["feature/work"])
@@ -835,15 +837,16 @@ final class GitDiscoveryCoverageTests: XCTestCase {
   }
 
   func testMalformedOriginHeadReportsIncompleteScanAndKeepsBranchFallback() throws {
-    let directory = try makeTemporaryDirectory(prefix: "GitDiscoveryMalformedOriginHead")
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let folder = try makeTemporaryDirectory(prefix: "GitDiscoveryMalformedOriginHead")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let directory = folder.appendingPathComponent("repository")
     try initializeRepository(at: directory)
     try createCommittedFeature(in: directory, name: "feature/work")
     let remoteRefs = directory.appendingPathComponent(".git/refs/remotes/origin", isDirectory: true)
     try FileManager.default.createDirectory(at: remoteRefs, withIntermediateDirectories: true)
     try Data("ref: refs/heads/bad ref\n".utf8).write(to: remoteRefs.appendingPathComponent("HEAD"))
 
-    let root = WorkspaceRoot(id: "workspace", path: directory.path, name: "workspace", addedAt: fixtureRuntime.now())
+    let root = WorkspaceRoot(id: "workspace", path: folder.path, name: "workspace", addedAt: fixtureRuntime.now())
     let scan = GitDiscovery(runtime: fixtureRuntime).scanFolders(in: [root])
     XCTAssertTrue(scan.diagnostics.contains { $0.contains("Git symbolic-ref failed") })
     XCTAssertTrue(scan.items.contains { $0.branch == "feature/work" })
@@ -906,12 +909,13 @@ final class GitDiscoveryCoverageTests: XCTestCase {
   }
 
   func testDeletedDirtyFileKeepsDirtyStateWithoutFabricatingModificationDateOrOmission() throws {
-    let directory = try makeTemporaryDirectory(prefix: "GitDiscoveryDeletedDirtyFile")
-    defer { try? FileManager.default.removeItem(at: directory) }
+    let folder = try makeTemporaryDirectory(prefix: "GitDiscoveryDeletedDirtyFile")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let directory = folder.appendingPathComponent("repository")
     try initializeRepository(at: directory)
     try FileManager.default.removeItem(at: directory.appendingPathComponent("README.md"))
 
-    let root = WorkspaceRoot(id: "workspace", path: directory.path, name: "workspace", addedAt: fixtureRuntime.now())
+    let root = WorkspaceRoot(id: "workspace", path: folder.path, name: "workspace", addedAt: fixtureRuntime.now())
     let scan = GitDiscovery(runtime: fixtureRuntime).scanFolders(in: [root])
     XCTAssertTrue(scan.items.contains { $0.branch == "main" && $0.isDirty })
     XCTAssertTrue(scan.diagnostics.isEmpty)
@@ -996,13 +1000,14 @@ final class GitDiscoveryCoverageTests: XCTestCase {
     XCTAssertNotNil(item.lastCommitAt)
   }
 
-  func testRepositoryRootAndBranchMetadataAreDiscovered() throws {
-    let directory = try makeTemporaryDirectory(prefix: "GitDiscoveryRoot")
-    defer { try? FileManager.default.removeItem(at: directory) }
+  func testBranchMetadataIsDiscovered() throws {
+    let folder = try makeTemporaryDirectory(prefix: "GitDiscoveryRoot")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let directory = folder.appendingPathComponent("repository")
     try initializeRepository(at: directory, branch: "master")
     try createCommittedFeature(in: directory, name: "feature/metadata", subject: "Metadata subject")
 
-    let root = WorkspaceRoot(id: "root", path: directory.path, name: "root", addedAt: fixtureRuntime.now())
+    let root = WorkspaceRoot(id: "root", path: folder.path, name: "root", addedAt: fixtureRuntime.now())
     let item = try XCTUnwrap(GitDiscovery(runtime: fixtureRuntime).discoverFolders(in: [root]).first { $0.branch == "feature/metadata" })
     XCTAssertEqual(item.repositoryPath, canonicalPath(directory))
     XCTAssertEqual(item.repositoryName, directory.lastPathComponent)

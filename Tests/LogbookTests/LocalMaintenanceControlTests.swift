@@ -38,6 +38,7 @@ private struct EmptyMaintenanceHarness: HarnessActivityDiscovering {
       }
       var pendingError: Error?
       do {
+        await model.refresh()
         model.showCleanup(.entry(repository: fixture.repository.path, branch: "feature/finished"))
         try await waitUntil { !model.isPreparingCleanup }
         let presentation = try XCTUnwrap(model.cleanupPresentation)
@@ -178,6 +179,7 @@ private struct EmptyMaintenanceHarness: HarnessActivityDiscovering {
         _ = try registerWork(in: first.store, sessionID: "new", repositoryPath: second.repository.path, branch: owner.branch)
       }
     }
+    await model.refresh()
     model.showCleanup(.theme("Shared"))
     try await waitUntil { !model.isPreparingCleanup }
     let presentation = try XCTUnwrap(model.cleanupPresentation)
@@ -222,6 +224,7 @@ private struct EmptyMaintenanceHarness: HarnessActivityDiscovering {
     let owner = try registerWork(in: store, repositoryPath: repository.path, branch: "feature/finished", summary: "Recorded cleanup owner")
     let model = LogbookModel(
       runtime: fixtureRuntime, store: store, discovery: EmptyMaintenanceDiscovery(), harnessActivityDiscovery: EmptyMaintenanceHarness())
+    await model.refresh()
     model.showCleanup(.repository(repository.path))
     try await waitUntil { !model.isPreparingCleanup }
     let presentation = try XCTUnwrap(model.cleanupPresentation)
