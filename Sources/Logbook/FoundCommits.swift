@@ -114,7 +114,7 @@ private struct FoundCommitRow: View {
 extension HistoryMatches {
   var summary: String {
     let count = hasMore ? "The newest \(matches.count) commits" : matches.count.counted("commit")
-    return missesContents ? "\(count), without contents, which take too long here" : count
+    return missesContents ? "\(count), without contents, which couldn’t be searched here" : count
   }
 }
 

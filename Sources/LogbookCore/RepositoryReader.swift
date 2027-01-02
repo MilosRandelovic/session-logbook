@@ -79,8 +79,9 @@ public struct RepositoryReader: Sendable {
     try validate(commit)
     return try read(path, in: workspaces) { directory in
       try difference(
-        ["show", "--format="] + Self.commitOptions + Self.comparisonOptions + Self.patchOptions + ["--end-of-options", commit, "--"]
-          + paths(of: file), at: directory)
+        ["show", "--format="] + Self.commitOptions + Self.comparisonOptions + Self.patchOptions + onlyItself(file) + [
+          "--end-of-options", commit, "--",
+        ] + paths(of: file), at: directory)
     }
   }
 
@@ -100,7 +101,7 @@ public struct RepositoryReader: Sendable {
         let files = try git(["ls-files", "-z", "--others", "--exclude-standard", "--", file.path], at: directory)
         return .folder(RepositoryContentsParser.paths(files))
       }
-      do { return try patch(of: file, at: directory).difference } catch SubprocessError.outputLimit { return .tooLarge }
+      return try shown { try patch(of: file, at: directory) }
     }
   }
 
@@ -115,7 +116,8 @@ public struct RepositoryReader: Sendable {
     }
     // In a conflict there is nothing staged to compare with.
     let base = file.isStaged ? ["--cached"] : file.kind == .conflicted ? ["HEAD"] : []
-    return try GitPatch(git(["diff"] + Self.comparisonOptions + Self.patchOptions + base + ["--"] + paths(of: file), at: directory))
+    return try GitPatch(
+      git(["diff"] + Self.comparisonOptions + Self.patchOptions + onlyItself(file) + base + ["--"] + paths(of: file), at: directory))
   }
 
   /// What `head` changed since it left the default branch, with at most `limit` of the commits a pull request would have.
@@ -166,7 +168,8 @@ public struct RepositoryReader: Sendable {
     try validate(base)
     try validate(head)
     return try read(path, in: workspaces) { directory in
-      try difference(["diff"] + Self.comparisonOptions + Self.patchOptions + [base, head, "--"] + paths(of: file), at: directory)
+      try difference(
+        ["diff"] + Self.comparisonOptions + Self.patchOptions + onlyItself(file) + [base, head, "--"] + paths(of: file), at: directory)
     }
   }
 
@@ -251,7 +254,20 @@ public struct RepositoryReader: Sendable {
   }
 
   private func difference(_ arguments: [String], at directory: OwnedDirectory) throws -> FileDifference {
-    do { return try GitPatch(git(arguments, at: directory)).difference } catch SubprocessError.outputLimit { return .tooLarge }
+    try shown { try GitPatch(git(arguments, at: directory)) }
+  }
+
+  private func shown(_ patch: () throws -> GitPatch) throws -> FileDifference {
+    do { return try patch().difference } catch SubprocessError.outputLimit { return .tooLarge }
+  }
+
+  /// The name of a file also stands for everything in a folder of that name, which can have taken its place or had it before.
+  private func onlyItself(_ file: ChangedFile) -> [String] {
+    switch file.kind {
+    case .deleted: ["--diff-filter=D"]
+    case .added: ["--diff-filter=A"]
+    default: []
+    }
   }
 
   /// A checkout that a configured workspace grants, and the directories that lead to it.

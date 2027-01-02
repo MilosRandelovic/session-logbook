@@ -164,7 +164,7 @@ struct ChangesView: View {
         command: file.isStaged ? "Unstage" : "Stage"
       ) { toggle(file, edit) }
     }
-    guard let review, let content = contents?.comparison?.contents[file.path] else { return nil }
+    guard let review, let content = contents?.comparison?.contents(of: file.path) else { return nil }
     let isViewed = review.model.isViewed(file.path, contents: content, of: review.subject)
     return .init(
       name: "Viewed", isOn: isViewed, help: isViewed ? "Mark as not viewed" : "Mark as viewed, until it changes",
@@ -174,7 +174,7 @@ struct ChangesView: View {
 
   private func viewedCount(_ contents: ChangesBrowser.Contents, _ review: Review) -> String {
     let viewed = contents.files.count {
-      review.model.isViewed($0.path, contents: contents.comparison?.contents[$0.path], of: review.subject)
+      review.model.isViewed($0.path, contents: contents.comparison?.contents(of: $0.path), of: review.subject)
     }
     return "\(viewed) of \(contents.files.count) viewed"
   }

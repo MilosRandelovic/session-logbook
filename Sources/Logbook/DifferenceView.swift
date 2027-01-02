@@ -50,6 +50,7 @@ struct DifferenceView<Subject: Equatable & Sendable>: View {
         case .text(let hunks): HunkList(file: file, hunks: hunks, isBusy: isBusy, edit: edit, review: review)
         case .binary: CenteredNote("This file isn’t text, so its changes can’t be shown.")
         case .tooLarge: CenteredNote("This change is too large to show.")
+        case .gone: CenteredNote("This change isn’t there any more.")
         case .folder(let paths): folder(paths)
         case nil: Color.clear
         }

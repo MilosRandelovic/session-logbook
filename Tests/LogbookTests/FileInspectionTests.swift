@@ -66,7 +66,8 @@ final class CodeColoringTests: XCTestCase {
     let matches = [HistoryMatches.Match(commit: Commit(id: "a", parents: [], subject: "", author: "", authoredAt: Date()))]
     XCTAssertEqual(HistoryMatches(matches: matches).summary, "1 commit")
     XCTAssertEqual(HistoryMatches(matches: matches, hasMore: true).summary, "The newest 1 commits")
-    XCTAssertEqual(HistoryMatches(matches: [], missesContents: true).summary, "0 commits, without contents, which take too long here")
+    XCTAssertEqual(
+      HistoryMatches(matches: [], missesContents: true).summary, "0 commits, without contents, which couldn’t be searched here")
   }
 
   func testWhatIsStagedSaysHowTheLastCommitHasAFile() {

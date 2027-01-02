@@ -120,6 +120,8 @@ public enum FileDifference: Equatable, Sendable {
   case binary
   /// More than the window can show usefully.
   case tooLarge
+  /// Git finds no such change, because somebody committed or discarded it since it was listed.
+  case gone
   /// The files in an untracked folder.
   case folder([String])
 
@@ -213,12 +215,13 @@ public struct Comparison: Equatable, Sendable {
   public let behind: Int
   /// The files in which merging the default branch would conflict.
   public let conflicts: Set<String>?
-  /// What each file had in it and has now, as Git names both. It tells whether a file is still what it was.
-  public let contents: [String: String]
+  /// What each file had in it and has now, as Git names both. Keyed by the bytes of the path, because Git tells names apart that Swift counts
+  /// as equal.
+  private let contents: [Data: String]
 
   public init(
     base: String, files: [ChangedFile], commits: [Commit], ahead: Int, behind: Int, conflicts: Set<String>? = [],
-    contents: [String: String] = [:]
+    contents: [Data: String] = [:]
   ) {
     self.base = base
     self.files = files
@@ -228,4 +231,7 @@ public struct Comparison: Equatable, Sendable {
     self.conflicts = conflicts
     self.contents = contents
   }
+
+  /// It tells whether a file is still what it was.
+  public func contents(of path: String) -> String? { contents[Data(path.utf8)] }
 }

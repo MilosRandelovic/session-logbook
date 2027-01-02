@@ -348,7 +348,7 @@ final class RepositoryReaderTests: XCTestCase {
     let index = fixture.repository.appendingPathComponent(".git/index")
     let before = try Data(contentsOf: index)
     XCTAssertEqual(try fixture.changes(), [])
-    XCTAssertEqual(try fixture.difference(of: ChangedFile(path: "README.md", kind: .modified)), .text([]))
+    XCTAssertEqual(try fixture.difference(of: ChangedFile(path: "README.md", kind: .modified)), .gone)
     XCTAssertEqual(try Data(contentsOf: index), before)
   }
 
@@ -512,6 +512,59 @@ final class RepositoryReaderTests: XCTestCase {
     XCTAssertEqual(tags.first?.createdAt, ISO8601DateFormatter().date(from: "2026-12-24T10:00:00Z"))
   }
 
+  func testNamesThatSwiftTakesForTheSameKeepTheirOwnNumbers() throws {
+    let names = ["caf\u{E9}", "cafe\u{301}"]
+    let blobs = ["a", "b", "c", "d"].map { String(repeating: $0, count: 40) }
+    let raw = names.enumerated().map { ":100644 100644 \(blobs[$0 * 2]) \(blobs[$0 * 2 + 1]) M\0\($1)\0" }.joined()
+    let output = Data((raw + names.enumerated().map { "\($0 + 1)\t0\t\($1)\0" }.joined()).utf8)
+    XCTAssertEqual(try RepositoryContentsParser.files(output).map(\.lines?.added), [1, 2])
+    let comparison = Comparison(
+      base: "", files: [], commits: [], ahead: 0, behind: 0, contents: try RepositoryContentsParser.contents(output))
+    XCTAssertEqual(names.map(comparison.contents(of:)), [blobs[0] + ".." + blobs[1], blobs[2] + ".." + blobs[3]])
+  }
+
+  func testAChangeThatSomebodyTookAwayIsGone() throws {
+    let fixture = try ReaderFixture()
+    defer { fixture.remove() }
+    try fixture.write("one\n", to: "file")
+    let file = try XCTUnwrap(fixture.changes().first)
+    try fixture.commit("Add")
+    try fixture.write("two\n", to: "file")
+    let changed = try XCTUnwrap(fixture.changes().first)
+    try fixture.commit("Change")
+    for file in [changed, ChangedFile(path: file.path, kind: .added, isStaged: true)] {
+      XCTAssertEqual(try fixture.reader.difference(of: file, at: fixture.repository.path, in: [fixture.workspace]), .gone)
+    }
+  }
+
+  func testAFileAndAFolderThatShareANameAreShownApart() throws {
+    let fixture = try ReaderFixture()
+    defer { fixture.remove() }
+    try fixture.write("old\n", to: "place")
+    let before = try fixture.commit("Before")
+    try FileManager.default.removeItem(at: fixture.repository.appendingPathComponent("place"))
+    try fixture.write("new\n", to: "place/inside")
+    try runGit(["add", "--all"], at: fixture.repository)
+    let read = { (file: ChangedFile) in try fixture.reader.difference(of: file, at: fixture.repository.path, in: [fixture.workspace]) }
+    let removed = { (difference: FileDifference) -> [String]? in
+      guard case .text(let hunks) = difference else { return nil }
+      return hunks.flatMap(\.lines).map(\.text)
+    }
+    let deleted = ChangedFile(path: "place", kind: .deleted, isStaged: true)
+    XCTAssertEqual(removed(try read(deleted)), ["old"])
+    let after = try fixture.commit("After")
+    XCTAssertEqual(
+      removed(try fixture.reader.difference(of: deleted, fromCommit: after, at: fixture.repository.path, in: [fixture.workspace])), ["old"])
+    XCTAssertEqual(
+      removed(try fixture.reader.difference(of: deleted, from: before, to: after, at: fixture.repository.path, in: [fixture.workspace])),
+      ["old"])
+    XCTAssertEqual(
+      removed(
+        try fixture.reader.difference(
+          of: ChangedFile(path: "place", kind: .added), from: after, to: before, at: fixture.repository.path, in: [fixture.workspace])),
+      ["old"])
+  }
+
   func testNamesWhatEachFileHasInAComparison() throws {
     let fixture = try ReaderFixture()
     defer { fixture.remove() }
@@ -521,20 +574,19 @@ final class RepositoryReaderTests: XCTestCase {
     try runGit(["switch", "-q", "-c", "work"], at: fixture.repository)
     let compare = {
       try fixture.reader.comparison(of: fixture.hash("HEAD"), with: "main", at: fixture.repository.path, in: [fixture.workspace], limit: 9)
-        .contents
     }
     try fixture.write("two\n", to: "a.txt")
     try runGit(["mv", "b.txt", "c.txt"], at: fixture.repository)
     try fixture.commit("Change")
     let first = try compare()
-    XCTAssertEqual(Set(first.keys), ["a.txt", "c.txt"])
+    XCTAssertEqual(first.files.map(\.path).filter { first.contents(of: $0) != nil }, ["a.txt", "c.txt"])
     let blob = try fixture.hash("HEAD:a.txt")
-    XCTAssertEqual(first["a.txt"], try fixture.hash("main:a.txt") + ".." + blob)
+    XCTAssertEqual(first.contents(of: "a.txt"), try fixture.hash("main:a.txt") + ".." + blob)
     try fixture.write("three\n", to: "a.txt")
     try fixture.commit("Again")
     let second = try compare()
-    XCTAssertNotEqual(second["a.txt"], first["a.txt"])
-    XCTAssertEqual(second["c.txt"], first["c.txt"])
+    XCTAssertNotEqual(second.contents(of: "a.txt"), first.contents(of: "a.txt"))
+    XCTAssertEqual(second.contents(of: "c.txt"), first.contents(of: "c.txt"))
   }
 
   func testComparesWithTheLastCommitInCommonWithTheDefaultBranchHereOrOnTheRemote() throws {
@@ -666,7 +718,7 @@ final class RepositoryReaderTests: XCTestCase {
     XCTAssertEqual(branches.map(\.isMerged), [true, false, false])
     XCTAssertEqual(try fixture.history([signed]).commits.first?.subject, "Signed")
     XCTAssertEqual(try fixture.details(signed).message, "Signed")
-    XCTAssertEqual(try fixture.difference("ü.txt", in: signed), .text([]))
+    XCTAssertEqual(try fixture.difference("ü.txt", in: signed), .gone)
     XCTAssertFalse(FileManager.default.fileExists(atPath: started.path))
   }
 

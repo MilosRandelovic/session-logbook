@@ -45,7 +45,7 @@ public struct HistoryMatches: Equatable, Sendable {
   public let matches: [Match]
   /// There are older ones than the last one here.
   public let hasMore: Bool
-  /// Looking through the contents of every change took too long, so that only the rest was searched.
+  /// Looking through the contents of every change took too long or failed, so that only the rest was searched.
   public let missesContents: Bool
 
   public init(matches: [Match], hasMore: Bool = false, missesContents: Bool = false) {
@@ -67,9 +67,12 @@ extension RepositoryReader {
       var found: [HistoryQuery.Scope: [CommitWithFiles]] = [:]
       var missesContents = false
       for scope in scopes {
-        do {
-          found[scope] = try commits(matching: query.text, in: scope, tips: tips, limit: limit + 1, at: directory)
-        } catch SubprocessError.timedOut where query.scope == .everything && scope == .contents { missesContents = true }
+        do { found[scope] = try commits(matching: query.text, in: scope, tips: tips, limit: limit + 1, at: directory) } catch
+          where query.scope == .everything && scope == .contents && !(error is CancellationError)
+        {
+          // In a partial clone, for example, some contents aren’t here to be looked through.
+          missesContents = true
+        }
       }
       var commits = found.values.flatMap { $0 }.map(\.commit)
       if scopes.count > 1 {

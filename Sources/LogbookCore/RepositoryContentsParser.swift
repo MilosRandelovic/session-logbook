@@ -71,13 +71,13 @@ enum RepositoryContentsParser {
   }
 
   /// What is in each file before and after, from the output of `git diff -z --raw` with whole hashes.
-  static func contents(_ output: Data) throws -> [String: String] {
+  static func contents(_ output: Data) throws -> [Data: String] {
     var records = records(output)[...]
-    var contents: [String: String] = [:]
+    var contents: [Data: String] = [:]
     while let record = records.first, record.utf8.first == UInt8(ascii: ":") {
       let fields = record.split(separator: " ")
       guard fields.count == 5, let file = try rawFiles(&records, limit: 1).first else { throw unreadable("commit") }
-      contents[file.path] = fields[2] + ".." + fields[3]
+      contents[Data(file.path.utf8)] = fields[2] + ".." + fields[3]
     }
     return contents
   }
@@ -88,7 +88,7 @@ enum RepositoryContentsParser {
   private static func files(_ output: ArraySlice<String>) throws -> [ChangedFile] {
     var records = output
     let files = try rawFiles(&records)
-    var counts: [String: ChangedFile.LineCounts] = [:]
+    var counts: [Data: ChangedFile.LineCounts] = [:]
     while let record = records.popFirst() {
       let values = record.split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
       guard values.count == 3 else { throw unreadable("commit") }
@@ -97,9 +97,9 @@ enum RepositoryContentsParser {
         guard records.popFirst() != nil, let current = records.popFirst() else { throw unreadable("commit") }
         path = current
       }
-      if let added = Int(values[0]), let removed = Int(values[1]) { counts[path] = .init(added: added, removed: removed) }
+      if let added = Int(values[0]), let removed = Int(values[1]) { counts[Data(path.utf8)] = .init(added: added, removed: removed) }
     }
-    return files.map { ChangedFile(path: $0.path, previousPath: $0.previousPath, kind: $0.kind, lines: counts[$0.path]) }
+    return files.map { ChangedFile(path: $0.path, previousPath: $0.previousPath, kind: $0.kind, lines: counts[Data($0.path.utf8)]) }
   }
 
   /// What both the list of changes and the scan that counts them ask for, so that they agree.
@@ -148,8 +148,7 @@ enum RepositoryContentsParser {
       let local = GitOutput.referenceName(fields[0], under: "refs/heads/")
       guard let name = local ?? GitOutput.referenceName(fields[0], under: "refs/remotes/") else { throw unreadable("branches") }
       let timestamp = TimeInterval(fields[5])
-      let record = BranchRecord(
-        name: name, following: fields[3], tracking: fields[4], timestamp: timestamp, subject: subject)
+      let record = BranchRecord(name: name, following: fields[3], tracking: fields[4], timestamp: timestamp, subject: subject)
       return Branch(
         name: name, isRemote: local == nil, head: fields[2], upstream: record.upstreamStatus, lastCommitSubject: subject,
         lastCommitAt: timestamp.map(Date.init(timeIntervalSince1970:)))

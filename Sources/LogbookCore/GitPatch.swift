@@ -39,6 +39,8 @@ struct GitPatch: Equatable {
 
   private(set) var hunks: [Hunk] = []
   private(set) var isBinary = false
+  /// Git printed nothing at all, not even what it says of a file whose permissions changed.
+  private(set) var isEmpty = false
 
   /// A link that Git doesn’t know yet, whose contents are the path it leads to.
   init(linkTo target: String) {
@@ -46,6 +48,7 @@ struct GitPatch: Equatable {
   }
 
   init(_ output: Data) throws {
+    isEmpty = output.isEmpty
     var remaining = (old: 0, new: 0)
     // Only LF ends a line here: a carriage return belongs to the file’s own text.
     for line in output.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false) {
@@ -78,7 +81,7 @@ struct GitPatch: Equatable {
     guard remaining.old == 0, remaining.new == 0 else { throw Self.unreadable }
   }
 
-  var difference: FileDifference { isBinary ? .binary : .text(hunks.map(\.shown)) }
+  var difference: FileDifference { isEmpty ? .gone : isBinary ? .binary : .text(hunks.map(\.shown)) }
 
   /// A patch with only the picked lines of a hunk, counted from its first line. `mode` is that of a file which `target` doesn’t have yet.
   static func part(of hunk: Hunk, picking picked: Set<Int>, path: String, target: Target, creatingWithMode mode: String? = nil) throws

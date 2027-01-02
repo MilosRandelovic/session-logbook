@@ -89,6 +89,14 @@ final class HistorySearchTests: XCTestCase {
     let found = try search(.everything)
     XCTAssertEqual(found.matches.map(\.commit.subject), ["Nothing"])
     XCTAssertTrue(found.missesContents)
+    var partial = fixture.reader
+    partial.capture = { query in
+      guard query.arguments.contains(where: { $0.hasPrefix("-S") }) else { return try capture(query) }
+      return SubprocessOutput(status: 128, standardOutput: Data(), standardError: Data("fatal: a blob is missing".utf8))
+    }
+    XCTAssertTrue(
+      try partial.search(.init("unknown keys"), tips: ["HEAD"], at: fixture.repository.path, in: [fixture.workspace], limit: 9)
+        .missesContents)
     assertRefuses("Timed out waiting for git", try search(.contents))
     reader.capture = { query in
       if query.arguments.contains(where: { $0.hasPrefix("--grep") }) { throw SubprocessError.timedOut("git") }
