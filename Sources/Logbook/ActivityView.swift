@@ -504,27 +504,44 @@ private struct SidebarCount: View {
   var body: some View { Text("\(count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
 }
 
+/// What is in a row of any group, so that their icons and names line up.
+private struct ActivitySidebarRow<Title: View>: View {
+  let symbol: String
+  let symbolColor: Color
+  let count: Int?
+  @ViewBuilder let title: Title
+
+  var body: some View {
+    HStack {
+      HStack(spacing: 0) {
+        // Only the icon is in the label, which gives it the size and the room that icons have in a sidebar. With the title in it, the icon
+        // would be beside the first of two lines instead of their middle.
+        Label {
+          Text(verbatim: "")
+        } icon: {
+          Image(systemName: symbol).foregroundStyle(symbolColor)
+        }
+        title
+      }
+      Spacer(minLength: 6)
+      if let count { SidebarCount(count: count) }
+    }.contentShape(Rectangle())
+  }
+}
+
 private struct SidebarButton: View {
   let title: String
   let symbol: String
   let count: Int?
   let selected: Bool
-  var symbolColor: Color? = nil
+  var symbolColor: Color = .primary
   let action: () -> Void
 
   var body: some View {
-    Button(action: action) {
-      HStack {
-        Label {
-          Text(title)
-        } icon: {
-          Image(systemName: symbol).foregroundStyle(symbolColor ?? Color.primary)
-        }
-        Spacer()
-        if let count { SidebarCount(count: count) }
-      }.contentShape(Rectangle())
-    }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : []).accessibilityIdentifier("sidebar-\(title.lowercased())")
-      .listRowBackground(SelectionBackground(isSelected: selected))
+    Button(action: action) { ActivitySidebarRow(symbol: symbol, symbolColor: symbolColor, count: count) { Text(title) } }.buttonStyle(
+      .plain
+    ).accessibilityAddTraits(selected ? .isSelected : []).accessibilityIdentifier("sidebar-\(title.lowercased())").listRowBackground(
+      SelectionBackground(isSelected: selected))
   }
 }
 
@@ -557,42 +574,40 @@ struct WorkspaceSidebarButton: View {
   var body: some View {
     let isUngranted = workspace.isUngranted || workspace.path == "/"
     let isUnavailable = !isUngranted && !workspace.hasStablePath
-    HStack(spacing: 8) {
-      Image(systemName: isUngranted || isUnavailable ? "exclamationmark.triangle" : "folder").foregroundColor(
-        isUngranted || isUnavailable ? .orange : .secondary
-      ).frame(width: 18)
+    ActivitySidebarRow(
+      symbol: isUngranted || isUnavailable ? "exclamationmark.triangle" : "folder",
+      symbolColor: isUngranted || isUnavailable ? .orange : .secondary, count: count
+    ) {
       VStack(alignment: .leading, spacing: 1) {
         Text(workspace.name).lineLimit(1)
         Text(pathLabel(isUngranted: isUngranted, isUnavailable: isUnavailable)).font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
           .truncationMode(.middle)
       }
-      Spacer(minLength: 6)
-      SidebarCount(count: count)
-    }.contentShape(Rectangle()).padding(.vertical, 2).onTapGesture(perform: action).accessibilityElement(children: .combine)
-      .accessibilityIdentifier("workspace-\(workspace.id)").accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-      .accessibilityAction { action() }.help(
-        workspace.path == "/"
-          ? "This legacy workspace resolves to the filesystem root. Remove it and add a narrower folder."
-          : isUngranted
-            ? "This folder isn’t on this Mac. Logbook uses it as soon as it appears."
-            : isUnavailable
-              ? "This workspace’s folder is unavailable or no longer at its authorized path. Restore the original folder or connection; remove the workspace and add it again only to authorize a different target."
-              : "Drag to reorder"
-      ).simultaneousGesture(
-        DragGesture(minimumDistance: 1).onChanged { _ in draggedWorkspaceID = workspace.id }.onEnded { _ in draggedWorkspaceID = nil }
-      ).draggable(workspace.id).dropDestination(for: String.self) { identifiers, _ in
-        defer { draggedWorkspaceID = nil }
-        guard let draggedID = identifiers.first else { return false }
-        return move(draggedID, workspace.id)
-      } isTargeted: {
-        isDropTarget = $0
-      }.contextMenu { Button(role: .destructive, action: remove) { Label("Remove Workspace", systemImage: "minus.circle") } }.overlay(
-        alignment: dropIndicatorAlignment
-      ) {
-        if showsDropIndicator {
-          Capsule().fill(Color.accentColor).frame(height: 2).shadow(color: Color.accentColor.opacity(0.35), radius: 1).transition(.opacity)
-        }
-      }.animation(.easeOut(duration: 0.12), value: showsDropIndicator).listRowBackground(SelectionBackground(isSelected: selected))
+    }.padding(.vertical, 2).onTapGesture(perform: action).accessibilityElement(children: .combine).accessibilityIdentifier(
+      "workspace-\(workspace.id)"
+    ).accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton).accessibilityAction { action() }.help(
+      workspace.path == "/"
+        ? "This legacy workspace resolves to the filesystem root. Remove it and add a narrower folder."
+        : isUngranted
+          ? "This folder isn’t on this Mac. Logbook uses it as soon as it appears."
+          : isUnavailable
+            ? "This workspace’s folder is unavailable or no longer at its authorized path. Restore the original folder or connection; remove the workspace and add it again only to authorize a different target."
+            : "Drag to reorder"
+    ).simultaneousGesture(
+      DragGesture(minimumDistance: 1).onChanged { _ in draggedWorkspaceID = workspace.id }.onEnded { _ in draggedWorkspaceID = nil }
+    ).draggable(workspace.id).dropDestination(for: String.self) { identifiers, _ in
+      defer { draggedWorkspaceID = nil }
+      guard let draggedID = identifiers.first else { return false }
+      return move(draggedID, workspace.id)
+    } isTargeted: {
+      isDropTarget = $0
+    }.contextMenu { Button(role: .destructive, action: remove) { Label("Remove Workspace", systemImage: "minus.circle") } }.overlay(
+      alignment: dropIndicatorAlignment
+    ) {
+      if showsDropIndicator {
+        Capsule().fill(Color.accentColor).frame(height: 2).shadow(color: Color.accentColor.opacity(0.35), radius: 1).transition(.opacity)
+      }
+    }.animation(.easeOut(duration: 0.12), value: showsDropIndicator).listRowBackground(SelectionBackground(isSelected: selected))
   }
 }
 
@@ -603,12 +618,7 @@ private struct AllWorkspacesSidebarButton: View {
 
   var body: some View {
     Button(action: action) {
-      HStack(spacing: 8) {
-        Image(systemName: "square.stack.3d.up").foregroundStyle(.secondary).frame(width: 18)
-        Text("All Workspaces").lineLimit(1)
-        Spacer(minLength: 6)
-        SidebarCount(count: count)
-      }.contentShape(Rectangle())
+      ActivitySidebarRow(symbol: "square.stack.3d.up", symbolColor: .secondary, count: count) { Text("All Workspaces").lineLimit(1) }
     }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : []).accessibilityIdentifier("workspace-all").listRowBackground(
       SelectionBackground(isSelected: selected))
   }
