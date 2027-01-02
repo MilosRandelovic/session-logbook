@@ -772,7 +772,11 @@ struct ObjectStorage: Sendable {
   /// The objects of the repository.
   let existing: String
 
-  var environment: [String: String] { ["GIT_OBJECT_DIRECTORY": folder.path, "GIT_ALTERNATE_OBJECT_DIRECTORIES": existing] }
+  var environment: [String: String] {
+    // Git takes several folders here, with a colon between them, unless the path is in quotes.
+    let quoted = existing.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"")
+    return ["GIT_OBJECT_DIRECTORY": folder.path, "GIT_ALTERNATE_OBJECT_DIRECTORIES": "\"\(quoted)\""]
+  }
 }
 
 // Paths retain the established normalization policy; opaque Git branch bytes do not use String's canonical equality.

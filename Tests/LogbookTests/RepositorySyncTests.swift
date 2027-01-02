@@ -248,6 +248,27 @@ final class RepositorySyncTests: XCTestCase {
     assertRefuses("gone no longer exists", try merge("gone"))
   }
 
+  func testAMergeIsTriedInAFolderWithAColonInItsName() throws {
+    try makeConflict()
+    let copy = fixture.root.appendingPathComponent("a:b \"c\" \\d")
+    try git("clone", "--quiet", "--no-local", fixture.repository.path, copy.path)
+    let (side, main) = (try git("rev-parse", "origin/side", at: copy), try git("rev-parse", "HEAD", at: copy))
+    XCTAssertEqual(
+      try fixture.reader.preview(merging: side, into: main, at: copy.path, in: place.workspaces).conflicts,
+      [.init(path: "file", partCount: 2)])
+  }
+
+  func testASquashThatBringsNothingSaysSo() throws {
+    try makeBranches()
+    for commit in ["side~1", "side"] { try git("cherry-pick", commit) }
+    let before = try fixture.hash("HEAD")
+    assertRefuses("has all changes of side already", try merge("side", by: .squash))
+    XCTAssertEqual(try fixture.hash("HEAD"), before)
+    try fixture.write("later\n", to: "a")
+    try git("add", "a")
+    XCTAssertNil(try unfinished())
+  }
+
   func testOnlyTheBranchThatTheUserSawIsMergedInto() throws {
     try makeBranches()
     let before = try fixture.hash("HEAD")

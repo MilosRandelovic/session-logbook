@@ -74,7 +74,8 @@ extension RepositoryWriter {
         remote = try publishingRemote(at: directory)
         (destination, arguments) = (remote, ["--set-upstream", remote, "refs/heads/\(name):refs/heads/\(name)"])
       } else {
-        let (branch, upstream) = try followed(at: directory)
+        let branch = "refs/heads/" + name
+        let upstream = try upstream(of: branch, at: directory)
         // It often is the one that this branch was made from, which its commits don’t belong on yet.
         guard upstream.reference.utf8.elementsEqual(branch.utf8) else {
           throw LogbookError.invalid("This branch follows \(upstream.name), which has another name. Publish it instead.")
@@ -115,6 +116,10 @@ extension RepositoryWriter {
 
   private func followed(at directory: OwnedDirectory) throws -> (branch: String, upstream: Followed) {
     guard let branch = try branch(of: directory) else { throw Self.noBranch }
+    return (branch, try upstream(of: branch, at: directory))
+  }
+
+  private func upstream(of branch: String, at directory: OwnedDirectory) throws -> Followed {
     let format = "--format=%(upstream:remotename)%00%(upstream:remoteref)%00%(upstream:short)"
     let fields = try git(["for-each-ref", format, branch], at: directory).split(separator: UInt8(ascii: "\n")).first?.split(
       separator: 0, omittingEmptySubsequences: false
@@ -122,7 +127,7 @@ extension RepositoryWriter {
     guard let fields, fields.count == 3, !fields[0].isEmpty, !fields[1].isEmpty else {
       throw LogbookError.invalid("This branch doesn’t follow one on a remote yet. Publish it first.")
     }
-    return (branch, Followed(remote: fields[0], reference: fields[1], name: fields[2]))
+    return Followed(remote: fields[0], reference: fields[1], name: fields[2])
   }
 
   private func publishingRemote(at directory: OwnedDirectory) throws -> String {
@@ -189,6 +194,11 @@ extension RepositoryWriter {
       }
       guard try !reader.hasUnmergedFiles(at: directory) else { return .conflicts }
       if method == .squash {
+        guard try !reader.changedPaths(["--cached"], at: directory).isEmpty else {
+          // Git would otherwise still take what is staged later for what it merged.
+          try git(["reset", "--quiet", "--soft"], at: directory)
+          throw LogbookError.invalid("This branch has all changes of \(branch.name) already.")
+        }
         let tree = GitOutput.line(from: try git(["write-tree"], at: directory)) ?? ""
         return .staged(
           UndoableChange(.squashed(tree, onto: head)), message: try squashMessage(of: tip, named: branch.name, since: head, at: directory))
