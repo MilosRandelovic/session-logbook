@@ -585,7 +585,7 @@ import XCTest
     try await window.press("Stage 1 Line")
     try await window.waitFor("staged-notes.txt")
     XCTAssertEqual(try status(), ["AM notes.txt"])
-    XCTAssertEqual(window.text(of: "staged-count"), ["1 of 1 file staged"])
+    XCTAssertEqual(window.text(of: "staged-count"), ["1 of 1 file staged, 1 only in part"])
     // What is left of the difference starts without picked lines.
     try await window.waitFor("Stage Hunk")
     try await window.press("staged-notes.txt")

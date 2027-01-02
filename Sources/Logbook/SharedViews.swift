@@ -68,6 +68,15 @@ private extension CheckoutEditor.Announcement {
   }
 }
 
+extension String {
+  /// As much of a line as is worth showing. One in a file that a program made can have millions of characters, which take seconds to lay out.
+  var shownLine: String {
+    let limit = 2_000
+    guard utf8.count > limit, let end = index(startIndex, offsetBy: limit, limitedBy: endIndex), end < endIndex else { return self }
+    return self[..<end] + "…"
+  }
+}
+
 /// A line of text in which what is looked for is marked.
 struct MarkedText: View {
   let text: String
@@ -77,6 +86,17 @@ struct MarkedText: View {
   var body: some View {
     // A text without anything in it has no height.
     Text(text.isEmpty ? AttributedString(" ") : AttributedString(code: text, in: language).marking(searchedText))
+  }
+}
+
+/// In the place of something that is being read. It only shows up when that takes a while, because most is there at once.
+struct LoadingMark: View {
+  @State private var isShown = false
+
+  var body: some View {
+    ProgressView().controlSize(.small).opacity(isShown ? 1 : 0).frame(maxWidth: .infinity, maxHeight: .infinity).onAppear {
+      withAnimation(.easeIn(duration: 0.2).delay(0.5)) { isShown = true }
+    }.accessibilityLabel("Loading")
   }
 }
 

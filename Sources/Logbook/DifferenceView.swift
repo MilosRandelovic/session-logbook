@@ -52,7 +52,7 @@ struct DifferenceView<Subject: Equatable & Sendable>: View {
         case .tooLarge: CenteredNote("This change is too large to show.")
         case .gone: CenteredNote("This change isn’t there any more.")
         case .folder(let paths): folder(paths)
-        case nil: Color.clear
+        case nil: LoadingMark()
         }
       }
     }
@@ -298,10 +298,10 @@ private struct DifferenceLine: View {
       number(line.oldNumber)
       number(line.newNumber)
       Text(line.kind.sign).frame(width: 22)
-      MarkedText(text: line.text, language: language).frame(maxWidth: .infinity, alignment: .leading).fixedSize(
+      MarkedText(text: line.text.shownLine, language: language).frame(maxWidth: .infinity, alignment: .leading).fixedSize(
         horizontal: false, vertical: true)
     }.font(.system(size: 12, design: .monospaced)).padding(.vertical, 2).padding(.trailing, 8).background(line.kind.background)
-      .accessibilityElement(children: .ignore).accessibilityLabel(line.text).accessibilityValue(line.kind.name)
+      .accessibilityElement(children: .ignore).accessibilityLabel(line.text.shownLine).accessibilityValue(line.kind.name)
   }
 
   private func number(_ value: Int?) -> some View {

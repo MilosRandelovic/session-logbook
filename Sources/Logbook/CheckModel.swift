@@ -17,6 +17,8 @@ import Observation
   /// Those in which checks are being run.
   private(set) var running: Set<String> = []
   @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
+  /// Checkouts of which it is known whether the checks have run there.
+  private(set) var known: Set<String> = []
   /// The output of a check is on its way to a session.
   private(set) var isSending = false
   private let store: LogbookStore
@@ -43,11 +45,12 @@ import Observation
   /// Reads how they went last, unless they are running.
   func load(_ checkout: String) async {
     guard !running.contains(checkout) else { return }
-    let known = runs[checkout]
+    let before = runs[checkout]
+    defer { known.insert(checkout) }
     do {
       var run = try await ownedBackgroundTask(priority: .userInitiated) { [stored] in try stored(checkout) }
       // They can have been started since, and be over already.
-      guard runs[checkout] == known else { return }
+      guard runs[checkout] == before else { return }
       let unfinished = run?.results.indices.filter { run?.results[$0].outcome == nil } ?? []
       for index in unfinished { run?.results[index].outcome = .stopped }
       runs[checkout] = run

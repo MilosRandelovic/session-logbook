@@ -341,7 +341,7 @@ private struct BranchesView: View {
           }.padding(.bottom, 12)
         }
       } else {
-        Color.clear
+        LoadingMark()
       }
     }.frame(maxWidth: .infinity, maxHeight: .infinity).task(id: Key(repository: repository.id, revision: model.scanRevision)) {
       await browser.loadBranches(of: repository, in: model.workspaces)

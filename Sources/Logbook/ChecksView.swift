@@ -57,7 +57,7 @@ struct ChecksView: View {
         if isRunning { ProgressView().controlSize(.small) } else { CheckMark(state: last.state, size: 20) }
         Text("\(Text(last.summary).fontWeight(.semibold))\(isRunning ? "" : ", \(last.startedAt.briefly(at: date)) \(subject(of: last))")")
           .lineLimit(1).truncationMode(.tail).accessibilityIdentifier("checks-summary")
-      } else {
+      } else if last != nil || model.known.contains(checkout.id) {
         Text(isOutdated ? "config.yml lists other checks since they last ran here." : "The checks haven’t run here yet.")
           .accessibilityIdentifier("checks-summary")
       }
@@ -158,8 +158,15 @@ private struct CheckMark: View {
   }
 }
 
-/// What a check printed. It follows the output while the check runs, and shows what is wrong afterwards.
+/// Takes the output of a check apart only when it has changed, and not whenever something around it has.
 private struct CheckOutputView: View {
+  let result: CheckRun.Result
+
+  var body: some View { CheckOutputLines(result: result) }
+}
+
+/// What a check printed. It follows the output while the check runs, and shows what is wrong afterwards.
+private struct CheckOutputLines: View {
   let result: CheckRun.Result
   private let lines: [Substring]
   private let errors: [Int]

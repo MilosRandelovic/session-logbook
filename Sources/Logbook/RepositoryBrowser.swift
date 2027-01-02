@@ -38,6 +38,7 @@ import Observation
   @ObservationIgnored private var soughtCommit: String?
 
   let history = Loader<Subject, History>()
+  @ObservationIgnored private var lastTable: (history: History, place: RepositoryPlace, repository: RepositoryEntry, table: HistoryTable)?
   let matches = Loader<SearchSubject, HistoryMatches>()
   let blame = Loader<FileInspection, BlameResult>()
   let fileHistory = Loader<FileInspection, [CommitWithFiles]>()
@@ -105,6 +106,15 @@ import Observation
     let subject = Self.historySubject(of: place, in: repository)
     await history.load(subject) { try reader.history(of: path, in: workspaces, tips: tips, limit: limit) }
     lookFurtherBack(than: history.value(for: subject))
+  }
+
+  /// The rows of the history. Working out the graph takes a while, and the view asks for it whenever something around it changes.
+  func historyTable(of place: RepositoryPlace, in repository: RepositoryEntry) -> HistoryTable? {
+    guard let history = history.value(for: Self.historySubject(of: place, in: repository)) else { return nil }
+    if let last = lastTable, last.history == history, last.place == place, last.repository == repository { return last.table }
+    let table = HistoryTable(history: history, of: place, in: repository)
+    lastTable = (history, place, repository, table)
+    return table
   }
 
   /// Nil while nothing is looked for.

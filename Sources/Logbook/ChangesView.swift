@@ -116,6 +116,8 @@ struct ChangesView: View {
           return .handled
         }.onDeleteCommand { if let edit, let file = browser.discardable, !isBusy { edit(.discard([file])) } }
       }
+    } else if source != nil {
+      LoadingMark()
     } else {
       Color.clear
     }

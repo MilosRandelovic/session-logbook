@@ -50,7 +50,7 @@ struct ConflictView: View {
             maxWidth: .infinity, alignment: .leading)
         }.disabled(isBusy)
       } else {
-        Color.clear
+        LoadingMark()
       }
     }
   }

@@ -61,7 +61,7 @@ struct FoundCommits: View {
         ).frame(maxWidth: .infinity, maxHeight: .infinity)
       }
     } else {
-      Color.clear
+      LoadingMark()
     }
   }
 

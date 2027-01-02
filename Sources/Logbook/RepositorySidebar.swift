@@ -50,7 +50,13 @@ struct RepositorySidebar: View {
       if model.workspaces.isEmpty {
         noWorkspaces
       } else {
-        if list.isEmpty { empty("No Repositories Found", "No repository matches the search and filters.") } else { rows(of: list) }
+        if !list.isEmpty {
+          rows(of: list)
+        } else if search.isEmpty, state.filter == .all, filters.isEmpty {
+          empty("No Repositories", "The configuration lists none yet. Add them to a workspace in Settings.")
+        } else {
+          empty("No Repositories Found", "No repository matches the search and filters.")
+        }
         ScanProblemRow(model: model)
       }
     }
@@ -272,7 +278,7 @@ private struct WorkspaceHeader: View {
           Text("\(section.rows.count)").foregroundStyle(.secondary)
         }.contentShape(Rectangle())
       }.buttonStyle(.plain).accessibilityLabel(section.workspace.name).accessibilityValue(
-        "\(section.rows.count) repositories, \(isExpanded ? "expanded" : "collapsed")"
+        "\(section.rows.count.counted("repository", plural: "repositories")), \(isExpanded ? "expanded" : "collapsed")"
       ).accessibilityIdentifier("workspace-section-\(section.workspace.id)")
       Spacer(minLength: 4)
       if !unread.isEmpty {

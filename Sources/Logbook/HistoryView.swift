@@ -49,7 +49,7 @@ struct HistoryView: View {
 
   private var history: some View {
     let subject = RepositoryBrowser.historySubject(of: place, in: repository)
-    let table = browser.history.value(for: subject).map { HistoryTable(history: $0, of: place, in: repository) }
+    let table = browser.historyTable(of: place, in: repository)
     let row = table.flatMap(picked)
     return SplitLayout(axis: .vertical, name: "history", initialLength: 340, range: 140...1_200, preferences: preferences) {
       Group {
@@ -62,7 +62,7 @@ struct HistoryView: View {
             table: table, place: place.id, selection: row?.id, showsCheckouts: !repository.worktrees.isEmpty, date: date,
             select: { browser.pickedRow = $0 }, picked: { picked(in: table)?.id }, showMore: browser.showMoreHistory, startTag: startTag)
         } else {
-          Color.clear
+          LoadingMark()
         }
       }.frame(maxWidth: .infinity, maxHeight: .infinity)
     } second: {

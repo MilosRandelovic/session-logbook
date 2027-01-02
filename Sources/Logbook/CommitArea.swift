@@ -52,7 +52,9 @@ struct CommitArea: View {
     guard conflicts.isEmpty else {
       return "Solve \(conflicts.count == 1 ? conflicts[0].name : conflicts.count.counted("file")) to \(isMerging ? "finish" : "commit")"
     }
-    return "\(stagedCount) of \(contents.files.pathCount.counted("file")) staged"
+    // One that was staged in part, or changed since, is in both lists.
+    let partly = Set(contents.staged.map(\.path)).intersection(contents.unstaged.map(\.path)).count
+    return "\(stagedCount) of \(contents.files.pathCount.counted("file")) staged\(partly == 0 ? "" : ", \(partly) only in part")"
   }
 
   private var message: some View {

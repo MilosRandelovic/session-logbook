@@ -51,6 +51,14 @@ final class CodeColoringTests: XCTestCase {
     XCTAssertEqual(marked(nil), [])
   }
 
+  func testALineIsCutWhereNobodyReadsOn() {
+    XCTAssertEqual("let a".shownLine, "let a")
+    XCTAssertEqual(String(repeating: "é", count: 2_000).shownLine.count, 2_000)
+    let long = String(repeating: "ab", count: 500_000).shownLine
+    XCTAssertEqual(long.count, 2_001)
+    XCTAssertTrue(long.hasSuffix("ab…"))
+  }
+
   func testSaysWhereSomethingWasFoundUnlessTheRowShowsIt() {
     let reason = { (subject: String, text: String, scope: HistoryQuery.Scope, paths: Set<String>, contents: Set<String>) in
       let commit = Commit(id: "abcdef1", parents: [], subject: subject, author: "Ann", authoredAt: Date(timeIntervalSince1970: 0))

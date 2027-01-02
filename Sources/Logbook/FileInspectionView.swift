@@ -92,7 +92,7 @@ private struct BlameView: View {
       case .text(let blame): lines(blame)
       case .binary: CenteredNote("This file isn’t text, so it has no lines.")
       case .tooLarge: CenteredNote("This file is too large to show.")
-      case nil: Color.clear
+      case nil: LoadingMark()
       }
     }
   }
@@ -122,20 +122,19 @@ private struct BlameView: View {
       isFocused = true
       picked = row.section.id
     }
+    let text = row.section.lines[row.offset].shownLine
     return HStack(spacing: 0) {
       Rectangle().fill(isPicked ? Color.accentColor : Color(nsColor: .separatorColor)).frame(width: 3)
       description(row, isPicked: isPicked).padding(.horizontal, 10).frame(width: 280, alignment: .leading)
       Divider()
       Text("\(row.id)").font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary).frame(width: 46, alignment: .trailing)
-      MarkedText(text: row.section.lines[row.offset], language: language).font(.system(size: 12, design: .monospaced)).lineLimit(1).padding(
-        .leading, 12
-      ).frame(maxWidth: .infinity, alignment: .leading)
+      MarkedText(text: text, language: language).font(.system(size: 12, design: .monospaced)).lineLimit(1).padding(.leading, 12).frame(
+        maxWidth: .infinity, alignment: .leading)
     }.frame(height: 21).background(isPicked ? Color.accentColor.opacity(0.12) : .clear).overlay(alignment: .top) {
       if row.offset == 0, row.id > 1 { Divider() }
-    }.contentShape(Rectangle()).onTapGesture(perform: pick).help(row.section.lines[row.offset]).accessibilityElement(children: .ignore)
-      .accessibilityLabel(row.section.lines[row.offset]).accessibilityValue(row.section.origin.title).accessibilityAddTraits(
-        isPicked ? [.isButton, .isSelected] : .isButton
-      ).accessibilityAction { pick() }.accessibilityIdentifier("blame-\(row.id)")
+    }.contentShape(Rectangle()).onTapGesture(perform: pick).help(text).accessibilityElement(children: .ignore).accessibilityLabel(text)
+      .accessibilityValue(row.section.origin.title).accessibilityAddTraits(isPicked ? [.isButton, .isSelected] : .isButton)
+      .accessibilityAction { pick() }.accessibilityIdentifier("blame-\(row.id)")
   }
 
   /// The first line of a section names the commit, and the second one says whose it is.
@@ -205,7 +204,7 @@ private struct FileHistoryView: View {
           difference.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
       } else {
-        Color.clear
+        LoadingMark()
       }
     }.frame(maxWidth: .infinity, maxHeight: .infinity).task(id: change) { await browser.loadDifference(change, in: workspaces) }
   }
