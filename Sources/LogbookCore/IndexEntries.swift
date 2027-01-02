@@ -39,6 +39,15 @@ struct IndexEntries: Equatable {
     }
   }
 
+  /// Those of these files. One can also have taken the place of a folder, or the other way round.
+  func changes(to later: IndexEntries, in paths: [String]) -> [Change] {
+    let paths = paths.map { Data(($0.utf8.last == UInt8(ascii: "/") ? $0.dropLast() : $0[...]).utf8) }
+    let isInside = { (path: Data, folder: Data) in path.starts(with: folder) && path.dropFirst(folder.count).first == UInt8(ascii: "/") }
+    return changes(to: later).filter { change in
+      paths.contains { $0 == change.path || isInside(change.path, $0) || isInside($0, change.path) }
+    }
+  }
+
   /// A path that is no longer as the changes left it.
   func firstDifference(from changes: [Change]) -> String? {
     changes.first { entries[$0.path] ?? [] != $0.after }.map { String(decoding: $0.path, as: UTF8.self) }

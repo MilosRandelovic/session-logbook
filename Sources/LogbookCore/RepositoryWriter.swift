@@ -53,14 +53,14 @@ public struct RepositoryWriter: Sendable {
 
   /// Has the next commit include these files as they are now.
   public func stage(_ files: [ChangedFile], at path: String, in workspaces: [WorkspaceRoot]) throws -> UndoableChange {
-    try changeIndex(at: path, in: workspaces) { directory in
+    try changeIndex(of: files, at: path, in: workspaces) { directory in
       try git(["add", "--all"], for: try single(files, at: directory), at: directory)
     }
   }
 
   /// Leaves the changes of these files out of the next commit. The files stay as they are.
   public func unstage(_ files: [ChangedFile], at path: String, in workspaces: [WorkspaceRoot]) throws -> UndoableChange {
-    try changeIndex(at: path, in: workspaces) { directory in try git(["reset", "--quiet"], for: files, at: directory) }
+    try changeIndex(of: files, at: path, in: workspaces) { directory in try git(["reset", "--quiet"], for: files, at: directory) }
   }
 
   /// Stages some lines of a file, or unstages them when they are from what is staged.
@@ -72,7 +72,7 @@ public struct RepositoryWriter: Sendable {
     guard let part = try part(lines, of: hunk, in: file, for: file.isStaged ? .new : .old, at: path, in: workspaces) else {
       return file.isStaged ? try unstage([file], at: path, in: workspaces) : try stage([file], at: path, in: workspaces)
     }
-    return try changeIndex(at: path, in: workspaces) { directory in
+    return try changeIndex(of: [file], at: path, in: workspaces) { directory in
       let direction = file.isStaged ? ["--reverse"] : []
       try git(["apply", "--cached", "--whitespace=nowarn"] + direction + ["-"], input: part, at: directory)
     }
@@ -84,13 +84,14 @@ public struct RepositoryWriter: Sendable {
     try git(arguments + Self.pathsFromInput, input: Self.list(files.flatMap(\.paths)), at: directory)
   }
 
-  func changeIndex(at path: String, in workspaces: [WorkspaceRoot], _ change: (_ directory: OwnedDirectory) throws -> Void) throws
-    -> UndoableChange
-  {
+  /// What somebody else staged of other files in the same moment isn’t a part of the step.
+  private func changeIndex(
+    of files: [ChangedFile], at path: String, in workspaces: [WorkspaceRoot], _ change: (_ directory: OwnedDirectory) throws -> Void
+  ) throws -> UndoableChange {
     try write(path, in: workspaces) { directory in
       let before = try index(at: directory)
       try change(directory)
-      return UndoableChange(.index(before.changes(to: try index(at: directory))))
+      return UndoableChange(.index(before.changes(to: try index(at: directory), in: files.flatMap(\.paths))))
     }
   }
 
@@ -171,7 +172,8 @@ public struct RepositoryWriter: Sendable {
     }
     guard let information else { return false }
     guard file.kind != .deleted else { throw inTheWay }
-    guard file.kind == .untracked || information.st_mode & S_IFMT != S_IFDIR else {
+    guard information.st_mode & S_IFMT != S_IFDIR else {
+      guard file.kind != .untracked else { throw LogbookError.invalid("\(file.path) is a folder by now. Look at it again first.") }
       throw LogbookError.invalid("\(file.path) is a repository of its own. Discard its changes there.")
     }
     return true
@@ -186,7 +188,7 @@ public struct RepositoryWriter: Sendable {
     }
     return try write(path, in: workspaces) { directory in
       try git(["apply", "--whitespace=nowarn", "--reverse", "-"], input: part, at: directory)
-      return UndoableChange(.lines(part))
+      return UndoableChange(.lines(part, in: file.path, leaving: try contents(of: file.path, at: directory)))
     }
   }
 
@@ -215,8 +217,14 @@ public struct RepositoryWriter: Sendable {
     }
   }
 
-  /// The lines come from the reader, which doesn’t know the filters of the user’s own configuration, such as the one of Git LFS. Git would
-  /// put them into what the filter makes of the file.
+  /// Git’s name for what is in a file, or nil when it is gone.
+  private func contents(of path: String, at directory: OwnedDirectory) throws -> String? {
+    guard try directory.information(at: path) != nil else { return nil }
+    return GitOutput.line(from: try git(["hash-object", "--no-filters", "--", path], at: directory))
+  }
+
+  /// The lines come from the reader, which doesn’t know the filters of the user’s own configuration, such as the one of Git LFS, nor whether
+  /// Git changes the ends of lines. Git would put them into what it makes of the file.
   private func refuseUnknownFilter(of path: String, at directory: OwnedDirectory) throws {
     let attribute = RepositoryContentsParser.paths(try git(["check-attr", "-z", "filter", "--", path], at: directory)).last ?? ""
     let settings = { (output: Data) in
@@ -226,6 +234,18 @@ public struct RepositoryWriter: Sendable {
     guard try settings(git(list, at: directory)) == settings(reader.git(list, at: directory)) else {
       throw LogbookError.invalid("\(path) goes through the filter “\(attribute)”, so it can only be changed as a whole.")
     }
+    let lineEnds = { (output: Data) in
+      let settings = RepositoryContentsParser.paths(output).map { $0.lowercased() }
+      // The last one counts. These are what Git does anyway.
+      let values = ["core.autocrlf\n", "core.eol\n"].map { name in settings.last { $0.hasPrefix(name) }?.dropFirst(name.count) }
+      return values.map { value in value.flatMap { ["false", "no", "off", "0", "lf", "native"].contains($0) ? nil : $0 } }
+    }
+    guard try lineEnds(git(list, at: directory)) == lineEnds(reader.git(list, at: directory)) || !hasWindowsLines(path, at: directory)
+    else { throw LogbookError.invalid("Git changes the ends of the lines in \(path), so it can only be changed as a whole.") }
+  }
+
+  private func hasWindowsLines(_ path: String, at directory: OwnedDirectory) throws -> Bool {
+    try directory.contents(at: path, limit: .max)?.range(of: Data("\r\n".utf8)) != nil
   }
 
   // MARK: Commits
@@ -298,7 +318,12 @@ public struct RepositoryWriter: Sendable {
         try refuseChanges(since: changes, in: directory)
         try revert(changes, in: directory)
       case .files(let files, let folder): try putBack(files, from: folder, in: directory)
-      case .lines(let part): try git(["apply", "--whitespace=nowarn", "-"], input: part, at: directory)
+      case .lines(let part, let path, let contents):
+        // Git would also take them to another place that looks like this one.
+        guard try self.contents(of: path, at: directory) == contents else {
+          throw LogbookError.invalid("\(path) has changed since, so this can’t be undone.")
+        }
+        try git(["apply", "--whitespace=nowarn", "-"], input: part, at: directory)
       case .moved(let change): try moveBack(change, in: directory)
       case .squashed(let tree, let head): try unsquash(tree, onto: head, in: directory)
       case .solved(let change): try unsolve(change, in: directory)
@@ -419,8 +444,8 @@ public struct UndoableChange: Equatable, Sendable {
   enum Action: Equatable, Sendable {
     case index([IndexEntries.Change])
     case files([HeldFile], folder: String)
-    /// A patch that brings the lines back.
-    case lines(Data)
+    /// A patch that brings the lines back, and Git’s name for what the file had without them.
+    case lines(Data, in: String, leaving: String?)
     case commit(String, previous: String?, branch: String?)
     case moved(BranchMove)
     /// What Git names everything that was staged as a whole.

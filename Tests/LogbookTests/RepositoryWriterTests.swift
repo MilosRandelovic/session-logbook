@@ -103,6 +103,41 @@ final class RepositoryWriterTests: XCTestCase {
     XCTAssertEqual(try fixture.changes().filter(\.isStaged).map(\.path), [":!odd", "deleted"], "Only the named files")
   }
 
+  func testWhatSomebodyElseStagesMeanwhileIsNotAPartOfTheStep() throws {
+    for name in ["file", "folder/mine", "theirs"] { try fixture.write("new\n", to: name) }
+    var writer = fixture.writer
+    writer.capture = { [capture = writer.capture, fixture] command in
+      if command.arguments.contains("add") { try runGit(["add", "theirs"], at: fixture!.repository) }
+      return try capture(command)
+    }
+    let change = try writer.stage(
+      [fixture.change("file"), fixture.change("folder/")], at: fixture.place.path, in: fixture.place.workspaces)
+    XCTAssertEqual(try fixture.status(), ["A  file", "A  folder/mine", "A  theirs"])
+    try fixture.undo(change)
+    XCTAssertEqual(try fixture.status(), ["A  theirs", "?? file", "?? folder/mine"])
+  }
+
+  func testAFileInThePlaceOfAFolderIsStagedAndUnstagedWithIt() throws {
+    try fixture.write("old\n", to: "place/inside")
+    try fixture.commit("Before")
+    try fixture.remove("place")
+    try fixture.write("new\n", to: "place")
+    let before = try fixture.status()
+    let change = try fixture.stage("place")
+    XCTAssertEqual(try fixture.status(), ["A  place", "D  place/inside"])
+    try fixture.undo(change)
+    XCTAssertEqual(try fixture.status(), before)
+  }
+
+  func testANewFileThatIsAFolderByNowIsNotDiscarded() throws {
+    try fixture.write("new\n", to: "place")
+    let file = try fixture.change("place")
+    try fixture.remove("place")
+    try fixture.write("theirs\n", to: "place/inside")
+    assertRefuses("place is a folder by now", try fixture.writer.discard([file], at: fixture.place.path, in: fixture.place.workspaces))
+    XCTAssertEqual(fixture.text("place/inside"), "theirs\n")
+  }
+
   func testARenamedFileIsUnstagedUnderBothNames() throws {
     try fixture.write(lines(1...9), to: "old")
     try fixture.commit("Before")
@@ -612,13 +647,25 @@ final class RepositoryWriterTests: XCTestCase {
 
     let again = try fixture.moveLines(["3", "three"], in: "file", discarding: true)
     try fixture.write("theirs\n", to: "file")
-    assertRefuses("patch does not apply", try fixture.undo(again))
+    assertRefuses("file has changed since", try fixture.undo(again))
     XCTAssertEqual(fixture.text("file"), "theirs\n")
 
     let all = try fixture.moveLines(Set(lines(1...30).split(separator: "\n").map(String.init) + ["theirs"]), in: "file", discarding: true)
     XCTAssertEqual(fixture.text("file"), lines(1...30))
     try fixture.undo(all)
     XCTAssertEqual(fixture.text("file"), "theirs\n")
+  }
+
+  func testLinesDoNotComeBackInAnotherPlaceThatLooksTheSame() throws {
+    let block = lines(1...9)
+    try fixture.write(block, to: "file")
+    try fixture.commit("Before")
+    try fixture.write(lines(1...9, changing: [1: "one", 5: "five"]), to: "file")
+    let change = try fixture.moveLines(["5", "five"], in: "file", discarding: true)
+    try fixture.write(lines(1...9, changing: [1: "one", 5: "their five"]) + lines(20...40) + block, to: "file")
+    let theirs = fixture.text("file")
+    assertRefuses("file has changed since", try fixture.undo(change))
+    XCTAssertEqual(fixture.text("file"), theirs)
   }
 
   func testDiscardedFilesOfAWorktreeWaitWithItAndOnlyForAWhile() throws {
@@ -788,6 +835,23 @@ final class RepositoryWriterTests: XCTestCase {
     _ = try fixture.stage("README.md")
     _ = try writer.commit("By me", on: "main", at: fixture.place.path, in: fixture.place.workspaces)
     XCTAssertEqual(try fixture.details(fixture.hash("HEAD")).author, "From Home")
+  }
+
+  func testLinesWhoseEndsGitChangesForTheUserAreNotTakenApart() throws {
+    try fixture.write(lines(1...9), to: "file")
+    try fixture.commit("Before")
+    let changed = lines(1...9, changing: [1: "one", 9: "nine"])
+    let stage = { [self] (setting: String) in
+      let file = try fixture.change("file")
+      return try fixture.writer(configuration: "[core]\n  autocrlf = \(setting)\n").moveLines(
+        [0, 1], of: fixture.hunks(file)[0], in: file, at: fixture.place.path, in: fixture.place.workspaces)
+    }
+    try fixture.write(changed.replacing("\n", with: "\r\n"), to: "file")
+    assertRefuses("Git changes the ends of the lines in file", try stage("true"))
+    try fixture.undo(stage("false"))
+    try fixture.write(changed, to: "file")
+    _ = try stage("input")
+    XCTAssertEqual(fixture.staged("file"), lines(1...9, changing: [1: "one"]), "There is nothing to change in these")
   }
 
   func testLinesOfAFileWithAFilterOfTheUsersAreNotTakenApart() throws {
