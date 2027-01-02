@@ -17,6 +17,8 @@ import Observation
   private(set) var texts: [Editor: String] = [:] { didSet { if openEditors != Set(texts.keys) { openEditors = Set(texts.keys) } } }
   /// Separate from the texts, so that a list of lines isn’t built again with each letter.
   private(set) var openEditors: Set<Editor> = []
+  /// The editor that was opened last, until it has the keyboard.
+  @ObservationIgnored private var opened: Editor?
   /// The comment that was picked in the list, to be shown with its line.
   var pickedComment: ReviewComment.ID?
   private(set) var failure: String?
@@ -124,7 +126,18 @@ import Observation
   }
 
   /// What is being saved stays as it is, because the editor closes with it.
-  func edit(_ editor: Editor, text: String) { if !saving.contains(editor) { texts[editor] = text } }
+  func edit(_ editor: Editor, text: String) {
+    guard !saving.contains(editor) else { return }
+    if texts[editor] == nil { opened = editor }
+    texts[editor] = text
+  }
+
+  /// True once for an editor that was just opened. A list also shows one again that was scrolled away, and the user can be typing in another.
+  func takesKeyboard(_ editor: Editor) -> Bool {
+    guard opened == editor else { return false }
+    opened = nil
+    return true
+  }
 
   func cancel(_ editor: Editor) { texts[editor] = nil }
 
@@ -132,7 +145,7 @@ import Observation
   func toggleEditor(at position: ReviewComment.Position, of subject: ReviewSubject) {
     let editor = Editor.new(subject, position)
     switch texts[editor] {
-    case nil: texts[editor] = ""
+    case nil: edit(editor, text: "")
     case "": texts[editor] = nil
     default: break
     }

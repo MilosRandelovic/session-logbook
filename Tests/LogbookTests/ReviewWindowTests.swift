@@ -368,6 +368,19 @@ final class ReviewWindowTests: RepositoryWindowTestCase {
     }
   }
 
+  func testOnlyAnEditorThatWasJustOpenedTakesTheKeyboard() {
+    let positions = [1, 2].map { ReviewComment.Position(path: "a.txt", line: $0, code: "") }
+    let editors = positions.map { ReviewModel.Editor.new(subject, $0) }
+    for (position, editor) in zip(positions, editors) {
+      reviews.toggleEditor(at: position, of: subject)
+      XCTAssertTrue(reviews.takesKeyboard(editor))
+    }
+    for editor in editors {
+      reviews.edit(editor, text: "More")
+      XCTAssertFalse(reviews.takesKeyboard(editor), "It only came back into view")
+    }
+  }
+
   func testTheLastTickCountsHoweverFastTheyFollowEachOther() async throws {
     for last in [true, false] {
       for isViewed in [true, false, true, false, last] { reviews.setViewed(isViewed, "a.txt", contents: "1..2", of: subject) }

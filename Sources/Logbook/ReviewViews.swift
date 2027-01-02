@@ -199,8 +199,9 @@ struct CommentEditor: View {
         Button(isNew ? "Add Comment" : "Save") { model.save(editor) }.buttonStyle(.borderedProminent).disabled(isBlank || isSaving)
           .keyboardShortcut(isFocused ? KeyboardShortcut(.return, modifiers: .command) : nil).accessibilityIdentifier("save-comment")
       }
-    }.padding(10).reviewBox(Color.accentColor, background: Color(nsColor: .textBackgroundColor)).onAppear { focus.wrappedValue = editor }
-      .onExitCommand { if isBlank { model.cancel(editor) } }
+    }.padding(10).reviewBox(Color.accentColor, background: Color(nsColor: .textBackgroundColor)).onAppear {
+      if model.takesKeyboard(editor) { focus.wrappedValue = editor }
+    }.onExitCommand { if isBlank { model.cancel(editor) } }
   }
 }
 

@@ -26,15 +26,18 @@ package struct ContentView: View {
         tabs: tabs, workspaces: model.workspaces, repositories: model.repositories, isFullScreen: isFullScreen,
         search: { isSearching.toggle() }
       ).zIndex(1)
-      switch tabs.current(in: model.repositories) {
-      case .repositories:
-        RepositoriesView(model: model, browser: tabs.browser, editor: tabs.editor, preferences: preferences) { tabs.open($0, at: $1) }
-      case .activity: ActivityView(model: model, preferences: preferences, collapsed: $collapsed) { tabs.open($0, showing: $1) }
-      case .repository(let id):
-        if let (tab, repository) = tabs.listed(in: model.repositories).first(where: { $0.tab.id == id }) {
-          RepositoryTabView(model: model, tab: tab, editor: tabs.editor, repository: repository, preferences: preferences).id(id)
+      // Disabled behind the search, because their shortcuts would still do something there.
+      Group {
+        switch tabs.current(in: model.repositories) {
+        case .repositories:
+          RepositoriesView(model: model, browser: tabs.browser, editor: tabs.editor, preferences: preferences) { tabs.open($0, at: $1) }
+        case .activity: ActivityView(model: model, preferences: preferences, collapsed: $collapsed) { tabs.open($0, showing: $1) }
+        case .repository(let id):
+          if let (tab, repository) = tabs.listed(in: model.repositories).first(where: { $0.tab.id == id }) {
+            RepositoryTabView(model: model, tab: tab, editor: tabs.editor, repository: repository, preferences: preferences).id(id)
+          }
         }
-      }
+      }.disabled(isSearching)
     }.accessibilityHidden(isSearching).overlay { if isSearching { SearchPanel(model: model, choose: choose) { isSearching = false } } }
       .ignoresSafeArea(edges: .top).background(TallTitleBar(isFullScreen: $isFullScreen)).alert(
         "Workspaces Weren’t Changed",

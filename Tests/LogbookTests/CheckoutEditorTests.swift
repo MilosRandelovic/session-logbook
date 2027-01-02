@@ -538,6 +538,19 @@ import XCTest
     try await window.waitFor("Discarded other.txt")
   }
 
+  func testNothingIsCommittedBehindTheSearch() async throws {
+    try await openFileStatus()
+    await perform(.stage([try file("notes.txt")]))
+    editor[work].message = "Mine"
+    try await waitUntil { self.window.isEnabled("commit") }
+    try await window.press("window-search-open")
+    try await waitUntil { !self.window.isEnabled("commit") }
+    _ = window.pressCommand("\r")
+    await window.settle()
+    XCTAssertFalse(editor[work].isWorking)
+    XCTAssertEqual(try subjects(), ["Initial commit"])
+  }
+
   func testTheKeyboardPassesOverLinesThatDidNotChange() async throws {
     try write("1\n2\n3\n", to: "notes.txt")
     try runGit(["add", "notes.txt"], at: URL(fileURLWithPath: work))
