@@ -68,7 +68,10 @@ struct MergeSheet: View {
 
   private func footnote(_ preview: MergePreview?) -> String {
     guard let preview, preview.commitCount > 0 else { return "Logbook tries this without touching your files." }
-    if preview.conflicts.isEmpty { return "Logbook tried this without touching your files. You can undo it afterwards." }
+    guard let conflicts = preview.conflicts else {
+      return "This repository merges some files with a program of its own. Logbook doesn’t start it just to try, so files can conflict."
+    }
+    if conflicts.isEmpty { return "Logbook tried this without touching your files. You can undo it afterwards." }
     return method == .rebase
       ? "A rebase would stop at every commit that conflicts. Merge or squash instead, and solve everything at once."
       : "Logbook tried this without touching your files. You solve the conflicts in the next step, and can still cancel there."
@@ -91,20 +94,21 @@ private struct MergePreviewBox: View {
   var body: some View {
     VStack(spacing: 0) {
       if let preview, preview.commitCount > 0 {
-        if !preview.conflicts.isEmpty {
-          let count = preview.conflicts.count
+        let conflicts = preview.conflicts ?? []
+        if !conflicts.isEmpty {
+          let count = conflicts.count
           Label("\(count) of \(preview.fileCount.counted("file")) would conflict", systemImage: "exclamationmark.triangle").fontWeight(
             .medium
           ).foregroundStyle(.orange).padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 36, alignment: .leading).background(
             Color.orange.opacity(0.14))
           Divider()
-          if count > 5 { ScrollView { conflicts(preview) }.frame(height: 160) } else { conflicts(preview) }
+          if count > 5 { ScrollView { rows(of: conflicts) }.frame(height: 160) } else { rows(of: conflicts) }
         }
         row {
-          Text((preview.fileCount - preview.conflicts.count).counted(preview.conflicts.isEmpty ? "file" : "other file"))
+          Text((preview.fileCount - conflicts.count).counted(conflicts.isEmpty ? "file" : "other file"))
           Text(preview.commitCount.counted("commit")).foregroundStyle(.secondary)
         } note: {
-          Text("Merge cleanly").foregroundStyle(.secondary)
+          Text(preview.conflicts == nil ? "Not tried" : "Merge cleanly").foregroundStyle(.secondary)
         }
       } else {
         HStack {
@@ -118,9 +122,9 @@ private struct MergePreviewBox: View {
       .accessibilityElement(children: .contain).accessibilityIdentifier("merge-preview")
   }
 
-  private func conflicts(_ preview: MergePreview) -> some View {
+  private func rows(of conflicts: [MergePreview.Conflict]) -> some View {
     VStack(spacing: 0) {
-      ForEach(preview.conflicts, id: \.path) { conflict in
+      ForEach(conflicts, id: \.path) { conflict in
         row {
           Text(conflict.path.pathComponents.last ?? conflict.path).help(conflict.path)
           Text(conflict.partCount.map { "in \($0.counted("place"))" } ?? "as a whole").foregroundStyle(.secondary)
@@ -158,7 +162,7 @@ extension MergeMethod {
     }
   }
 
-  func canStart(_ preview: MergePreview) -> Bool { preview.commitCount > 0 && (self != .rebase || preview.conflicts.isEmpty) }
+  func canStart(_ preview: MergePreview) -> Bool { preview.commitCount > 0 && (self != .rebase || preview.conflicts?.isEmpty != false) }
 }
 
 extension CheckoutEditor.MergeRequest {

@@ -153,6 +153,7 @@ final class CheckoutToolsTests: XCTestCase {
     let conflicted = MergePreview(commitCount: 2, fileCount: 3, conflicts: [.init(path: "a", partCount: 1)])
     XCTAssertEqual(MergeMethod.allCases.map { $0.canStart(clean) }, [true, true, true])
     XCTAssertEqual(MergeMethod.allCases.map { $0.canStart(conflicted) }, [true, false, true])
+    XCTAssertEqual(MergeMethod.allCases.map { $0.canStart(.init(commitCount: 2, fileCount: 3, conflicts: nil)) }, [true, true, true])
     XCTAssertEqual(MergeMethod.allCases.map { $0.canStart(.init(commitCount: 0, fileCount: 0)) }, [false, false, false])
   }
 

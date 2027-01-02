@@ -139,13 +139,13 @@ public struct RepositoryReader: Sendable {
       let files = try git(
         ["diff", "-z", "--raw", "--no-abbrev", "--numstat"] + Self.comparisonOptions + [base, head, "--"], at: directory)
       let onlyHere = [head] + defaults.map { "^" + $0 }
-      // The local one is listed first. The other is merged when it has something more. That Git can’t try it is no reason to show nothing.
+      // The local one is listed first. The other is merged when it has something more. That Git can’t try it is no reason to show nothing else.
       let newest = try defaults.count == 1 || count([defaults[1], "^" + defaults[0]], at: directory) == 0 ? defaults[0] : defaults[1]
       let merge = try? preview(merging: newest, into: head, at: directory)
       return Comparison(
         base: base, files: try RepositoryContentsParser.files(files), commits: try commits(onlyHere, limit: limit, at: directory),
         ahead: try count(onlyHere, at: directory), behind: try count(defaults + ["^" + head], at: directory),
-        conflicts: Set(merge?.conflicts.map(\.path) ?? []), contents: try RepositoryContentsParser.contents(files))
+        conflicts: merge?.conflicts.map { Set($0.map(\.path)) }, contents: try RepositoryContentsParser.contents(files))
     }
   }
 

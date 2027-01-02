@@ -970,6 +970,19 @@ final class RepositorySyncTests: XCTestCase {
     XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: link.path), "side")
   }
 
+  func testLookingAtABranchStartsNoProgramOfTheRepository() throws {
+    try makeConflict()
+    try fixture.write("file merge=mine\n", to: ".gitattributes")
+    try fixture.commit("Attributes")
+    try git("config", "merge.mine.driver", "touch started; false")
+    XCTAssertEqual(try preview("side"), MergePreview(commitCount: 1, fileCount: 2, conflicts: nil))
+    let comparison = try fixture.reader.comparison(of: fixture.hash("side"), with: "main", at: place.path, in: place.workspaces, limit: 9)
+    XCTAssertNil(comparison.conflicts)
+    XCTAssertNil(text("started"))
+    XCTAssertEqual(try merge("side"), .conflicts)
+    XCTAssertNotNil(text("started"), "The user asked for this one")
+  }
+
   func testTheComparisonSaysWhatMergingTheNewestDefaultBranchConflictsIn() throws {
     try fixture.write("before\n", to: "file")
     let base = try fixture.commit("Before")

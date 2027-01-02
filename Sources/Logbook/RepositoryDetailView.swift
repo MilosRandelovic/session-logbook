@@ -205,18 +205,29 @@ struct PlaceView: View {
 
   @ViewBuilder private var expectedConflicts: some View {
     if let checkout = place.checkout, let defaultBranch, let source = comparisonSource,
-      let conflicts = browser.compared.contents.value(for: source)?.comparison?.conflicts, !conflicts.isEmpty
+      let comparison = browser.compared.contents.value(for: source)?.comparison
     {
-      let names = conflicts.sorted().map { $0.pathComponents.last ?? $0 }
-      HStack(spacing: 8) {
-        Image(systemName: "exclamationmark.triangle")
-        Text(
-          "Merging \(defaultBranch) now would conflict in \(names.count.counted("file")): \(names.prefix(3).joined(separator: ", "))\(names.count > 3 ? "…" : "")"
-        ).lineLimit(1).truncationMode(.tail).accessibilityIdentifier("expected-conflicts")
-        Spacer()
-        Button("Show Conflict") { editor[checkout.id].merge = .defaultBranch }.controlSize(.small).accessibilityIdentifier("show-conflict")
-      }.font(.callout).foregroundStyle(.orange).padding(.horizontal, 16).frame(height: 36).background(Color.orange.opacity(0.12))
+      if let conflicts = comparison.conflicts {
+        if !conflicts.isEmpty { self.conflicts(conflicts, with: defaultBranch, in: checkout) }
+      } else {
+        Text("Logbook couldn’t try to merge \(defaultBranch), so it doesn’t know what would conflict.").font(.callout).foregroundStyle(
+          .secondary
+        ).padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: 36, alignment: .leading).accessibilityIdentifier(
+          "unknown-conflicts")
+      }
     }
+  }
+
+  private func conflicts(_ conflicts: Set<String>, with defaultBranch: String, in checkout: CheckoutEntry) -> some View {
+    let names = conflicts.sorted().map { $0.pathComponents.last ?? $0 }
+    return HStack(spacing: 8) {
+      Image(systemName: "exclamationmark.triangle")
+      Text(
+        "Merging \(defaultBranch) now would conflict in \(names.count.counted("file")): \(names.prefix(3).joined(separator: ", "))\(names.count > 3 ? "…" : "")"
+      ).lineLimit(1).truncationMode(.tail).accessibilityIdentifier("expected-conflicts")
+      Spacer()
+      Button("Show Conflict") { editor[checkout.id].merge = .defaultBranch }.controlSize(.small).accessibilityIdentifier("show-conflict")
+    }.font(.callout).foregroundStyle(.orange).padding(.horizontal, 16).frame(height: 36).background(Color.orange.opacity(0.12))
   }
 
   private func newerCommits(_ upstream: CheckoutStatus.Upstream) -> some View {

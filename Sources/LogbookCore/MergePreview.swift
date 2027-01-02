@@ -17,9 +17,10 @@ public struct MergePreview: Equatable, Sendable {
   public let commitCount: Int
   /// The files that the other branch changed since both were the same.
   public let fileCount: Int
-  public let conflicts: [Conflict]
+  /// Nil when nobody knows, because Git would start a program of the repository’s own to find out.
+  public let conflicts: [Conflict]?
 
-  public init(commitCount: Int, fileCount: Int, conflicts: [Conflict] = []) {
+  public init(commitCount: Int, fileCount: Int, conflicts: [Conflict]? = []) {
     self.commitCount = commitCount
     self.fileCount = fileCount
     self.conflicts = conflicts
@@ -39,6 +40,10 @@ extension RepositoryReader {
     let changed = try changedPaths(["\(head)...\(tip)"], at: directory)
     guard commits > 0, try count([head, "^" + tip], at: directory) > 0 else {
       return MergePreview(commitCount: commits, fileCount: changed.count)
+    }
+    // A repository can name a program that merges some of its files. Looking at a branch doesn’t start it.
+    guard try git(["config", "--get-regexp", #"^merge\..*\.driver$"#], at: directory, acceptedStatus: 1).isEmpty else {
+      return MergePreview(commitCount: commits, fileCount: changed.count, conflicts: nil)
     }
     let merge = { try git($0, at: directory, acceptedStatus: 1, storage: $1) }
     let conflicts = try trying(toMerge: tip, into: head, at: directory, by: merge) { tree, conflicts, storage in
