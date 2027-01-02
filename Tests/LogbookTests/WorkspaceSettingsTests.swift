@@ -408,12 +408,12 @@ import XCTest
     func workspace() throws -> LogbookConfiguration.Workspace { try XCTUnwrap(configuration.read()?.configuration.workspaces.first) }
 
     try await waitUntil { element("own") != nil }
-    XCTAssertNil(element("Repository remote"))
+    XCTAssertNil(element("Address"))
     let row = try XCTUnwrap(element("own"))
     XCTAssertEqual(
       stringValue(row, selector: #selector(NSAccessibilityProtocol.accessibilityValue)), "Collapsed, Not on this Mac · Own remote · Checks")
     try await press("own")
-    try await waitUntil { element("Repository remote") != nil && element("Check") != nil }
+    try await waitUntil { element("Address") != nil && element("Check") != nil }
     func field(_ text: String) -> NSTextField? { textFields(in: host).first { $0.stringValue == text } }
     let check = try XCTUnwrap(field("make test"))
     check.selectText(nil)

@@ -44,7 +44,7 @@ package struct WakeSettingsView: View {
         Button("Refresh sessions and receipts") { request(.refresh) }.accessibilityIdentifier("wake.refresh")
       }
       if let error = model.error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
-    }.formStyle(.grouped).frame(width: 620, height: 520).disabled(model.isLoading).task(id: revision) {
+    }.formStyle(.grouped).disabled(model.isLoading).task(id: revision) {
       let pending = action
       action = .refresh
       let sent = await model.perform(pending)

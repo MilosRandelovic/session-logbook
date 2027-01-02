@@ -23,7 +23,7 @@ package struct IntegrationsSettingsView: View {
       }.font(.caption).foregroundStyle(.secondary)
 
       Spacer(minLength: 0)
-    }.padding(24).frame(width: 620, height: 560).task { await model.refresh() }
+    }.padding(SettingsPage.margin).task { await model.refresh() }
   }
 }
 

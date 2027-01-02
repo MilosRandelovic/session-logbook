@@ -12,11 +12,12 @@ package struct WorkspaceSettingsView: View {
     VStack(spacing: 0) {
       if model.isEditingCode {
         TextEditor(text: $model.code).font(.system(.body, design: .monospaced)).autocorrectionDisabled().scrollContentBackground(.hidden)
-          .padding(8).accessibilityLabel("Configuration file").accessibilityIdentifier("workspace-settings-code")
+          .padding(8).settingsBox().padding(SettingsPage.margin).accessibilityLabel("Configuration file").accessibilityIdentifier(
+            "workspace-settings-code")
       } else {
+        // A point below the title bar, which a form that touches it would tint, and only above itself.
         HStack(spacing: 0) {
-          workspaceList.frame(width: 190)
-          Divider()
+          workspaceList.frame(width: 180).padding([.leading, .vertical], SettingsPage.margin)
           if let workspace = model.selected {
             WorkspaceForm(model: model, workspace: workspace).id(workspace.name)
           } else {
@@ -28,20 +29,20 @@ package struct WorkspaceSettingsView: View {
               Button("Add Workspace…", action: chooseWorkspace)
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
           }
-        }
+        }.padding(.top, 1)
       }
       if let message = model.errorMessage {
         Divider()
         Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.callout).textSelection(.enabled).fixedSize(
           horizontal: false, vertical: true
-        ).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 8).accessibilityIdentifier(
-          "workspace-settings-error")
+        ).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, SettingsPage.margin).padding(.vertical, 8)
+          .accessibilityIdentifier("workspace-settings-error")
       }
       Divider()
       footer
-    }.frame(width: 860, height: 600).onAppear { model.load() }.onReceive(
-      NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
-    ) { _ in model.load() }.confirmationDialog(
+    }.onAppear { model.load() }.onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+      model.load()
+    }.confirmationDialog(
       "Remove the workspace “\(removing?.name ?? "")”?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
       presenting: removing
     ) { workspace in
@@ -62,14 +63,22 @@ package struct WorkspaceSettingsView: View {
           guard let index = source.first else { return }
           model.perform(.moveWorkspace(model.workspaces[index].name, to: index < destination ? destination - 1 : destination))
         }
-      }.listStyle(.sidebar).onDeleteCommand { removing = model.selected }.accessibilityIdentifier("workspace-settings-list")
-      HStack {
-        Button(action: chooseWorkspace) { Label("Add Workspace", systemImage: "plus") }.buttonStyle(.borderless).disabled(
-          model.isFindingRepositories)
+      }.listStyle(.inset).scrollContentBackground(.hidden).onDeleteCommand { removing = model.selected }.accessibilityIdentifier(
+        "workspace-settings-list")
+      Divider()
+      HStack(spacing: 2) {
+        Button(action: chooseWorkspace) { Image(systemName: "plus").frame(width: 24, height: 22).contentShape(Rectangle()) }.disabled(
+          model.isFindingRepositories
+        ).help("Add a workspace").accessibilityLabel("Add Workspace")
+        Button {
+          removing = model.selected
+        } label: {
+          Image(systemName: "minus").frame(width: 24, height: 22).contentShape(Rectangle())
+        }.disabled(model.selected == nil).help("Remove the selected workspace").accessibilityLabel("Remove Workspace")
         Spacer()
         if model.isFindingRepositories { ProgressView().controlSize(.small) }
-      }.padding(10)
-    }
+      }.buttonStyle(.borderless).padding(4)
+    }.settingsBox()
   }
 
   private var footer: some View {
@@ -92,7 +101,7 @@ package struct WorkspaceSettingsView: View {
           Label("Edit as Code", systemImage: "chevron.left.forwardslash.chevron.right")
         }
       }
-    }.font(.callout).padding(.horizontal, 16).padding(.vertical, 10)
+    }.font(.callout).padding(.horizontal, SettingsPage.margin).padding(.vertical, 10)
   }
 
   private func chooseWorkspace() {
@@ -119,74 +128,53 @@ private struct WorkspaceForm: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      SettingRow("Name") { CommittedField("Name", text: workspace.name) { set(.name($0)) }.frame(width: 220) }
-      SettingRow("Folder") {
-        CommittedField("Folder", text: workspace.root) { set(.root($0)) }
-        Button("Choose…") {
-          if let folder = chooseFolders(title: "Workspace Folder", prompt: "Choose", allowsSeveral: false)?.first {
-            set(.root(folder.path.abbreviatedPath))
+    Form {
+      Section {
+        CommittedField("Name", text: workspace.name) { set(.name($0)) }
+        HStack {
+          CommittedField("Folder", text: workspace.root) { set(.root($0)) }
+          Button("Choose…") {
+            if let folder = chooseFolders(title: "Workspace Folder", prompt: "Choose", allowsSeveral: false)?.first {
+              set(.root(folder.path.abbreviatedPath))
+            }
           }
         }
       }
-      Divider().padding(.vertical, 2)
-      SettingRow("Remote") {
+      Section {
         CommittedField("Remote", text: workspace.remote ?? "", prompt: "git@github.com:owner/{name}.git") {
           set(.remote($0.isEmpty ? nil : $0))
         }.help("{name} stands for each repository’s name")
-      }
-      SettingRow("New worktrees") {
         CommittedField("New worktrees", text: workspace.worktrees ?? "", prompt: "A folder inside each repository") {
           set(.worktrees($0.isEmpty ? nil : $0))
         }
-      }
-      SettingRow("Protected") { BranchTokens(branches: workspace.protectedBranches) { set(.protectedBranches($0)) } }
-      SettingRow("") {
+        LabeledContent("Protected branches") { BranchTokens(branches: workspace.protectedBranches) { set(.protectedBranches($0)) } }
+      } header: {
+        Text("Defaults for its repositories")
+      } footer: {
         Text(
           "Clean Up keeps protected branches, and Logbook asks before it commits on one or pushes it. It marks a repository whose remote isn’t this one, and runs checks only when you ask it to."
-        ).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        ).font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
       }
-      HStack {
-        Text(workspace.repositories.count.counted("repository", plural: "repositories")).font(.headline)
-        Spacer()
-        TextField("Find", text: $search).textFieldStyle(.roundedBorder).frame(width: 180).accessibilityLabel("Find a repository")
-        Button {
-          isAdding = true
-        } label: {
-          Label("Add", systemImage: "plus")
-        }.accessibilityLabel("Add Repositories").accessibilityIdentifier("workspace-settings-add-repositories")
-      }.padding(.top, 8)
-      ScrollView {
-        LazyVStack(spacing: 0) {
-          ForEach(repositories) { repository in
-            RepositoryRow(
-              model: model, workspace: workspace, repository: repository, isExpanded: expanded == repository.name,
-              toggle: { expanded = expanded == repository.name ? nil : repository.name })
-            Divider()
-          }
+      Section {
+        ForEach(repositories) { repository in
+          RepositoryRows(
+            model: model, workspace: workspace, repository: repository, isExpanded: expanded == repository.name,
+            toggle: { expanded = expanded == repository.name ? nil : repository.name })
         }
-      }.background(.background).clipShape(RoundedRectangle(cornerRadius: 8)).overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator))
-    }.padding(.horizontal, 20).padding(.vertical, 16).sheet(isPresented: $isAdding) {
-      AddRepositoriesSheet(model: model, workspace: workspace)
-    }
-  }
-}
-
-private struct SettingRow<Content: View>: View {
-  let title: String
-  let content: Content
-
-  init(_ title: String, @ViewBuilder content: () -> Content) {
-    self.title = title
-    self.content = content()
-  }
-
-  var body: some View {
-    HStack(spacing: 12) {
-      Text(title).foregroundStyle(.secondary).frame(width: 105, alignment: .trailing).accessibilityHidden(true)
-      content
-      Spacer(minLength: 0)
-    }
+      } header: {
+        HStack {
+          Text(workspace.repositories.count.counted("repository", plural: "repositories"))
+          Spacer()
+          TextField("Find", text: $search, prompt: Text("Find")).labelsHidden().textFieldStyle(.roundedBorder).font(.body).frame(width: 160)
+            .accessibilityLabel("Find a repository")
+          Button {
+            isAdding = true
+          } label: {
+            Label("Add", systemImage: "plus")
+          }.font(.body).accessibilityLabel("Add Repositories").accessibilityIdentifier("workspace-settings-add-repositories")
+        }
+      }
+    }.formStyle(.grouped).sheet(isPresented: $isAdding) { AddRepositoriesSheet(model: model, workspace: workspace) }
   }
 }
 
@@ -208,12 +196,13 @@ private struct CommittedField: View {
   }
 
   var body: some View {
-    TextField(title, text: $draft, prompt: Text(prompt)).labelsHidden().textFieldStyle(.roundedBorder).focused($isFocused).onSubmit(save)
-      .onChange(of: isFocused) { _, focused in if !focused { save() } }.onChange(of: text) { _, value in
-        // This also replaces text typed since. The field for a check stands for a position in the list, so after a check is removed, that text
-        // would be saved over the one that took its place.
-        draft = value
-      }.accessibilityLabel(title)
+    TextField(title, text: $draft, prompt: Text(prompt)).focused($isFocused).onSubmit(save).onChange(of: isFocused) { _, focused in
+      if !focused { save() }
+    }.onChange(of: text) { _, value in
+      // This also replaces text typed since. The field for a check stands for a position in the list, so after a check is removed, that text
+      // would be saved over the one that took its place.
+      draft = value
+    }.accessibilityLabel(title)
   }
 
   private func save() {
@@ -229,37 +218,40 @@ private struct BranchTokens: View {
   @State private var name = ""
 
   var body: some View {
-    ForEach(branches, id: \.self) { branch in
-      HStack(spacing: 4) {
-        Text(branch)
-        Button {
-          _ = commit(branches.filter { $0 != branch })
-        } label: {
-          Image(systemName: "xmark").font(.caption2.bold())
-        }.buttonStyle(.plain).accessibilityLabel("Stop protecting \(branch)")
-      }.font(.callout.weight(.medium)).padding(.horizontal, 8).padding(.vertical, 3).background(
-        Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
-    }
-    Button {
-      isAdding = true
-    } label: {
-      Image(systemName: "plus")
-    }.accessibilityLabel("Add protected branch").popover(isPresented: $isAdding, arrowEdge: .bottom) {
-      TextField("Branch name", text: $name).textFieldStyle(.roundedBorder).frame(width: 200).padding(12).onSubmit {
-        let branch = name.trimmingCharacters(in: .whitespaces)
-        guard !branch.isEmpty else { return }
-        let change = branches.contains(branch) ? nil : commit(branches + [branch])
-        Task {
-          guard await change?.value ?? true else { return }
-          name = ""
-          isAdding = false
+    HStack(spacing: 6) {
+      ForEach(branches, id: \.self) { branch in
+        HStack(spacing: 4) {
+          Text(branch)
+          Button {
+            _ = commit(branches.filter { $0 != branch })
+          } label: {
+            Image(systemName: "xmark").font(.caption2.bold())
+          }.buttonStyle(.plain).accessibilityLabel("Stop protecting \(branch)")
+        }.font(.callout.weight(.medium)).foregroundStyle(.primary).padding(.horizontal, 8).padding(.vertical, 3).background(
+          Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
+      }
+      Button {
+        isAdding = true
+      } label: {
+        Image(systemName: "plus")
+      }.accessibilityLabel("Add protected branch").popover(isPresented: $isAdding, arrowEdge: .bottom) {
+        TextField("Branch name", text: $name).textFieldStyle(.roundedBorder).frame(width: 200).padding(12).onSubmit {
+          let branch = name.trimmingCharacters(in: .whitespaces)
+          guard !branch.isEmpty else { return }
+          let change = branches.contains(branch) ? nil : commit(branches + [branch])
+          Task {
+            guard await change?.value ?? true else { return }
+            name = ""
+            isAdding = false
+          }
         }
       }
     }
   }
 }
 
-private struct RepositoryRow: View {
+/// The row of a repository in the form and, when it is expanded, the rows with its settings.
+private struct RepositoryRows: View {
   private enum Source: Hashable { case workspace, own, none }
 
   let model: WorkspaceSettingsModel
@@ -283,83 +275,74 @@ private struct RepositoryRow: View {
   }
 
   var body: some View {
-    VStack(spacing: 0) {
-      Button(action: toggle) {
-        HStack(spacing: 9) {
-          Image(systemName: "chevron.right").font(.caption.bold()).rotationEffect(.degrees(isExpanded ? 90 : 0)).foregroundStyle(.secondary)
-          Text(repository.name).fontWeight(.medium).lineLimit(1)
-          Spacer()
-          Text(summary).font(.callout).foregroundStyle(.secondary).lineLimit(1)
-        }.padding(.horizontal, 12).frame(height: 32).contentShape(Rectangle())
-      }.buttonStyle(.plain).accessibilityLabel(repository.name).accessibilityValue(
-        [isExpanded ? "Expanded" : "Collapsed", summary].joined(separator: ", ")
-      ).contextMenu {
-        let others = model.workspaces.filter { $0.name != workspace.name }
-        if !others.isEmpty {
-          Menu("Move to") {
-            ForEach(others) { other in
-              Button(other.name) { model.perform(.moveRepository(repository.name, from: workspace.name, to: other.name)) }
-            }
-          }.help("Only the entry moves. The folder stays where it is.")
-        }
-        Button("Remove from \(workspace.name)", role: .destructive) {
-          model.perform(.removeRepository(repository.name, from: workspace.name))
-        }
+    Button(action: toggle) {
+      HStack(spacing: 9) {
+        Image(systemName: "chevron.right").font(.caption.bold()).rotationEffect(.degrees(isExpanded ? 90 : 0)).foregroundStyle(.secondary)
+          .frame(width: 12)
+        Text(repository.name).fontWeight(.medium).lineLimit(1)
+        Spacer()
+        Text(summary).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+      }.contentShape(Rectangle())
+    }.buttonStyle(.plain).accessibilityLabel(repository.name).accessibilityValue(
+      [isExpanded ? "Expanded" : "Collapsed", summary].joined(separator: ", ")
+    ).contextMenu {
+      let others = model.workspaces.filter { $0.name != workspace.name }
+      if !others.isEmpty {
+        Menu("Move to") {
+          ForEach(others) { other in
+            Button(other.name) { model.perform(.moveRepository(repository.name, from: workspace.name, to: other.name)) }
+          }
+        }.help("Only the entry moves. The folder stays where it is.")
       }
-      if isExpanded { details.padding(.horizontal, 14).padding(.top, 4).padding(.bottom, 12) }
+      Button("Remove from \(workspace.name)", role: .destructive) {
+        model.perform(.removeRepository(repository.name, from: workspace.name))
+      }
     }
+    // Under the name, which the chevron moves in.
+    if isExpanded { Group { details }.padding(.leading, 21) }
   }
 
-  private var details: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      SettingRow("Remote") {
-        Picker("Remote", selection: remoteSource) {
-          Text("From Workspace").tag(Source.workspace)
-          Text("Its Own").tag(Source.own)
-          Text("None").tag(Source.none)
-        }.labelsHidden().pickerStyle(.segmented).fixedSize()
-        if remoteSource.wrappedValue == .workspace, let remote = workspace.remote(for: repository) {
-          Text(remote).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+  @ViewBuilder private var details: some View {
+    Picker(selection: remoteSource) {
+      Text("From Workspace").tag(Source.workspace)
+      Text("Its Own").tag(Source.own)
+      Text("None").tag(Source.none)
+    } label: {
+      Text("Remote")
+      if remoteSource.wrappedValue == .workspace, let remote = workspace.remote(for: repository) { Text(remote).textSelection(.enabled) }
+    }
+    if remoteSource.wrappedValue == .own { CommittedField("Address", text: ownRemote) { set(.remote($0.isEmpty ? nil : .address($0))) } }
+    Picker(selection: protectedSource) {
+      Text("From Workspace").tag(Source.workspace)
+      Text("Its Own").tag(Source.own)
+    } label: {
+      Text("Protected branches")
+      if repository.protectedBranches == nil { Text(workspace.protectedBranches.joined(separator: ", ")) }
+    }
+    if let branches = repository.protectedBranches {
+      LabeledContent("Branches") { BranchTokens(branches: branches) { set(.protectedBranches($0)) } }
+    }
+    ForEach(Array(repository.checks.enumerated()), id: \.offset) { index, check in
+      HStack {
+        CommittedField("Check", text: check) { value in
+          var checks = repository.checks
+          if value.isEmpty { checks.remove(at: index) } else { checks[index] = value }
+          set(.checks(checks))
         }
+        Button {
+          set(.checks(repository.checks.filter { $0 != check }))
+        } label: {
+          Image(systemName: "minus.circle")
+        }.buttonStyle(.borderless).accessibilityLabel("Remove check \(check)")
       }
-      if remoteSource.wrappedValue == .own {
-        SettingRow("") { CommittedField("Repository remote", text: ownRemote) { set(.remote($0.isEmpty ? nil : .address($0))) } }
+    }
+    if isAddingCheck {
+      CommittedField("New check", text: "", prompt: "make test") { value in
+        let change = set(.checks(repository.checks + [value]))
+        Task { if await change.value { isAddingCheck = false } }
       }
-      SettingRow("Protected") {
-        Picker("Protected branches", selection: protectedSource) {
-          Text("From Workspace").tag(Source.workspace)
-          Text("Its Own").tag(Source.own)
-        }.labelsHidden().pickerStyle(.segmented).fixedSize()
-        if let branches = repository.protectedBranches {
-          BranchTokens(branches: branches) { set(.protectedBranches($0)) }
-        } else {
-          Text(workspace.protectedBranches.joined(separator: ", ")).foregroundStyle(.secondary).lineLimit(1)
-        }
-      }
-      ForEach(Array(repository.checks.enumerated()), id: \.offset) { index, check in
-        SettingRow(index == 0 ? "Checks" : "") {
-          CommittedField("Check", text: check) { value in
-            var checks = repository.checks
-            if value.isEmpty { checks.remove(at: index) } else { checks[index] = value }
-            set(.checks(checks))
-          }
-          Button {
-            set(.checks(repository.checks.filter { $0 != check }))
-          } label: {
-            Image(systemName: "minus.circle")
-          }.buttonStyle(.borderless).accessibilityLabel("Remove check \(check)")
-        }
-      }
-      SettingRow(repository.checks.isEmpty ? "Checks" : "") {
-        if isAddingCheck {
-          CommittedField("New check", text: "", prompt: "make test") { value in
-            let change = set(.checks(repository.checks + [value]))
-            Task { if await change.value { isAddingCheck = false } }
-          }
-        } else {
-          Button("Add a Command") { isAddingCheck = true }
-        }
-      }
+    } else {
+      Button("Add a Check") { isAddingCheck = true }
     }
   }
 

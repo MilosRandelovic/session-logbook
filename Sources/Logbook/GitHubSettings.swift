@@ -53,7 +53,7 @@ package struct GitHubSettings: View {
         }
       }
       if !account.message.isEmpty { Text(account.message).font(.callout) }
-    }.formStyle(.grouped).padding().frame(minWidth: 480).onAppear {
+    }.formStyle(.grouped).onAppear {
       do { account.profiles = try GitHubMCPProfile.mappings(in: preferences) } catch { account.message = error.localizedDescription }
     }.confirmationDialog("Remove the separate token for \(normalizedOwner)?", isPresented: $removing) {
       Button("Remove Token", role: .destructive) {

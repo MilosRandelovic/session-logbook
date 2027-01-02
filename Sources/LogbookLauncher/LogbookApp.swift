@@ -51,7 +51,7 @@ import SwiftUI
           Label("GitHub", systemImage: "arrow.triangle.pull")
         }
         WakeSettingsView(model: messages).tabItem { Label("Session Messaging", systemImage: "bubble.left.and.bubble.right") }
-      }
+      }.frame(width: SettingsPage.size.width, height: SettingsPage.size.height)
     }
   }
 
