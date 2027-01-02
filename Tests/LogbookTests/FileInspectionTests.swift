@@ -160,7 +160,7 @@ final class CodeColoringTests: XCTestCase {
   }
 
   func testAnotherRepositoryIsNotSearchedForTheSameText() async throws {
-    let browser = RepositoryBrowser(reader: RepositoryReader(runtime: fixtureRuntime))
+    let browser = RepositoryBrowser(runtime: briefRuntime, reader: RepositoryReader(runtime: fixtureRuntime))
     let (first, second) = (entry("app"), entry("library"))
     browser.show(app, of: first)
     browser.searchedText = "keys"

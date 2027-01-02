@@ -493,8 +493,8 @@ final class ReviewWindowTests: RepositoryWindowTestCase {
   }
 
   func testStopsTheChecks() async throws {
-    try await setChecks(["echo started; sleep 300", "echo never"])
-    preferences.set([entry("app").id: ["echo started; sleep 300", "echo never"]], forKey: CheckModel.approvalKey)
+    try await setChecks(["echo started; sleep 30", "echo never"])
+    preferences.set([entry("app").id: ["echo started; sleep 30", "echo never"]], forKey: CheckModel.approvalKey)
     show(.checks)
     try await window.press("run-checks")
     try await waitUntil { self.printed(0) == "started\n" }

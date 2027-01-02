@@ -22,19 +22,19 @@ import Observation
   @ObservationIgnored var stored: @Sendable (_ checkout: String) throws -> CheckRun?
   private let reader: RepositoryReader
   private let runner: CheckRunner
-  private let now: @Sendable () -> Date
+  private let runtime: LogbookRuntime
   private let notify: @Sendable (_ message: SessionMessage) throws -> Void
   nonisolated static let approvalKey = "approvedChecks"
 
   init(
-    store: LogbookStore, reader: RepositoryReader, runner: CheckRunner, now: @escaping @Sendable () -> Date,
+    runtime: LogbookRuntime, store: LogbookStore, reader: RepositoryReader, runner: CheckRunner,
     notify: @escaping @Sendable (_ message: SessionMessage) throws -> Void
   ) {
     self.store = store
     stored = { try store.checkRun(in: $0) }
     self.reader = reader
     self.runner = runner
-    self.now = now
+    self.runtime = runtime
     self.notify = notify
   }
 
@@ -85,7 +85,7 @@ import Observation
     guard running.insert(path).inserted else { return nil }
     failure = nil
     runs[path] = CheckRun(
-      checkout: path, head: checkout.status.head, changeCount: checkout.status.changes?.count, startedAt: now(), commands: commands)
+      checkout: path, head: checkout.status.head, changeCount: checkout.status.changes?.count, startedAt: runtime.now(), commands: commands)
     let task = Task {
       if await readSubject(of: path, in: workspaces) {
         await save(path)
@@ -120,9 +120,8 @@ import Observation
       runs[path]?.results[index].outcome = .stopped
       return
     }
-    let (output, clock) = (CheckOutput(), ContinuousClock())
-    let started = clock.now
-    runs[path]?.results[index].startedAt = now()
+    let (output, started) = (CheckOutput(), runtime.monotonicNow())
+    runs[path]?.results[index].startedAt = runtime.now()
     let show = { @MainActor [self] in
       // Long output takes a while to prepare, and this happens several times a second.
       let contents = await Task.detached(priority: .userInitiated) { output.contents }.value
@@ -132,7 +131,7 @@ import Observation
     }
     let reading = Task {
       while true {
-        try await Task.sleep(for: .milliseconds(200))
+        try await runtime.sleep(.milliseconds(200))
         await show()
       }
     }
@@ -147,7 +146,7 @@ import Observation
     // One that was on its way would show less than what follows.
     _ = await reading.result
     await show()
-    let duration = started.duration(to: clock.now)
+    let duration = started.duration(to: runtime.monotonicNow())
     runs[path]?.results[index].seconds = Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
     runs[path]?.results[index].outcome = outcome
   }

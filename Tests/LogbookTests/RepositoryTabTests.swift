@@ -163,7 +163,8 @@ final class SessionActivityTests: XCTestCase {
 
   private func makeTabs() -> OpenedTabs {
     OpenedTabs(
-      reader: RepositoryReader(runtime: fixtureRuntime), writer: RepositoryWriter(runtime: fixtureRuntime), preferences: preferences)
+      runtime: briefRuntime, reader: RepositoryReader(runtime: fixtureRuntime), writer: RepositoryWriter(runtime: fixtureRuntime),
+      preferences: preferences)
   }
   private func names(_ tabs: OpenedTabs, in entries: [RepositoryEntry]) -> [String] { tabs.listed(in: entries).map(\.repository.name) }
 
@@ -223,7 +224,7 @@ final class SessionActivityTests: XCTestCase {
   }
 
   func testWhatIsGoneGivesWayToTheMainCheckout() {
-    let tab = RepositoryTab(id: entries[0].id, reader: RepositoryReader(runtime: fixtureRuntime))
+    let tab = RepositoryTab(id: entries[0].id, runtime: briefRuntime, reader: RepositoryReader(runtime: fixtureRuntime))
     let main = RepositoryTab.Detail.place(.checkout(entries[0].checkouts[1]))
     XCTAssertEqual(tab.detail(in: entries[0]), main)
     XCTAssertEqual(tab.selection(in: entries[0]), .checkout("/work/app"))
@@ -238,7 +239,7 @@ final class SessionActivityTests: XCTestCase {
   }
 
   func testAnotherCheckoutStartsFromItsOwnCommit() {
-    let tab = RepositoryTab(id: entries[0].id, reader: RepositoryReader(runtime: fixtureRuntime))
+    let tab = RepositoryTab(id: entries[0].id, runtime: briefRuntime, reader: RepositoryReader(runtime: fixtureRuntime))
     tab.show(.checkout("/work/app"), in: entries[0])
     tab.browser.pickedRow = "older"
     tab.show(.checkout("/work/app"), in: entries[0])
@@ -277,7 +278,8 @@ final class SessionActivityTests: XCTestCase {
     for count in [2, 40] {
       let preferences = try XCTUnwrap(UserDefaults(suiteName: directory.appendingPathComponent("\(count)").path))
       let tabs = OpenedTabs(
-        reader: RepositoryReader(runtime: fixtureRuntime), writer: RepositoryWriter(runtime: fixtureRuntime), preferences: preferences)
+        runtime: briefRuntime, reader: RepositoryReader(runtime: fixtureRuntime), writer: RepositoryWriter(runtime: fixtureRuntime),
+        preferences: preferences)
       for repository in repositories.prefix(count) { tabs.open(repository) }
       let strip = WindowTabStrip(tabs: tabs, workspaces: [], repositories: repositories, isFullScreen: false, search: {})
       let window = HostedView(strip, width: 900, height: 60)

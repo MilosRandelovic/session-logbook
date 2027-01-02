@@ -61,8 +61,13 @@ package enum LiveDependencies {
     setrlimit(RLIMIT_NOFILE, &limit)
   }
 
-  package static var repositoryReader: RepositoryReader { RepositoryReader(runtime: runtime) }
-  package static var repositoryWriter: RepositoryWriter { RepositoryWriter(runtime: runtime) }
+  @MainActor package static func makeTabs(selection: WindowTab) -> OpenedTabs {
+    let runtime = runtime
+    return OpenedTabs(
+      runtime: runtime, reader: RepositoryReader(runtime: runtime), writer: repositoryWriter, preferences: preferences, selection: selection
+    )
+  }
+  static var repositoryWriter: RepositoryWriter { RepositoryWriter(runtime: runtime) }
 
   @MainActor package static func makeModel() -> LogbookModel {
     let runtime = runtime

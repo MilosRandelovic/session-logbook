@@ -18,7 +18,8 @@ struct DescriptorProcessOptions: Sendable {
   /// How long the reaper sleeps between a look that did not reap the child and its next blocking wait or look, once a
   /// blocking wait has returned. A look is one non-blocking reap attempt under the completion lock.
   var reapRetryInterval: TimeInterval = 0.01
-  /// Sleeps the reaper's thread for the retry interval. Tests replace it to record the intervals without waiting.
+  /// Sleeps the reaper's thread for the retry interval, and what stops a group between two looks at it. Tests replace it to record the
+  /// intervals without waiting.
   var reapRetrySleep: @Sendable (_ interval: TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) }
   var signalEntered: (@Sendable () -> Void)?
   var failureRecorded: (@Sendable (_ error: NSError) -> Void)?
@@ -101,7 +102,7 @@ final class DescriptorProcessState: @unchecked Sendable {
   }
 
   /// Stops everything in the group that the process leads. It has `grace` seconds to clear up, also when the leader itself ends at once.
-  func stopGroup(leader: pid_t, grace: TimeInterval) {
+  func stopGroup(leader: pid_t, grace: TimeInterval, timeSource: () -> ContinuousClock.Instant) {
     // As long as the leader isn’t reaped, no other group can get its number.
     let isOwned = lock.withLock {
       isHeld = completion == nil
@@ -110,10 +111,9 @@ final class DescriptorProcessState: @unchecked Sendable {
     guard isOwned else { return }
     defer { lock.withLock { isHeld = false } }
     _ = options.sendSignal(-leader, SIGTERM)
-    let clock = ContinuousClock()
-    let end = clock.now.advanced(by: .seconds(grace))
+    let end = timeSource().advanced(by: .seconds(grace))
     // Signals can’t be sent to a group of which only the ended leader is left.
-    while options.sendSignal(-leader, 0) == 0, clock.now < end { Thread.sleep(forTimeInterval: 0.02) }
+    while options.sendSignal(-leader, 0) == 0, timeSource() < end { options.reapRetrySleep(0.02) }
     _ = options.sendSignal(-leader, SIGKILL)
   }
 
@@ -217,7 +217,9 @@ final class DescriptorProcess {
   func terminate() { state.signal(SIGTERM, pid: pid) }
   func kill() { state.signal(SIGKILL, pid: pid) }
   /// Only for one that was started as the leader of a group.
-  func stopGroup(grace: TimeInterval) { state.stopGroup(leader: pid, grace: grace) }
+  func stopGroup(grace: TimeInterval, timeSource: () -> ContinuousClock.Instant) {
+    state.stopGroup(leader: pid, grace: grace, timeSource: timeSource)
+  }
 
   static func allocate(_ strings: [String], options: DescriptorProcessOptions, operation: String) throws -> [UnsafeMutablePointer<CChar>?] {
     var pointers: [UnsafeMutablePointer<CChar>?] = []

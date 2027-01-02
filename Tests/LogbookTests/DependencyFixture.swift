@@ -10,6 +10,12 @@ let fixtureRuntime = LogbookRuntime(
     "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LANG": "C", "LC_ALL": "C", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
   ])
 
+/// For what waits a moment before it reads or shows something. Such a moment is soon over, and what stays for a while stays.
+let briefRuntime = LogbookRuntime(
+  now: fixtureRuntime.now, monotonicNow: fixtureRuntime.monotonicNow, wait: fixtureRuntime.wait,
+  sleep: { if $0 < .seconds(1) { try await Task.sleep(for: .milliseconds(5)) } else { try await fixtureSleep($0) } },
+  environment: fixtureRuntime.environment)
+
 func fixtureSleep(_ duration: Duration) async throws {
   let (stream, continuation) = AsyncStream<Void>.makeStream()
   defer { continuation.finish() }

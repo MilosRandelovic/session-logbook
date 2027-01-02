@@ -16,10 +16,7 @@ import SwiftUI
   init() {
     let model = LiveDependencies.makeModel()
     _model = State(initialValue: model)
-    _tabs = State(
-      initialValue: OpenedTabs(
-        reader: LiveDependencies.repositoryReader, writer: LiveDependencies.repositoryWriter, preferences: LiveDependencies.preferences,
-        selection: Self.firstTab))
+    _tabs = State(initialValue: LiveDependencies.makeTabs(selection: Self.firstTab))
     _workspaceSettings = State(initialValue: LiveDependencies.makeWorkspaceSettings { await model.refresh() })
     #if DEBUG
     let environment = ProcessInfo.processInfo.environment

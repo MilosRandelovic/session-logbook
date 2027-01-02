@@ -142,6 +142,7 @@ import Observation
   private var checkouts: [String: Checkout] = [:]
   /// By the workspace.
   private(set) var rounds: [String: Round] = [:]
+  private let runtime: LogbookRuntime
   private let reader: RepositoryReader
   private let writer: RepositoryWriter
   @ObservationIgnored private var nextStep = 0
@@ -154,7 +155,8 @@ import Observation
   /// Called after a change that the rest of the window shows as well.
   @ObservationIgnored var changed: @MainActor () -> Void = {}
 
-  init(reader: RepositoryReader, writer: RepositoryWriter) {
+  init(runtime: LogbookRuntime, reader: RepositoryReader, writer: RepositoryWriter) {
+    self.runtime = runtime
     self.reader = reader
     self.writer = writer
   }
@@ -297,7 +299,9 @@ import Observation
 
   func dismissFailure(in path: String) { self[path].failure = nil }
 
-  func dismiss(_ announcement: Announcement, in path: String) {
+  /// Takes it away again once it was there for a while. ⌘Z still undoes what it says.
+  func dismissLater(_ announcement: Announcement, in path: String) async {
+    guard (try? await runtime.sleep(.seconds(12))) != nil, !Task.isCancelled else { return }
     if self[path].announcement == announcement { self[path].announcement = nil }
   }
 

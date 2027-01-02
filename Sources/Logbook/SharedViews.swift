@@ -50,9 +50,7 @@ struct AnnouncementBar: View {
         .overlay { RoundedRectangle(cornerRadius: 10).stroke(Color(nsColor: .separatorColor)) }.shadow(
           color: .black.opacity(0.14), radius: 10, y: 3
         ).accessibilityElement(children: .contain).accessibilityIdentifier("announcement").task(id: announcement) {
-          // ⌘Z still undoes it after this.
-          try? await Task.sleep(for: .seconds(12))
-          if !Task.isCancelled { editor.dismiss(announcement, in: path) }
+          await editor.dismissLater(announcement, in: path)
         }
     }
   }

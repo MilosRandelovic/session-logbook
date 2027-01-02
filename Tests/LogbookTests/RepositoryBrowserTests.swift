@@ -285,7 +285,7 @@ final class HistoryTableTests: XCTestCase {
     let (model, _) = try await makeRepository()
     let app = try XCTUnwrap(model.repositories.first)
     let work = try XCTUnwrap(app.worktrees.first)
-    let browser = RepositoryBrowser(reader: RepositoryReader(runtime: fixtureRuntime))
+    let browser = RepositoryBrowser(runtime: briefRuntime, reader: RepositoryReader(runtime: fixtureRuntime))
     browser.show(work.id, of: app)
     await browser.loadHistory(of: .checkout(work), in: app, workspaces: model.workspaces)
     await browser.loadBranches(of: app, in: model.workspaces)
@@ -331,7 +331,7 @@ final class HistoryTableTests: XCTestCase {
     try runGit(["checkout", "-q", "main"], at: app)
     await model.rescan()
     let repository = try XCTUnwrap(model.repositories.first)
-    let browser = RepositoryBrowser(reader: RepositoryReader(runtime: fixtureRuntime))
+    let browser = RepositoryBrowser(runtime: briefRuntime, reader: RepositoryReader(runtime: fixtureRuntime))
     await browser.loadBranches(of: repository, in: model.workspaces)
     let side = try XCTUnwrap(browser.branches.latest?.first { $0.name == "side" })
     XCTAssertEqual(side.aheadOfDefault, 1)
@@ -407,7 +407,7 @@ final class HistoryTableTests: XCTestCase {
   }
 
   func testAnotherRepositoryStartsOverAndAnotherCheckoutKeepsTheHistory() {
-    let browser = RepositoryBrowser(reader: RepositoryReader(runtime: fixtureRuntime))
+    let browser = RepositoryBrowser(runtime: briefRuntime, reader: RepositoryReader(runtime: fixtureRuntime))
     let app = repository([checkout("/work/app", branch: "main", head: "m"), checkout("/work/one", branch: "one", head: "o")])
     let other = RepositoryEntry(workspaceID: "personal", path: "/work/other")
     browser.show("/work/app", of: app)

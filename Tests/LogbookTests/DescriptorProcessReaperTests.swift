@@ -184,7 +184,7 @@ final class DescriptorProcessReaperTests: XCTestCase {
     defer { process.kill() }
     let deadline = Date().addingTimeInterval(10)
     while counter.count < 1, Date() < deadline { Thread.sleep(forTimeInterval: 0.01) }
-    process.stopGroup(grace: 5)
+    process.stopGroup(grace: 5) { ContinuousClock().now }
     XCTAssertEqual(looks.withLock { $0 }, [SIGTERM: 1, SIGKILL: 1], "A reaped leader’s number can belong to another group")
     XCTAssertEqual(process.wait(timeout: .now() + 10), .success)
     XCTAssertEqual(try process.terminationStatus(), SIGTERM)

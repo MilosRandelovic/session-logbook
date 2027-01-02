@@ -17,17 +17,22 @@ package enum WindowTab: Hashable {
   /// One that was opened from outside the window, until it is found.
   var folder: URL?
   private(set) var repositories: [RepositoryTab]
+  private let runtime: LogbookRuntime
   private let reader: RepositoryReader
   private let preferences: UserDefaults
   private static let key = "openedRepositories"
 
-  package init(reader: RepositoryReader, writer: RepositoryWriter, preferences: UserDefaults, selection: WindowTab = .repositories) {
+  package init(
+    runtime: LogbookRuntime, reader: RepositoryReader, writer: RepositoryWriter, preferences: UserDefaults,
+    selection: WindowTab = .repositories
+  ) {
+    self.runtime = runtime
     self.reader = reader
     self.preferences = preferences
     self.selection = selection
-    browser = RepositoryBrowser(reader: reader)
-    editor = CheckoutEditor(reader: reader, writer: writer)
-    repositories = (preferences.stringArray(forKey: Self.key) ?? []).map { RepositoryTab(id: $0, reader: reader) }
+    browser = RepositoryBrowser(runtime: runtime, reader: reader)
+    editor = CheckoutEditor(runtime: runtime, reader: reader, writer: writer)
+    repositories = (preferences.stringArray(forKey: Self.key) ?? []).map { RepositoryTab(id: $0, runtime: runtime, reader: reader) }
   }
 
   /// Those that can be shown. A tab whose repository has left the configuration waits for it, because the file can also be edited by hand.
@@ -47,7 +52,7 @@ package enum WindowTab: Hashable {
     if let opened = self.repository(repository.id) {
       tab = opened
     } else {
-      tab = RepositoryTab(id: repository.id, reader: reader)
+      tab = RepositoryTab(id: repository.id, runtime: runtime, reader: reader)
       repositories.append(tab)
       store()
     }
@@ -97,9 +102,9 @@ package enum WindowTab: Hashable {
   private var picked: RepositoryOutline.Item?
   private var lastCheckout: String?
 
-  init(id: String, reader: RepositoryReader) {
+  init(id: String, runtime: LogbookRuntime, reader: RepositoryReader) {
     self.id = id
-    browser = RepositoryBrowser(reader: reader)
+    browser = RepositoryBrowser(runtime: runtime, reader: reader)
   }
 
   func show(_ item: RepositoryOutline.Item, in repository: RepositoryEntry) {

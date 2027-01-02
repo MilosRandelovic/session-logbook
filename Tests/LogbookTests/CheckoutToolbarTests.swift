@@ -342,7 +342,8 @@ final class CheckoutToolsTests: XCTestCase {
     try git("reset", "-q", "--hard", "HEAD~1", at: work)
     try commit("mine\n", to: "mine.txt", "Mine", at: work)
     await model.rescan()
-    let editor = CheckoutEditor(reader: RepositoryReader(runtime: fixtureRuntime), writer: RepositoryWriter(runtime: fixtureRuntime))
+    let editor = CheckoutEditor(
+      runtime: briefRuntime, reader: RepositoryReader(runtime: fixtureRuntime), writer: RepositoryWriter(runtime: fixtureRuntime))
     await editor.perform(.pull, in: work, of: model.workspaces)?.value
     XCTAssertEqual(editor[work].merge, .branch(.init(name: "origin/work", isRemote: true)))
   }

@@ -56,10 +56,12 @@ import Observation
   let compared: ChangesBrowser
 
   private(set) var historyLimit = RepositoryBrowser.historyPage
+  private let runtime: LogbookRuntime
   private let reader: RepositoryReader
   nonisolated static let historyPage = 200
 
-  init(reader: RepositoryReader) {
+  init(runtime: LogbookRuntime, reader: RepositoryReader) {
+    self.runtime = runtime
     self.reader = reader
     picked = ChangesBrowser(reader: reader)
     uncommitted = ChangesBrowser(reader: reader)
@@ -114,7 +116,7 @@ import Observation
   func loadMatches(_ subject: SearchSubject?, of place: RepositoryPlace, in repository: RepositoryEntry, workspaces: [WorkspaceRoot]) async
   {
     guard let subject, let path = repository.readablePath(preferring: place.id) else { return matches.clear() }
-    if matches.subject != subject { try? await Task.sleep(for: .milliseconds(250)) }
+    if matches.subject != subject { try? await runtime.sleep(.milliseconds(250)) }
     guard !Task.isCancelled else { return }
     let (reader, tips) = (reader, repository.historyTips(of: place))
     await matches.load(subject) { try reader.search(subject.query, tips: tips, at: path, in: workspaces, limit: Self.historyPage) }

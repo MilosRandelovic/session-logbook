@@ -159,7 +159,7 @@ final class RemoteWindowTests: RepositoryWindowTestCase {
         usleep(1_000)
       }
     }
-    let editor = CheckoutEditor(reader: RepositoryReader(runtime: fixtureRuntime), writer: writer)
+    let editor = CheckoutEditor(runtime: briefRuntime, reader: RepositoryReader(runtime: fixtureRuntime), writer: writer)
     let path = entry("copy").path
     let clone = editor.clone(app, to: path, of: model.workspaces)
     XCTAssertTrue(editor[path].isWorking)

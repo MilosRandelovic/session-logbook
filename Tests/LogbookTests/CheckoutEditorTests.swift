@@ -14,7 +14,7 @@ import XCTest
 
   override func setUp() async throws {
     try await super.setUp()
-    tabs = OpenedTabs(reader: reader, writer: RepositoryWriter(runtime: fixtureRuntime), preferences: preferences)
+    tabs = OpenedTabs(runtime: briefRuntime, reader: reader, writer: RepositoryWriter(runtime: fixtureRuntime), preferences: preferences)
   }
 
   private func write(_ text: String, to name: String) throws { try Data(text.utf8).write(to: URL(fileURLWithPath: work + "/" + name)) }

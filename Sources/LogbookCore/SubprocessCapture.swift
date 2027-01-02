@@ -234,7 +234,7 @@ public struct SubprocessCapture: Sendable {
     func stopAndJoinReaders() -> NSError? {
       if isGroup {
         // Its output is read until then, because a program that can’t print waits.
-        process.stopGroup(grace: Self.groupGrace)
+        process.stopGroup(grace: Self.groupGrace, timeSource: timeSource)
         cancellation.cancel()
         _ = process.wait(timeout: .now() + Self.groupGrace)
       } else {

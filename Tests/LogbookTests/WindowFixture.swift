@@ -10,8 +10,8 @@ import XCTest
   ContentView(
     model: model, preferences: preferences,
     tabs: OpenedTabs(
-      reader: RepositoryReader(runtime: fixtureRuntime), writer: RepositoryWriter(runtime: fixtureRuntime), preferences: preferences,
-      selection: .activity))
+      runtime: briefRuntime, reader: RepositoryReader(runtime: fixtureRuntime), writer: RepositoryWriter(runtime: fixtureRuntime),
+      preferences: preferences, selection: .activity))
 }
 
 @MainActor func activityView(model: LogbookModel, preferences: UserDefaults) -> ActivityView {
@@ -316,7 +316,7 @@ import XCTest
     queueCodex: @escaping @Sendable (_ sessionID: String, _ notice: String) throws -> Bool = { _, _ in false }
   ) -> LogbookModel {
     LogbookModel(
-      runtime: fixtureRuntime, store: store, discovery: discovery, harnessActivityDiscovery: FixtureEmptyHarnessDiscovery(),
+      runtime: briefRuntime, store: store, discovery: discovery, harnessActivityDiscovery: FixtureEmptyHarnessDiscovery(),
       queueCodex: queueCodex)
   }
 
@@ -328,7 +328,7 @@ import XCTest
 
   /// Afterwards the window refreshes the model itself, so a test makes its changes before.
   func open(reader: RepositoryReader = RepositoryReader(runtime: fixtureRuntime), styleMask: NSWindow.StyleMask = [.borderless]) {
-    tabs = OpenedTabs(reader: reader, writer: RepositoryWriter(runtime: fixtureRuntime), preferences: preferences)
+    tabs = OpenedTabs(runtime: briefRuntime, reader: reader, writer: RepositoryWriter(runtime: fixtureRuntime), preferences: preferences)
     window = HostedView(ContentView(model: model, preferences: preferences, tabs: tabs), styleMask: styleMask)
   }
 }
