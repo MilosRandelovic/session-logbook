@@ -878,20 +878,69 @@ final class RepositorySyncTests: XCTestCase {
     XCTAssertEqual(text("file"), "by hand\n")
   }
 
-  func testAFileStaysWhereChoosingASideFails() throws {
-    try fixture.write("base\n", to: "file")
-    try fixture.commit("Base")
-    try git("checkout", "--quiet", "-b", "side")
-    try fixture.write("theirs\n", to: "file")
-    try fixture.commit("Theirs")
-    try git("checkout", "--quiet", "main")
-    try fixture.write("ours\n", to: "file")
-    try fixture.commit("Ours")
-    guard case .conflicts = try merge("side") else { return XCTFail("It has to conflict") }
-    try fixture.write("half solved\n", to: "file")
-    try fixture.write("", to: ".git/index.lock")
-    assertRefuses("Another program is changing", try writer.choose(.ours, for: file("file"), at: place.path, in: place.workspaces))
-    XCTAssertEqual(text("file"), "half solved\n")
+  func testAFileStaysAsItIsWhileAnotherProgramHasTheIndex() throws {
+    try makeConflict()
+    XCTAssertEqual(try merge("side"), .conflicts)
+    let lock = fixture.repository.appendingPathComponent(".git/index.lock")
+    let solve = { [self] in
+      try writer.solve(parts("file")[0], with: .ours, in: file("file"), at: self.place.path, in: self.place.workspaces)
+    }
+    let choose = { [self] in try writer.choose(.ours, for: file("file"), at: self.place.path, in: self.place.workspaces) }
+    _ = try solve()
+    try fixture.write("by hand\n" + XCTUnwrap(text("file")), to: "file")
+    let edited = text("file")
+    for change in [solve, choose] {
+      try fixture.write("", to: ".git/index.lock")
+      assertRefuses("Another program is changing", try change())
+      XCTAssertEqual(text("file"), edited)
+      try FileManager.default.removeItem(at: lock)
+      let step = try change()
+      let solved = text("file")
+      try fixture.write("", to: ".git/index.lock")
+      assertRefuses("Another program is changing", try undo(step))
+      XCTAssertEqual(text("file"), solved)
+      try FileManager.default.removeItem(at: lock)
+      try undo(step)
+      XCTAssertEqual(text("file"), edited)
+      XCTAssertEqual(try status(), ["UU file", "A  new"])
+    }
+  }
+
+  func testAFileThatCannotGoBackIsNamedWithItsFolder() throws {
+    try makeConflict()
+    XCTAssertEqual(try merge("side"), .conflicts)
+    let folder = fixture.repository
+    let writer = writer.answering { arguments in
+      guard arguments.contains("--ours") else { return nil }
+      // A folder that somebody puts there can’t be replaced with a file.
+      try? FileManager.default.createDirectory(at: folder.appendingPathComponent("file/inside"), withIntermediateDirectories: true)
+      return 1
+    }
+    XCTAssertThrowsError(try writer.choose(.ours, for: file("file"), at: place.path, in: place.workspaces)) { error in
+      let text = error.localizedDescription
+      XCTAssertTrue(text.contains("told to fail") && text.contains("file couldn’t be put back. It is in "), text)
+      XCTAssertTrue(text.contains(folder.lastPathComponent + "/.git/logbook-discarded/"), text)
+    }
+  }
+
+  func testAConflictInARepositoryInsideIsLeftToGit() throws {
+    let inner = fixture.repository.appendingPathComponent("inner")
+    try fixtureGit(["init", "--quiet", "--initial-branch=main", inner.path], at: fixture.repository)
+    for (name, value) in [("user.name", "Test"), ("user.email", "test@example.com")] { try git("config", name, value, at: inner) }
+    let commit = { [self] (name: String) in
+      try git("commit", "--quiet", "--allow-empty", "-m", name, at: inner)
+      try fixture.commit(name)
+    }
+    try commit("Before")
+    try git("branch", "side")
+    try commit("Main")
+    try git("switch", "--quiet", "side")
+    try git("reset", "--quiet", "--hard", "HEAD~1", at: inner)
+    try commit("Side")
+    try git("switch", "--quiet", "main")
+    XCTAssertEqual(try merge("side"), .conflicts)
+    assertRefuses("is a repository of its own", try writer.choose(.ours, for: file("inner"), at: place.path, in: place.workspaces))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: inner.appendingPathComponent(".git").path))
   }
 
   func testAWholeFileIsChosenWhereLinesCannotBe() throws {

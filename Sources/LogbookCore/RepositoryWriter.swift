@@ -155,10 +155,7 @@ public struct RepositoryWriter: Sendable {
         if !replaced.isEmpty {
           try git(["checkout-index", "--force", "--index", "-z", "--stdin"], input: Self.list(replaced), at: directory)
         }
-      } catch {
-        for file in taken.reversed() { try? store.putBack(file.path, replacing: file.isReplaced) }
-        throw error
-      }
+      } catch { throw store.putBack(taken.reversed().map { ($0.path, $0.isReplaced) }, after: error) }
       for file in held where !file.isReplaced { directory.removeEmptyDirectories(above: file.path) }
       return UndoableChange(.files(held, folder: store.name))
     }
@@ -346,7 +343,9 @@ public struct RepositoryWriter: Sendable {
     _ = try? git(["add", "--intent-to-add", "--force"] + Self.pathsFromInput, input: list, at: directory)
   }
 
-  func putBack(_ files: [HeldFile], from folder: String, in directory: OwnedDirectory) throws {
+  /// Takes what is staged back as well, before any file moves, because another program can have the index right now.
+  func putBack(_ files: [HeldFile], from folder: String, reverting changes: [IndexEntries.Change] = [], in directory: OwnedDirectory) throws
+  {
     let (index, changed) = (try index(at: directory), try changedFiles(at: directory))
     for file in files {
       let isAsLeft =
@@ -355,6 +354,7 @@ public struct RepositoryWriter: Sendable {
       guard isAsLeft else { throw LogbookError.invalid("\(file.path) has changed since, so this can’t be undone.") }
     }
     let store = DiscardedFiles(checkout: directory, gitDirectory: try reader.gitDirectory(of: directory), name: folder)
+    try revert(changes, in: directory)
     for file in files {
       if file.wasThere {
         try store.putBack(file.path, replacing: file.isReplaced)

@@ -55,6 +55,15 @@ struct DiscardedFiles {
     try gitDirectory.child(named: Self.folderName).child(named: name).moveItem(at: path, to: checkout, replacing: replacing)
   }
 
+  /// Puts files back after something failed, and returns what to say about it. One that can’t go back is still in this folder.
+  func putBack(_ files: [(path: String, replacing: Bool)], after error: any Error) -> any Error {
+    let held = files.filter { file in (try? putBack(file.path, replacing: file.replacing)) == nil }.map(\.path)
+    guard let first = held.first else { return error }
+    let folder = gitDirectory.url.appendingPathComponent(Self.folderName).appendingPathComponent(name).path
+    let what = held.count == 1 ? "\(first) couldn’t be put back. It is" : "\(first) and other files couldn’t be put back. They are"
+    return LogbookError.invalid("\(error.localizedDescription) \(what) in \(folder).")
+  }
+
   func remove() {
     guard let folder = try? gitDirectory.child(named: Self.folderName) else { return }
     try? FileManager.default.removeItem(at: folder.url.appendingPathComponent(name))

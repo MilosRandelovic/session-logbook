@@ -7,6 +7,9 @@ struct IndexEntries: Equatable {
     let text: Data
     /// Git lists a file that it was only told about, with `git add --intent-to-add`, as an empty one.
     let isOnlyNamed: Bool
+
+    /// It stands for a commit of a repository inside this one.
+    var isRepository: Bool { text.starts(with: Data("160000 ".utf8)) }
   }
 
   struct Change: Equatable, Sendable {

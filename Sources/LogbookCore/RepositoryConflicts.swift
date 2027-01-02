@@ -226,7 +226,10 @@ extension RepositoryWriter {
       try directory.replaceContents(at: file.path, with: after)
       guard text.parts.count == 1 else { return UndoableChange(.solved(.init(path: file.path, before: before, after: after, index: []))) }
       let entries = try self.index(at: directory)
-      try git(["add", "--", file.path], at: directory)
+      do { try git(["add", "--", file.path], at: directory) } catch {
+        try directory.replaceContents(at: file.path, with: before)
+        throw error
+      }
       let changes = entries.changes(to: try self.index(at: directory))
       return UndoableChange(.solved(.init(path: file.path, before: before, after: after, index: changes)))
     }
@@ -259,8 +262,11 @@ extension RepositoryWriter {
     -> UndoableChange
   {
     try write(path, in: workspaces) { directory in
-      // It can also be a folder by now, or have been edited into something that is neither side.
       let (hasOurs, hasTheirs) = try reader.sides(of: file, at: directory)
+      guard try !index(at: directory)[file.path].contains(where: \.isRepository) else {
+        throw LogbookError.invalid("\(file.path) is a repository of its own. Check out the commit you want there, and stage it with Git.")
+      }
+      // It can also be a folder by now, or have been edited into something that is neither side.
       let before = try index(at: directory)
       let wasThere = try directory.information(at: file.path) != nil
       let store = DiscardedFiles(checkout: directory, gitDirectory: try reader.gitDirectory(of: directory), startingAt: now())
@@ -272,10 +278,7 @@ extension RepositoryWriter {
         } else {
           try git(["update-index", "--force-remove", "--", file.path], at: directory)
         }
-      } catch {
-        if wasThere { try? store.putBack(file.path, replacing: true) }
-        throw error
-      }
+      } catch { throw store.putBack(wasThere ? [(file.path, true)] : [], after: error) }
       let after = try index(at: directory)
       let held = HeldFile(path: file.path, wasThere: wasThere, staged: after[file.path])
       return UndoableChange(.chosen(held, folder: store.name, before.changes(to: after)))
@@ -287,13 +290,13 @@ extension RepositoryWriter {
     guard try directory.contents(at: change.path, limit: change.after.count) == change.after else {
       throw LogbookError.invalid("\(change.path) has changed since, so this can’t be undone.")
     }
-    try directory.replaceContents(at: change.path, with: change.before)
+    // Another program can have the index right now, so the file only changes once Git is done.
     try revert(change.index, in: directory)
+    try directory.replaceContents(at: change.path, with: change.before)
   }
 
   func unchoose(_ file: HeldFile, from folder: String, _ changes: [IndexEntries.Change], in directory: OwnedDirectory) throws {
     try refuseChanges(since: changes, in: directory)
-    try putBack([file], from: folder, in: directory)
-    try revert(changes, in: directory)
+    try putBack([file], from: folder, reverting: changes, in: directory)
   }
 }
