@@ -405,6 +405,27 @@ import XCTest
     XCTAssertEqual(model.repositories.first?.worktrees.first?.status.changes?.count, 2)
   }
 
+  func testWorktreesThatWereCleanedUpDuringAScanAreGoneAfterIt() async throws {
+    let done = root.appendingPathComponent("done").path
+    try runGit(["worktree", "add", "-q", "-b", "done", done], at: URL(fileURLWithPath: app))
+    let discovery = HeldDiscovery()
+    let model = makeModel(discovery: discovery)
+    await model.refresh()
+    XCTAssertEqual(model.repositories.first?.worktrees.count, 2)
+    model.showCleanup(.entry(repository: app, branch: "done", worktreePath: path("done")))
+    try await waitUntil { !model.isPreparingCleanup && !model.isCheckingCleanupMerges }
+    await discovery.hold()
+    let scan = Task { await model.rescan() }
+    try await waitUntil { await discovery.isWaiting }
+    model.executeCleanup(ids: Set(model.cleanupCandidates.map(\.id)))
+    try await waitUntil { !model.isExecutingCleanup }
+    XCTAssertEqual(model.cleanupResults.map(\.succeeded), [true, true], "\(model.cleanupResults)")
+    await discovery.release()
+    await scan.value
+    XCTAssertEqual(model.repositories.first?.worktrees.map(\.id), [work])
+    await model.cancelActions()
+  }
+
   // MARK: The window
 
   private func openFileStatus() async throws {

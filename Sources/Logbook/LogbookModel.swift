@@ -742,7 +742,8 @@ struct CleanupPresentation: Identifiable {
         cleanupCandidates = []
         isExecutingCleanup = false
         reviewRevision += 1
-        await rescan()
+        // One that is under way can have read the worktrees while they were still there.
+        if isDiscovering { rescanAfterChange() } else { await rescan() }
       } catch is CancellationError {} catch { if !Task.isCancelled { cleanupError = error.localizedDescription } }
     }
   }
