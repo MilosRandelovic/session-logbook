@@ -203,7 +203,7 @@ final class MCPServerTests: XCTestCase {
       restricted.filter { $0.key.hasPrefix("GIT_") },
       [
         "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_SYSTEM": "/dev/null", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_OPTIONAL_LOCKS": "0",
-        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1",
       ])
   }
 
@@ -421,6 +421,17 @@ final class MCPServerTests: XCTestCase {
     XCTAssertEqual((textPayload["entries"] as? [[String: Any]])?.first?["id"] as? String, claim.id)
   }
 
+  /// Git runs a filter whenever it has to compare a file, and a file that was touched is always compared.
+  private func runWithEachStatus(_ filter: URL, in repository: URL) throws {
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: filter.path)
+    try runGit(["config", "filter.probe.clean", "'\(filter.path)'"], at: repository)
+    let information = repository.appendingPathComponent(".git/info")
+    try FileManager.default.createDirectory(at: information, withIntermediateDirectories: true)
+    try Data("README.md filter=probe\n".utf8).write(to: information.appendingPathComponent("attributes"))
+    try FileManager.default.setAttributes(
+      [.modificationDate: Date(timeIntervalSince1970: 1_000)], ofItemAtPath: repository.appendingPathComponent("README.md").path)
+  }
+
   func testListWorkInvalidatesScanWhenWorkspaceChangesDuringGitInspection() throws {
     for changeAlias in [false, true] {
       let directory = try makeTemporaryDirectory(prefix: "MCPWorkspaceChange")
@@ -434,7 +445,7 @@ final class MCPServerTests: XCTestCase {
       try FileManager.default.createDirectory(at: second, withIntermediateDirectories: true)
       let ready = directory.appendingPathComponent("ready")
       let release = directory.appendingPathComponent("release")
-      let hook = directory.appendingPathComponent("fsmonitor.sh")
+      let filter = directory.appendingPathComponent("filter.sh")
       let script = """
         #!/bin/sh
         touch '\(ready.path)'
@@ -443,10 +454,9 @@ final class MCPServerTests: XCTestCase {
           sleep 0.01
           count=$((count + 1))
         done
-        printf '/\\n'
+        cat
         """
-      try script.write(to: hook, atomically: true, encoding: .utf8)
-      try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: hook.path)
+      try script.write(to: filter, atomically: true, encoding: .utf8)
       let databaseURL = directory.appendingPathComponent("logbook.sqlite3")
       let clock = TestDateProvider(Date(timeIntervalSince1970: 2_000_000_000))
       let store = LogbookStore(runtime: fixtureRuntime.replacingNow(clock.callAsFunction), databaseURL: databaseURL)
@@ -471,7 +481,7 @@ final class MCPServerTests: XCTestCase {
           evaluatedAt: fixtureRuntime.now()
         ).first?.observedActivityAt)
       try store.writeFixtureConfiguration()
-      try runGit(["config", "core.fsmonitor", hook.path], at: repository)
+      try runWithEachStatus(filter, in: repository)
       let arguments: [String: Any] = changeAlias ? ["repositoryPath": alias.appendingPathComponent("repo").path] : [:]
       let requestData = Data(
         (try jsonLine(request(id: 1, method: "tools/call", params: ["name": "list_work", "arguments": arguments])) + "\n").utf8)
@@ -483,7 +493,7 @@ final class MCPServerTests: XCTestCase {
           let deadline = nativeClock.now.advanced(by: .seconds(3))
           while !FileManager.default.fileExists(atPath: ready.path) && nativeClock.now < deadline { Thread.sleep(forTimeInterval: 0.01) }
           guard FileManager.default.fileExists(atPath: ready.path) else {
-            throw NSError(domain: "MCPServerTests", code: 1, userInfo: [NSLocalizedDescriptionKey: "Git fsmonitor did not pause discovery"])
+            throw NSError(domain: "MCPServerTests", code: 1, userInfo: [NSLocalizedDescriptionKey: "The filter did not pause discovery"])
           }
           let otherStore = LogbookStore(runtime: fixtureRuntime.replacingNow(clock.callAsFunction), databaseURL: databaseURL)
           if changeAlias { _ = try otherStore.addWorkspace(path: alias.path) } else { _ = try otherStore.addWorkspace(path: second.path) }
@@ -868,11 +878,10 @@ final class MCPServerTests: XCTestCase {
     let repository = directory.appendingPathComponent("workspace/repo")
     try initializeRepository(at: repository)
     try Data("dirty\n".utf8).write(to: repository.appendingPathComponent("dirty.txt"))
-    let probe = directory.appendingPathComponent("fsmonitor-probe")
-    let hook = directory.appendingPathComponent("fsmonitor.sh")
-    try Data("#!/bin/sh\nprintf 'scan\\n' >> '\(probe.path)'\nprintf '/\\n'\n".utf8).write(to: hook)
-    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: hook.path)
-    try runGit(["config", "core.fsmonitor", hook.path], at: repository)
+    let probe = directory.appendingPathComponent("probe")
+    let filter = directory.appendingPathComponent("filter.sh")
+    try Data("#!/bin/sh\nprintf 'scan\\n' >> '\(probe.path)'\ncat\n".utf8).write(to: filter)
+    try runWithEachStatus(filter, in: repository)
     let databaseURL = directory.appendingPathComponent("logbook.sqlite3")
     let store = LogbookStore(runtime: fixtureRuntime, databaseURL: databaseURL)
     _ = try store.addWorkspace(path: repository.deletingLastPathComponent().path)
@@ -997,7 +1006,7 @@ final class MCPServerTests: XCTestCase {
     let workspace = directory.appendingPathComponent("workspace", isDirectory: true)
     let repository = workspace.appendingPathComponent("repo", isDirectory: true)
     let externalAlias = directory.appendingPathComponent("external-alias")
-    try FileManager.default.createDirectory(at: repository, withIntermediateDirectories: true)
+    try initializeRepository(at: repository)
     try FileManager.default.createSymbolicLink(at: externalAlias, withDestinationURL: repository)
     let databaseURL = directory.appendingPathComponent("logbook.sqlite3")
     let store = LogbookStore(runtime: fixtureRuntime, databaseURL: databaseURL)
