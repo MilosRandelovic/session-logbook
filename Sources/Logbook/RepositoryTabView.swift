@@ -72,7 +72,7 @@ struct RepositoryTabView: View {
     -> some View
   {
     if let checkout = tab.checkout(in: repository) {
-      content { editor.request($0, in: checkout.id, of: model.workspaces) }.disabled(editor[checkout.id].isWorking)
+      content { editor.request($0, protection: nil, in: checkout.id, of: model.workspaces) }.disabled(editor[checkout.id].isWorking)
     }
   }
 

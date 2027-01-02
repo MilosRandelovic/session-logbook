@@ -875,18 +875,22 @@ struct CleanupPresentation: Identifiable {
 
   /// Nil for a branch that isn’t protected.
   func protection(of branch: String?, in repository: RepositoryEntry) -> BranchProtection? {
+    protection(of: branch, ofRepositoryAt: repository.path)
+  }
+
+  private func protection(of branch: String?, ofRepositoryAt path: String) -> BranchProtection? {
     guard let branch else { return nil }
-    guard configured != nil else { return .unknown(branch) }
-    return settings(of: repository).isProtected(branch) ? .protected(branch) : nil
+    guard let configured else { return .unknown(branch) }
+    return configured.isProtected(branch, ofRepositoryAt: path, in: workspaces) ? .protected(branch) : nil
   }
 
   /// Clean Up knows the default branch by itself, and the others only from the configuration.
   private func protecting(_ candidates: [LocalCleanupCandidate]) -> [LocalCleanupCandidate] {
     candidates.map { candidate in
-      let repository = repositories.first { canonicalWorkspacePath($0.path) == canonicalWorkspacePath(candidate.repositoryPath) }
-      guard candidate.kind == .branch, let repository, let protection = protection(of: candidate.branch, in: repository) else {
-        return candidate
-      }
+      guard candidate.kind == .branch else { return candidate }
+      let path = canonicalWorkspacePath(candidate.repositoryPath)
+      let listed = repositories.first { canonicalWorkspacePath($0.path) == path }
+      guard let protection = protection(of: candidate.branch, ofRepositoryAt: listed?.path ?? path) else { return candidate }
       return candidate.blocked(protection.reason)
     }
   }

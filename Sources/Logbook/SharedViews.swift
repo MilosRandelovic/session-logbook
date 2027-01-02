@@ -42,7 +42,7 @@ struct AnnouncementBar: View {
           }.disabled(editor[path].isWorking).accessibilityLabel("Undo").accessibilityIdentifier("undo")
         }
         if let left = announcement.tagOnlyHere, left.others == 0 {
-          Button("Push Tag…") { editor.request(.pushTag(left.tag, to: left.remote), in: path, of: workspaces) }.disabled(
+          Button("Push Tag…") { editor.request(.pushTag(left.tag, to: left.remote), protection: nil, in: path, of: workspaces) }.disabled(
             editor[path].isWorking
           ).accessibilityIdentifier("push-tag-left")
         }

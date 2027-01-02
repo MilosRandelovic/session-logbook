@@ -423,7 +423,7 @@ final class CheckoutToolsTests: XCTestCase {
     XCTAssertEqual(try git("status", "--porcelain", at: work), "")
   }
 
-  func testAProtectedBranchIsAskedAboutAndKept() async throws {
+  private func protectBothBranches() async throws {
     let workspace = try XCTUnwrap(model.workspaces.first)
     let text = """
       version: 1
@@ -437,6 +437,22 @@ final class CheckoutToolsTests: XCTestCase {
       """
     try Data(text.utf8).write(to: store.fixtureConfiguration.fileURL)
     await model.refresh()
+  }
+
+  func testCommittingOnAProtectedBranchIsAskedAbout() async throws {
+    try await protectBothBranches()
+    try git("add", "notes.txt", at: work)
+    let head = try git("rev-parse", "HEAD", at: work)
+    try await show(work, .changes)
+    editor[work].message = "Notes"
+    try await waitUntil { self.window.isEnabled("commit") }
+    try await window.press("commit")
+    try await waitUntil { self.editor[self.work].confirmation?.question.title == "work is protected in config.yml." }
+    XCTAssertEqual(try git("rev-parse", "HEAD", at: work), head)
+  }
+
+  func testAProtectedBranchIsAskedAboutAndKept() async throws {
+    try await protectBothBranches()
     let repository = try XCTUnwrap(model.repositories.first { $0.path == app })
     XCTAssertEqual(model.settings(of: repository).protectedBranches, ["main", "work"])
     try commit("more\n", to: "more.txt", "More", at: app)

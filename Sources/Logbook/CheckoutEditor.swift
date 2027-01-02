@@ -165,14 +165,14 @@ import Observation
   }
 
   /// Commits what is staged with the message that was written. `branch` is the one that the user sees.
-  @discardableResult func commit(on branch: String?, protection: BranchProtection? = nil, in path: String, of workspaces: [WorkspaceRoot])
+  @discardableResult func commit(on branch: String?, protection: BranchProtection?, in path: String, of workspaces: [WorkspaceRoot])
     -> Task<Void, Never>?
   { request(.commit(self[path].message, amending: self[path].amended, on: branch), protection: protection, in: path, of: workspaces) }
 
   /// Does it, unless it is something to ask about first. `protection` is the one of the branch that is checked out.
-  @discardableResult func request(
-    _ action: CheckoutAction, protection: BranchProtection? = nil, in path: String, of workspaces: [WorkspaceRoot]
-  ) -> Task<Void, Never>? {
+  @discardableResult func request(_ action: CheckoutAction, protection: BranchProtection?, in path: String, of workspaces: [WorkspaceRoot])
+    -> Task<Void, Never>?
+  {
     guard let question = action.question(about: protection) else { return perform(action, in: path, of: workspaces) }
     self[path].confirmation = Confirmation(action: action, question: question)
     return nil

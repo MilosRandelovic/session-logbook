@@ -91,9 +91,16 @@ public struct LogbookConfiguration: Equatable, Sendable {
 
     public init() {}
 
-    public func isProtected(_ branch: String?) -> Bool {
-      branch.map { branch in protectedBranches.contains { ActivityReconciler.sameIdentity($0, as: branch) } } ?? false
+  }
+
+  /// Several workspaces can list a repository, and one that protects the branch is enough. In a repository that isn’t listed, the defaults of
+  /// the workspaces that it is in count.
+  public func isProtected(_ branch: String, ofRepositoryAt path: String, in roots: [WorkspaceRoot]) -> Bool {
+    let listed = roots.map { settings(ofRepositoryAt: path, in: $0) }.filter { $0.workspace != nil }.map(\.protectedBranches)
+    let containing = roots.filter { path.utf8.starts(with: ($0.path + "/").utf8) }.compactMap { root in
+      workspaces.first { $0.name == root.name }?.protectedBranches
     }
+    return (listed.isEmpty ? containing : listed).joined().contains { ActivityReconciler.sameIdentity($0, as: branch) }
   }
 
   /// By the paths of the repositories. Those for which nothing is written down are left out.

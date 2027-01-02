@@ -73,7 +73,7 @@ final class ConfigurationTests: XCTestCase {
     let other = WorkspaceRoot(id: "2", path: "/home/a", name: "b", addedAt: Date(timeIntervalSince1970: 0))
     let first = configuration.settings(ofRepositoryAt: "/home/a/x/y", in: root)
     XCTAssertEqual([first.workspace, first.remote, first.worktrees], ["a", "h:x/y", "trees"])
-    XCTAssertEqual(["main", "release", "work", nil].map(first.isProtected), [true, true, false, false])
+    XCTAssertEqual(first.protectedBranches, ["main", "release"])
     let second = configuration.settings(ofRepositoryAt: "/home/a/z", in: root)
     XCTAssertEqual(second.protectedBranches, ["trunk"])
     XCTAssertEqual(second.checks, ["make test"])
@@ -81,6 +81,24 @@ final class ConfigurationTests: XCTestCase {
     for (path, root) in [("/home/a/unlisted", root), ("/home/a/z", other), ("/home/a/z", nil)] {
       XCTAssertEqual(configuration.settings(ofRepositoryAt: path, in: root), .init())
     }
+  }
+
+  func testABranchIsProtectedByAnyWorkspaceThatListsItsRepository() {
+    let configuration = LogbookConfiguration(workspaces: [
+      .init(name: "all", root: "~/a", protectedBranches: ["develop"], repositories: [.init(name: "b/app"), .init(name: "other")]),
+      .init(name: "inner", root: "~/a/b", protectedBranches: ["main"], repositories: [.init(name: "app"), .init(name: "alone")]),
+    ])
+    let roots = [("all", "/home/a"), ("inner", "/home/a/b")].map { name, path in
+      WorkspaceRoot(id: name, path: path, name: name, addedAt: Date(timeIntervalSince1970: 0))
+    }
+    let isProtected = { (path: String) in
+      ["develop", "main", "work"].filter { configuration.isProtected($0, ofRepositoryAt: path, in: roots) }
+    }
+    XCTAssertEqual(isProtected("/home/a/b/app"), ["develop", "main"])
+    XCTAssertEqual(isProtected("/home/a/other"), ["develop"])
+    XCTAssertEqual(isProtected("/home/a/b/alone"), ["main"], "Only the workspace that lists it counts")
+    XCTAssertEqual(isProtected("/home/a/b/unlisted"), ["develop", "main"], "It has the defaults of the workspaces it is in")
+    XCTAssertEqual(isProtected("/home/elsewhere"), [])
   }
 
   func testSaysWhichRemoteEachRepositoryShouldHave() {

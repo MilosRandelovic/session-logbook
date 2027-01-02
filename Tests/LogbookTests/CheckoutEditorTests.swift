@@ -28,7 +28,7 @@ import XCTest
       String.init)
   }
   private func perform(_ action: CheckoutAction) async { await editor.perform(action, in: work, of: model.workspaces)?.value }
-  private func commit() async { await editor.commit(on: "work", in: work, of: model.workspaces)?.value }
+  private func commit() async { await editor.commit(on: "work", protection: nil, in: work, of: model.workspaces)?.value }
   private func amend() async throws {
     await editor.amend(try XCTUnwrap(model.repositories.first?.worktrees.first?.status.head), in: work, of: model.workspaces)?.value
   }
@@ -171,7 +171,7 @@ import XCTest
   func testTheNextMessageCanBeBegunDuringACommit() async throws {
     await perform(.stage([try file("notes.txt")]))
     editor[work].message = "This one"
-    let commit = editor.commit(on: "work", in: work, of: model.workspaces)
+    let commit = editor.commit(on: "work", protection: nil, in: work, of: model.workspaces)
     editor[work].message = "The next one"
     await commit?.value
     XCTAssertEqual(editor[work].message, "The next one")
@@ -250,7 +250,7 @@ import XCTest
     await perform(.stage([ChangedFile(path: "README.md", kind: .modified)]))
     XCTAssertTrue(undoManager.canUndo)
     editor[work].message = "Merge"
-    await editor.commit(on: "side", in: work, of: model.workspaces)?.value
+    await editor.commit(on: "side", protection: nil, in: work, of: model.workspaces)?.value
     XCTAssertEqual(editor[work].announcement, .init(text: "Committed “Merge”", step: nil))
     XCTAssertEqual(editor[work].steps, [])
     XCTAssertFalse(undoManager.canUndo)
@@ -259,7 +259,7 @@ import XCTest
   func testOneThingIsDoneAtATime() async throws {
     let first = editor.perform(.stage([try file("notes.txt")]), in: work, of: model.workspaces)
     XCTAssertTrue(editor[work].isWorking)
-    XCTAssertNil(editor.commit(on: "work", in: work, of: model.workspaces))
+    XCTAssertNil(editor.commit(on: "work", protection: nil, in: work, of: model.workspaces))
     await first?.value
     XCTAssertFalse(editor[work].isWorking)
   }

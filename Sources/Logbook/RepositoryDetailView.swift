@@ -133,7 +133,7 @@ struct PlaceView: View {
       if let upstream = repository.upstream(of: place), upstream.behind > 0 { newerCommits(upstream) }
       if let contents, let unfinished = contents.unfinished, let checkout = place.checkout {
         UnfinishedBar(unfinished: unfinished, conflictCount: contents.conflictCount, isBusy: editor[checkout.id].isWorking) {
-          editor.request(.cancel(unfinished), in: checkout.id, of: model.workspaces)
+          editor.request(.cancel(unfinished), protection: nil, in: checkout.id, of: model.workspaces)
         }
       }
       if shown == .comparison {
