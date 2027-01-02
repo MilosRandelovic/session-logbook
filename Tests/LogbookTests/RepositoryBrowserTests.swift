@@ -99,6 +99,15 @@ final class CommitGraphTests: XCTestCase {
 final class HistoryTableTests: XCTestCase {
   private let main = Commit.Reference(kind: .branch, name: "main")
 
+  func testACommitShowsAFewOfItsNamesWithTheBranchesFirst() {
+    let tags = ["v3", "v2", "v1"].map { Commit.Reference(kind: .tag, name: $0) }
+    let remote = Commit.Reference(kind: .remoteBranch, name: "origin/main")
+    let (shown, others) = commit("m", references: [tags[0], main, tags[1], tags[2], remote]).shownReferences
+    XCTAssertEqual(shown, [main, remote, tags[0]])
+    XCTAssertEqual(others, [tags[1], tags[2]])
+    XCTAssertEqual(commit("m", references: [tags[0], main]).shownReferences.others, [])
+  }
+
   func testUncommittedChangesComeFirstAndLeadToTheirCommit() {
     let app = repository([
       checkout("/work/app", branch: "main", head: "m"), checkout("/work/one", branch: "one", head: "f", changes: 4),

@@ -167,8 +167,13 @@ private struct HistoryRows: View {
     switch row {
     case .uncommitted(_, let count): Text(count.counted("uncommitted change")).fontWeight(.semibold)
     case .commit(let commit, _):
+      let (shown, others) = commit.shownReferences
       HStack(spacing: 5) {
-        ForEach(commit.references, id: \.self) { ReferenceTag(reference: $0) }
+        ForEach(shown, id: \.self) { ReferenceTag(reference: $0) }
+        if !others.isEmpty {
+          Text("+\(others.count)").font(.caption.weight(.medium)).foregroundStyle(.secondary).help(
+            others.map(\.name).joined(separator: "\n"))
+        }
         Text(commit.subject).truncationMode(.tail)
       }
     }
@@ -204,7 +209,7 @@ private struct HistoryRows: View {
     // Each in a stack, because a cell without content would otherwise give up its width and move the ones after it.
     HStack(spacing: 12) {
       ZStack { graph() }.frame(width: graphWidth, alignment: .leading).clipped()
-      ZStack { description() }.frame(maxWidth: .infinity, alignment: .leading)
+      ZStack { description() }.frame(minWidth: 0, maxWidth: .infinity, alignment: .leading).clipped()
       ZStack { person() }.frame(width: showsCheckouts ? 180 : 130, alignment: .leading)
       ZStack { date() }.frame(width: 96, alignment: .leading)
       ZStack { commit() }.frame(width: 64, alignment: .leading)
@@ -222,6 +227,14 @@ extension HistoryTable.Row {
       ([commit.subject, commit.author, String(commit.id.prefix(7))] + checkouts.map { "checked out in \($0.branchName)" }).joined(
         separator: ", ")
     }
+  }
+}
+
+extension Commit {
+  /// Branches first. A commit can have so many tags that no room would be left for what it is about.
+  var shownReferences: (shown: [Reference], others: [Reference]) {
+    let sorted = [Reference.Kind.branch, .remoteBranch, .tag].flatMap { kind in references.filter { $0.kind == kind } }
+    return (Array(sorted.prefix(3)), Array(sorted.dropFirst(3)))
   }
 }
 
