@@ -201,6 +201,7 @@ struct CleanupPresentation: Identifiable {
   @ObservationIgnored var scanTimestampsPersisted: (() -> Void)?
   package var selectedLens: WorkspaceLens = .themes
   var selectedScope: EntryScope = .current
+  /// Without one, everything is listed.
   var selectedAttention: AttentionFilter?
   var selectedWorkspaceID: String?
   package var searchText = ""
@@ -323,13 +324,10 @@ struct CleanupPresentation: Identifiable {
 
   var allWorkspaceWorkCount: Int { inventory.all.currentCount(archivedThemes: archivedThemes) }
 
-  func toggleAttention(_ filter: AttentionFilter) {
-    if selectedAttention == filter {
-      selectedAttention = nil
-      return
-    }
+  /// Nothing archived needs attention, so a filter also goes back to current work.
+  func selectAttention(_ filter: AttentionFilter?) {
     selectedAttention = filter
-    selectedScope = .current
+    if filter != nil { selectedScope = .current }
   }
 
   // Prepare the window's path memberships and inferred activity off the main actor. A scan

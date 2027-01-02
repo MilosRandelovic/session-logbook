@@ -16,6 +16,13 @@ import XCTest
   ActivityView(model: model, preferences: preferences, collapsed: .constant(CollapsedGroups())) { _, _ in }
 }
 
+@MainActor func isAccessibilitySelected(_ element: NSObject) -> Bool {
+  let selector = #selector(NSAccessibilityProtocol.isAccessibilitySelected)
+  guard element.responds(to: selector) else { return false }
+  // SwiftUI's virtual nodes can't be cast to the protocol.
+  return unsafeBitCast(element.method(for: selector), to: (@convention(c) (NSObject, Selector) -> Bool).self)(element, selector)
+}
+
 /// A view in a window that nobody sees, driven through what it offers to assistive technology.
 @MainActor final class HostedView {
   let panel: OffscreenPanel
@@ -230,12 +237,7 @@ import XCTest
     try await waitUntil(file: file, line: line) { self.element(name) != nil }
   }
 
-  func isSelected(_ name: String) -> Bool {
-    let selector = #selector(NSAccessibilityProtocol.isAccessibilitySelected)
-    guard let element = element(name), element.responds(to: selector) else { return false }
-    // SwiftUI's virtual nodes can't be cast to the protocol.
-    return unsafeBitCast(element.method(for: selector), to: (@convention(c) (NSObject, Selector) -> Bool).self)(element, selector)
-  }
+  func isSelected(_ name: String) -> Bool { element(name).map(isAccessibilitySelected) ?? false }
 
   func isEnabled(_ name: String) -> Bool { isEnabled(name, in: panel) }
   /// A button that can be pressed. False while it isn’t there.

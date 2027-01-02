@@ -1583,12 +1583,19 @@ private struct HostedMenuUpdates: View {
       try await waitUntil { model.selectedLens == lens }
       XCTAssertEqual(model.selectedLens, lens, "Sidebar \(lens.rawValue) action must select its lens")
     }
+    for row in ["sidebar-\(model.selectedLens.rawValue.lowercased())", "workspace-all", "sidebar-everything"] {
+      let isSelected = isAccessibilitySelected(try await button(row, in: panel, host: host))
+      XCTAssertTrue(isSelected, "Every group has a selected row: \(row)")
+    }
     for filter in [AttentionFilter.unclaimed, .stale, .drifted] {
       let control = try await button("sidebar-\(filter.rawValue.lowercased())", in: panel, host: host)
       XCTAssertNil(stringValue(control, help))
       press(control)
       try await waitUntil { model.selectedAttention == filter }
       press(control)
+      let everything = try await button("sidebar-everything", in: panel, host: host)
+      XCTAssertEqual(model.selectedAttention, filter, "Pressing the selected filter again must leave it selected")
+      press(everything)
       try await waitUntil { model.selectedAttention == nil }
     }
     let workspaceToggle = try await button("workspaces-toggle", in: panel, host: host)
@@ -1768,7 +1775,7 @@ private struct HostedMenuUpdates: View {
         press(control)
         try await waitUntil { renderedValues().filter { summaries.contains($0) } == (expected.isEmpty ? [] : [expected]) }
         XCTAssertEqual(renderedValues().filter { summaries.contains($0) }, expected.isEmpty ? [] : [expected])
-        press(control)
+        press(try await button("sidebar-everything", in: panel, host: host))
         try await waitUntil { renderedValues().filter { summaries.contains($0) }.count == 3 }
       }
     }

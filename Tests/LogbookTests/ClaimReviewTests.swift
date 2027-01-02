@@ -52,7 +52,7 @@ import XCTest
     let untouched = try owner("untouched")
     _ = try owner("reviewer", branch: "review/helper")
     await model.refresh()
-    model.toggleAttention(.readyToClose)
+    model.selectAttention(.readyToClose)
     await model.checkReadyClaims()
     XCTAssertEqual(Set(model.visibleItems.map(\.id)), [selected.id, changed.id, untouched.id])
     XCTAssertTrue(model.visibleDiscoveries.isEmpty)

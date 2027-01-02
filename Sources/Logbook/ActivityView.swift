@@ -163,23 +163,26 @@ struct ActivityView: View {
       }
 
       Section {
+        SidebarButton(title: "Everything", symbol: "tray.full", count: model.currentCount, selected: model.selectedAttention == nil) {
+          model.selectAttention(nil)
+        }
         SidebarButton(
           title: AttentionFilter.unclaimed.rawValue, symbol: AttentionFilter.unclaimed.symbol, count: model.unclaimedCount,
           selected: model.selectedAttention == .unclaimed, symbolColor: .orange
-        ) { model.toggleAttention(.unclaimed) }
+        ) { model.selectAttention(.unclaimed) }
         SidebarButton(
           title: AttentionFilter.stale.rawValue, symbol: AttentionFilter.stale.symbol, count: model.staleCount,
           selected: model.selectedAttention == .stale, symbolColor: .orange
-        ) { model.toggleAttention(.stale) }
+        ) { model.selectAttention(.stale) }
         SidebarButton(
           title: AttentionFilter.drifted.rawValue, symbol: AttentionFilter.drifted.symbol, count: model.driftedCount,
           selected: model.selectedAttention == .drifted, symbolColor: .orange
-        ) { model.toggleAttention(.drifted) }
+        ) { model.selectAttention(.drifted) }
         SidebarButton(
           title: AttentionFilter.readyToClose.rawValue, symbol: AttentionFilter.readyToClose.symbol,
           count: model.selectedAttention == .readyToClose && (!model.checkingClaims || model.readyCount > 0) ? model.readyCount : nil,
           selected: model.selectedAttention == .readyToClose, symbolColor: .orange
-        ) { model.toggleAttention(.readyToClose) }
+        ) { model.selectAttention(.readyToClose) }
       } header: {
         SidebarSectionLabel(title: "Attention")
       }
@@ -520,8 +523,8 @@ private struct SidebarButton: View {
         Spacer()
         if let count { SidebarCount(count: count) }
       }.contentShape(Rectangle())
-    }.buttonStyle(.plain).accessibilityIdentifier("sidebar-\(title.lowercased())").listRowBackground(
-      SelectionBackground(isSelected: selected))
+    }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : []).accessibilityIdentifier("sidebar-\(title.lowercased())")
+      .listRowBackground(SelectionBackground(isSelected: selected))
   }
 }
 
@@ -606,7 +609,8 @@ private struct AllWorkspacesSidebarButton: View {
         Spacer(minLength: 6)
         SidebarCount(count: count)
       }.contentShape(Rectangle())
-    }.buttonStyle(.plain).accessibilityIdentifier("workspace-all").listRowBackground(SelectionBackground(isSelected: selected))
+    }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : []).accessibilityIdentifier("workspace-all").listRowBackground(
+      SelectionBackground(isSelected: selected))
   }
 }
 

@@ -973,15 +973,15 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     XCTAssertEqual(model.visibleItems.map(\.id), [fixture.closed.id])
     XCTAssertTrue(model.visibleDiscoveries.isEmpty)
 
-    model.toggleAttention(.stale)
+    model.selectAttention(.stale)
     XCTAssertEqual(model.selectedScope, .current)
     XCTAssertEqual(model.visibleItems.map(\.id), [fixture.stale.id])
     XCTAssertTrue(model.visibleDiscoveries.isEmpty)
-    model.toggleAttention(.stale)
-    XCTAssertNil(model.selectedAttention)
+    model.selectAttention(nil)
+    XCTAssertEqual(model.visibleItems.count + model.visibleDiscoveries.count, model.currentCount)
 
     model.selectedLens = .sessions
-    model.toggleAttention(.unclaimed)
+    model.selectAttention(.unclaimed)
     XCTAssertEqual(model.selectedLens, .sessions)
     XCTAssertTrue(model.visibleItems.isEmpty)
     XCTAssertEqual(model.visibleDiscoveries.count, 2)
@@ -1003,7 +1003,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
 
     XCTAssertEqual(fixture.model.staleCount, 0)
     XCTAssertEqual(fixture.model.driftedCount, 1)
-    fixture.model.toggleAttention(.drifted)
+    fixture.model.selectAttention(.drifted)
     XCTAssertEqual(fixture.model.visibleItems.map(\.id), [fixture.stale.id])
     XCTAssertTrue(fixture.model.visibleDiscoveries.isEmpty)
     fixture.model.searchText = "drifted"
@@ -1015,7 +1015,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     defer { try? FileManager.default.removeItem(at: fixture.directory) }
 
     XCTAssertEqual(fixture.model.driftedCount, 1)
-    fixture.model.toggleAttention(.drifted)
+    fixture.model.selectAttention(.drifted)
     XCTAssertEqual(fixture.model.visibleItems.map(\.id), [fixture.stale.id])
     XCTAssertNotNil(fixture.model.visibleItems.first?.observedActivityAt)
   }
@@ -1050,9 +1050,9 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     XCTAssertNil(items.first { $0.id == future.id }?.observedActivityAt)
     XCTAssertEqual(model.driftedCount, 1)
     XCTAssertEqual(model.staleCount, 1)
-    model.toggleAttention(.drifted)
+    model.selectAttention(.drifted)
     XCTAssertEqual(model.visibleItems.map(\.id), [dirty.id])
-    model.toggleAttention(.stale)
+    model.selectAttention(.stale)
     XCTAssertEqual(model.visibleItems.map(\.id), [future.id])
   }
 
@@ -1270,7 +1270,7 @@ private final class CountingHarnessActivityDiscovery: HarnessActivityDiscovering
     XCTAssertEqual(model.currentCount, 1)
     XCTAssertTrue(model.visibleDiscoveries.isEmpty)
     XCTAssertFalse(model.visibleItems.contains { $0.id == unselectedClaim.id || $0.id == escapedClaim.id })
-    model.toggleAttention(.stale)
+    model.selectAttention(.stale)
     XCTAssertEqual(model.visibleItems.map(\.id), [selectedClaim.id])
   }
 
