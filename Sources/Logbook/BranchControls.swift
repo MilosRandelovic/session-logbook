@@ -100,9 +100,9 @@ struct BranchActions: View {
       Button(repository.worktrees.isEmpty ? "Check Out" : "Check Out in Main Checkout") {
         show(repository.path)
         checkOut(name, .here, in: repository.path)
-      }.disabled(repository.main == nil)
+      }.disabled(repository.main == nil || editor[repository.path].isWorking)
       Button("Check Out in New Worktree") { checkOut(name, .worktree, in: checkout.id) }.disabled(
-        model.knownSettings(of: repository) == nil
+        model.knownSettings(of: repository) == nil || editor[checkout.id].isWorking
       ).help(model.knownSettings(of: repository) == nil ? NewBranch.unknownWorktree : "")
       Divider()
     }

@@ -150,6 +150,28 @@ import XCTest
     XCTAssertEqual(editor[work].message, "")
   }
 
+  func testSaysThatTheCommitToAmendCouldNotBeRead() async throws {
+    let gone = root.appendingPathComponent("gone").path
+    await editor.amend("0123456", in: gone, of: model.workspaces)?.value
+    XCTAssertNotNil(editor[gone].failure, "The switch would be on without the message that it is about")
+    XCTAssertFalse(editor[gone].isAmending)
+  }
+
+  func testAConfirmedActionThatComesTooLateSaysSo() async throws {
+    let action = CheckoutAction.commit("Mine", amending: nil, on: "work")
+    let confirmation = CheckoutEditor.Confirmation(action: action, question: try XCTUnwrap(action.question(about: .protected("work"))))
+    let other = editor.perform(.stage([try file("notes.txt")]), in: work, of: model.workspaces)
+    editor[work].confirmation = confirmation
+    XCTAssertNil(editor.confirm(confirmation, in: work, of: model.workspaces))
+    await other?.value
+    let reason = "Commit wasn’t done, because something else was going on in this checkout. Try it again."
+    XCTAssertEqual(editor[work].failure, reason)
+    XCTAssertNil(editor[work].confirmation)
+    await editor.confirm(confirmation, in: work, of: model.workspaces)?.value
+    XCTAssertNil(editor[work].failure)
+    XCTAssertEqual(try subjects(), ["Mine", "Initial commit"])
+  }
+
   func testACommitFromHereIsAmendedBeforeTheNextScan() async throws {
     await perform(.stage([try file("notes.txt")]))
     editor[work].message = "Mine"

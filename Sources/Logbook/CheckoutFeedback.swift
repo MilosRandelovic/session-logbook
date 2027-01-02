@@ -33,7 +33,7 @@ private struct CheckoutFeedback: ViewModifier {
       isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { editor[path].confirmation = nil } }), presenting: confirmation
     ) { confirmation in
       Button(confirmation.question.confirm, role: confirmation.question.isDestructive ? .destructive : nil) {
-        editor.perform(confirmation.action, in: path, of: model.workspaces)
+        editor.confirm(confirmation, in: path, of: model.workspaces)
       }.accessibilityIdentifier("confirm")
       Button(confirmation.question.cancel, role: .cancel) {}
     } message: {

@@ -180,6 +180,16 @@ import Observation
     return nil
   }
 
+  /// Does what the user was asked about. Something else can have begun there in the meantime, and then it says that this wasn’t done.
+  @discardableResult func confirm(_ confirmation: Confirmation, in path: String, of workspaces: [WorkspaceRoot]) -> Task<Void, Never>? {
+    self[path].confirmation = nil
+    let task = perform(confirmation.action, in: path, of: workspaces)
+    if task == nil {
+      self[path].failure = "\(confirmation.action.name) wasn’t done, because something else was going on in this checkout. Try it again."
+    }
+    return task
+  }
+
   /// Does one thing at a time in a checkout. It goes on when the window closes, because half a commit is of no use. `succeeded` is called with
   /// what it has led to.
   @discardableResult func perform(
@@ -278,15 +288,20 @@ import Observation
   @discardableResult func amend(_ commit: String, in path: String, of workspaces: [WorkspaceRoot]) -> Task<Void, Never>? {
     self[path].amended = commit
     return Task { [reader] in
-      let last = try? await ownedBackgroundTask(priority: .userInitiated) { try reader.lastCommit(at: path, in: workspaces) }
-      guard let last, self[path].amended == commit else { return }
-      guard last.id == commit || self[path].steps.contains(where: { $0.change.createdCommit == last.id }) else {
+      let last = await Result(catching: {
+        try await ownedBackgroundTask(priority: .userInitiated) { try reader.lastCommit(at: path, in: workspaces) }
+      })
+      guard self[path].amended == commit else { return }
+      do {
+        guard let last = try last.get(), last.id == commit || self[path].steps.contains(where: { $0.change.createdCommit == last.id })
+        else { throw LogbookError.notLastCommit }
+        self[path].amended = last.id
+        self[path].suggest(last.message, for: .amending)
+      } catch {
         self[path].stopAmending()
-        self[path].failure = LogbookError.notLastCommit.localizedDescription
-        return changed()
+        self[path].failure = error.localizedDescription
+        changed()
       }
-      self[path].amended = last.id
-      self[path].suggest(last.message, for: .amending)
     }
   }
 
