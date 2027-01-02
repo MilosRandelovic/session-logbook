@@ -793,6 +793,9 @@ package struct MCPServer {
       result.items = ActivityReconciler().merge(
         items: snapshot.items, discoveries: gitScan.items, harnessActivity: harnessScan.items, workspaces: workspaces,
         evaluatedAt: evaluatedAt)
+      if let path = snapshot.repositoryPath, !gitScan.repositories.contains(where: { $0.isAt(path) }) {
+        result.diagnostics.append("No repository of the configuration was found at \(path), so nothing but claims is known of it.")
+      }
     } else {
       (result.items, result.repositoryPath) = (current.items, current.repositoryPath)
       result.diagnostics.append("Workspaces changed during local discovery; call the tool again.")

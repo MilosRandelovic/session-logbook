@@ -86,11 +86,7 @@ extension MCPServer {
       let scan = try localScan(
         evaluatedAt: evaluatedAt, repositoryPath: arguments.optionalString("repositoryPath"), configurationProblem: configurationProblem)
       let claims = scan.items.filter(\.status.isOpen)
-      let repositories = scan.repositories.filter { repository in
-        scan.repositoryPath.map { path in
-          ([repository.path] + repository.checkouts.map(\.path)).contains { canonicalWorkspacePath($0) == path }
-        } ?? true
-      }.map {
+      let repositories = scan.repositories.filter { repository in scan.repositoryPath.map(repository.isAt) ?? true }.map {
         payload(of: $0, claims: claims, workspaces: scan.workspaces, areRulesKnown: configurationProblem == nil, evaluatedAt: evaluatedAt)
       }
       respond(
@@ -155,7 +151,7 @@ extension MCPServer {
     // Only this repository is looked at, whichever workspaces list others.
     let scanned = workspaces.compactMap { workspace -> WorkspaceRoot? in
       var workspace = workspace
-      workspace.repositories = workspace.repositories.filter { canonicalWorkspacePath($0) == path }
+      workspace.repositories = workspace.repositories.filter { canonicalWorkspacePath($0) == canonicalWorkspacePath(path) }
       return workspace.repositories.isEmpty ? nil : workspace
     }.prefix(1)
     let scan = scanned.isEmpty ? nil : discovery.waitForScan(in: Array(scanned))
@@ -190,6 +186,14 @@ extension MCPServer {
     let folder = try writer.createBranch(branch, from: origin.reference, checkedOut: destination, at: repository.path, in: workspaces)
     return WorktreePayload(
       repositoryPath: repository.path, worktreePath: folder ?? "", branch: branch, createdBranch: true, startedFrom: origin.name)
+  }
+}
+
+extension RepositoryStatus {
+  /// The path of one of its checkouts, also when a link leads there.
+  func isAt(_ path: String) -> Bool {
+    let path = canonicalWorkspacePath(path)
+    return ([self.path] + checkouts.map(\.path)).contains { canonicalWorkspacePath($0) == path }
   }
 }
 

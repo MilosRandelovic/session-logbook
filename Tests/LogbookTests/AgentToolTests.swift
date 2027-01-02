@@ -330,7 +330,20 @@ final class AgentToolTests: XCTestCase {
     for path in [fixture.repository.path, folder] {
       XCTAssertEqual(try repositories(["repositoryPath": path]).map { $0["name"] as? String }, ["app"], path)
     }
-    XCTAssertEqual(try repositories(["repositoryPath": "/elsewhere"]).count, 0)
+    for tool in ["list_repositories", "list_work"] {
+      let elsewhere = try call(tool, ["repositoryPath": "/elsewhere"]).payload
+      XCTAssertEqual(elsewhere["count"] as? Int, 0, tool)
+      XCTAssertEqual(elsewhere["scanComplete"] as? Bool, false, tool)
+      XCTAssertEqual(
+        elsewhere["scanDiagnostics"] as? [String],
+        ["No repository of the configuration was found at /elsewhere, so nothing but claims is known of it."], tool)
+      XCTAssertEqual(try call(tool, ["repositoryPath": folder]).payload["scanComplete"] as? Bool, true, tool)
+    }
+    // The same folders, by the other name that macOS has for them.
+    for path in [fixture.repository.path, folder] {
+      let other = try XCTUnwrap(path.hasPrefix("/private/") ? String(path.dropFirst("/private".count)) : nil)
+      XCTAssertEqual(try repositories(["repositoryPath": other]).count, 1, other)
+    }
   }
 
   func testMakesAWorktreeWhereTheConfigurationSays() throws {
