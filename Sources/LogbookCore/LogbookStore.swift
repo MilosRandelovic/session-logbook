@@ -474,7 +474,7 @@ public final class LogbookStore: Sendable {
     }
   }
 
-  private func fetchWorkspaces(_ database: OpaquePointer) throws -> [WorkspaceRoot] {
+  func fetchWorkspaces(_ database: OpaquePointer) throws -> [WorkspaceRoot] {
     var statement: OpaquePointer?
     let sql = "SELECT id, path, name, added_at, last_scanned_at, requires_reselection FROM workspaces ORDER BY sort_order, added_at"
     guard sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK, let statement else { throw databaseError(database) }

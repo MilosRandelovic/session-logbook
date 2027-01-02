@@ -382,6 +382,19 @@ final class AgentToolTests: XCTestCase {
     XCTAssertEqual(try fixture.hash("next"), first)
   }
 
+  func testASessionThatClaimsTheWorktreeAsItsRepositoryFindsTheEarlierReview() throws {
+    let made = try call("create_worktree", ["repositoryPath": fixture.repository.path, "branch": "feature/search"])
+    let folder = try XCTUnwrap(made.payload["worktreePath"] as? String)
+    let subject = ReviewSubject(repositoryPath: fixture.repository.path, branch: "feature/search")
+    let first = try registerWork(in: store, repositoryPath: fixture.repository.path, branch: subject.branch, worktreePath: folder)
+    _ = try store.addComment("Here", at: .init(path: "a", line: 1, code: ""), of: subject)
+    _ = try store.sendReview(of: subject, toWork: first.id)
+    for (path, count) in [(folder, 1), (fixture.root.path, 0)] {
+      let later = try registerWork(in: store, sessionID: path, repositoryPath: path, branch: subject.branch)
+      XCTAssertEqual(try store.review(ofWork: later.id).comments.count, count, path)
+    }
+  }
+
   func testContinuesABranchThatIsOnlyOnARemote() throws {
     try runGit(["switch", "-q", "-c", "pushed"], at: fixture.repository)
     let head = try fixture.commit("Pushed")

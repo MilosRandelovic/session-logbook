@@ -328,9 +328,12 @@ extension LogbookStore {
   }
 
   private func sentComments(to work: WorkItem, in database: OpaquePointer) throws -> [ReviewComment] {
+    // A review belongs to the main checkout, while a session can have claimed the worktree as its repository.
+    let location = FolderLocation(work.repositoryPath, workspaces: try fetchWorkspaces(database))
+    let main = if case .checkout(_, let main?) = location { main } else { work.repositoryPath }
     let comments: [ReviewComment] = try payloads(
-      database, "SELECT payload FROM review_comments WHERE work_id = ? OR (repository = ? AND branch = ?) ORDER BY rowid",
-      [work.id, work.repositoryPath, work.branch])
+      database, "SELECT payload FROM review_comments WHERE work_id = ? OR (repository IN (?, ?) AND branch = ?) ORDER BY rowid",
+      [work.id, work.repositoryPath, main, work.branch])
     return comments.filter { $0.sentAt != nil }.inReadingOrder
   }
 
