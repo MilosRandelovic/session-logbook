@@ -83,8 +83,9 @@ struct ConflictView: View {
       }
     case .unclear:
       Text(
-        "A line of this file looks like one of the marks that Git leaves, so Logbook can’t tell where one side ends. Solve it in your editor."
+        "A line of this file looks like one of the marks that Git leaves, so Logbook can’t tell where one side ends. Solve it in your editor first."
       ).foregroundStyle(.secondary)
+      button("Mark as Solved", .stage([file]), identifier: "mark-solved")
     case .edited:
       Text("The marks that Git left in this file are gone. If it is the way you want it, it can be committed.").foregroundStyle(.secondary)
       button("Mark as Solved", .stage([file]), identifier: "mark-solved")

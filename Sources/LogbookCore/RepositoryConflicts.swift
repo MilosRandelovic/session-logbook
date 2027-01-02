@@ -45,7 +45,8 @@ public enum FileConflict: Equatable, Sendable {
   }
 
   case parts([Part])
-  /// A line of the file looks like one of Git’s marks, so that nothing says where one side ends.
+  /// A line of the file looks like one of Git’s marks, so that nothing says where one side ends. It stays like that when the line belongs to
+  /// the file, so only the user can tell that it is solved.
   case unclear
   /// It has no marks of Git in it any more.
   case edited
@@ -64,37 +65,55 @@ struct ConflictedText {
     let theirs: Range<Int>
   }
 
+  static let usualMarkLength = 7
+
   let lines: [Data]
   private(set) var parts: [Part] = []
+  /// Lines look like marks that don’t belong together. Text in the file can look like that, and so can what is left of a conflict that was
+  /// only solved in part.
   private(set) var isUnclear = false
+  /// What both sides had before is in it as well. Git only adds that when it is set up to.
+  private(set) var hasBase = false
 
-  /// Marks that don’t belong together are text to this, as they are to Git.
-  init(_ contents: Data) {
+  /// Git makes its marks longer for some files when the repository says so.
+  init(_ contents: Data, markLength: Int = usualMarkLength) {
     lines = contents.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false).map { Data($0) }
     var (start, base, middle): (Int?, Int?, Int?) = (nil, nil, nil)
-    var hasSecondMiddle = false
     for (index, line) in lines.enumerated() {
-      switch Self.mark(line) {
-      case UInt8(ascii: "<"): (start, base, middle, hasSecondMiddle) = (index, nil, nil, false)
-      case UInt8(ascii: "|") where start != nil && middle == nil: base = index
-      case UInt8(ascii: "=") where start != nil: if middle == nil { middle = index } else { hasSecondMiddle = true }
+      switch Self.mark(line, length: markLength) {
+      case UInt8(ascii: "<"):
+        isUnclear = isUnclear || start != nil
+        (start, base, middle) = (index, nil, nil)
+      case UInt8(ascii: "|"):
+        isUnclear = isUnclear || start == nil || base != nil || middle != nil
+        (base, hasBase) = (index, true)
+      // Outside of a conflict, it is how a heading is underlined.
+      case UInt8(ascii: "=") where start != nil:
+        isUnclear = isUnclear || middle != nil
+        middle = index
       case UInt8(ascii: ">"):
-        if let start, let middle {
+        if let start, let middle, middle > base ?? start {
           parts.append(Part(range: start..<(index + 1), ours: (start + 1)..<(base ?? middle), theirs: (middle + 1)..<index))
-          isUnclear = isUnclear || hasSecondMiddle
+        } else {
+          isUnclear = true
         }
         (start, base, middle) = (nil, nil, nil)
       default: break
       }
     }
+    isUnclear = isUnclear || start != nil
   }
 
-  private static func mark(_ line: Data) -> UInt8? {
-    guard let first = line.first, "<|=>".utf8.contains(first), line.prefix(7).count == 7, line.prefix(7).allSatisfy({ $0 == first }) else {
-      return nil
-    }
-    let next = line.dropFirst(7).first
+  private static func mark(_ line: Data, length: Int) -> UInt8? {
+    let mark = line.prefix(length)
+    guard let first = mark.first, "<|=>".utf8.contains(first), mark.count == length, mark.allSatisfy({ $0 == first }) else { return nil }
+    let next = line.dropFirst(length).first
     return next == nil || next == UInt8(ascii: " ") || next == UInt8(ascii: "\r") ? first : nil
+  }
+
+  /// Whether one of these lines looks like the mark that Git puts before what both sides had.
+  static func hasBaseMark(_ contents: Data, markLength: Int) -> Bool {
+    contents.split(separator: UInt8(ascii: "\n")).contains { mark($0, length: markLength) == UInt8(ascii: "|") }
   }
 
   var shown: [FileConflict.Part] {
@@ -222,9 +241,18 @@ extension RepositoryReader {
     guard hasOurs, hasTheirs, let contents = try directory.contents(at: file.path, limit: largestConflict),
       !contents.prefix(8_000).contains(0)
     else { return (whole, nil) }
-    let text = ConflictedText(contents)
-    guard !text.isUnclear else { return (.unclear, nil) }
+    let length = try markLength(in: file.path, at: directory)
+    let text = ConflictedText(contents, markLength: length)
+    // What looks like the mark of Git can also be a line of this side. What comes after it would then be taken for what both sides had.
+    let isFromHere = { ConflictedText.hasBaseMark(try git(["cat-file", "blob", ":2:" + file.path], at: directory), markLength: length) }
+    guard !text.isUnclear, try !text.hasBase || !isFromHere() else { return (.unclear, nil) }
     return (text.parts.isEmpty ? .edited : .parts(text.shown), text)
+  }
+
+  /// How many characters the marks have that Git puts into this file.
+  func markLength(in path: String, at directory: OwnedDirectory) throws -> Int {
+    let attribute = RepositoryContentsParser.paths(try git(["check-attr", "-z", "conflict-marker-size", "--", path], at: directory)).last
+    return attribute.flatMap(Int.init).flatMap { $0 > 0 ? $0 : nil } ?? ConflictedText.usualMarkLength
   }
 
   /// Which sides of a conflict still have the file.

@@ -1133,15 +1133,25 @@ final class RepositorySyncTests: XCTestCase {
   }
 
   func testMarksAreReadAsGitWritesThem() {
-    let read = { (text: String) in ConflictedText(Data(text.utf8)).shown }
+    let conflicted = { (text: String) in ConflictedText(Data(text.utf8)) }
+    let read = { (text: String) in conflicted(text).shown }
     XCTAssertEqual(
       read("a\r\n<<<<<<< HEAD\r\nb\r\n||||||| 1234567\r\nold\r\n=======\r\n>>>>>>> side\r\n"), [.init(line: 2, ours: ["b\r"], theirs: [])],
       "With what both had before")
-    for text in ["<<<<<<< HEAD\na\n", "a\n=======\nb\n>>>>>>> side\n", "<<<<<<<< a\n=======\n>>>>>>>> b\n", "<<<<<<< a\n>>>>>>> b\n"] {
+    let whole = "<<<<<<< a\nx\n=======\ny\n>>>>>>> b\n"
+    XCTAssertFalse(conflicted(whole + "Heading\n=======\n").isUnclear)
+    let remains = ["<<<<<<< HEAD\na\n", "a\n=======\nb\n>>>>>>> side\n", "<<<<<<< a\n>>>>>>> b\n", "||||||| a\n"]
+    for text in remains {
       XCTAssertEqual(read(text), [], text)
+      for text in [text, whole + text] { XCTAssertTrue(conflicted(text).isUnclear, text) }
     }
-    XCTAssertEqual(read("<<<<<<< a\n=======\n>>>>>>> b\nHeading\n=======\n>>>>>>> quoted\n").map(\.line), [1])
-    XCTAssertEqual(read("<<<<<<< a\nx\n<<<<<<< b\ny\n=======\n>>>>>>> c").map(\.line), [3])
+    for text in [
+      "<<<<<<< a\nx\n<<<<<<< b\ny\n=======\n>>>>>>> c", "<<<<<<< a\n=======\n||||||| b\n>>>>>>> c",
+      "<<<<<<< a\n||||||| b\n||||||| c\n=======\n>>>>>>> d", "<<<<<<< a\n=======\n>>>>>>> quoted\nx\n>>>>>>> b\n",
+    ] { XCTAssertTrue(conflicted(text).isUnclear, text) }
+    let long = "<<<<<<<<< a\nx\n>>>>>>> quoted\n=========\ny\n>>>>>>>>> b\n"
+    XCTAssertEqual(read(long), [], "These aren’t as long as Git makes them here")
+    XCTAssertEqual(ConflictedText(Data(long.utf8), markLength: 9).shown, [.init(line: 1, ours: ["x", ">>>>>>> quoted"], theirs: ["y"])])
     let text = ConflictedText(Data("<<<<<<<\na\n||||||| b\nold\n=======\nc\n>>>>>>> d".utf8))
     XCTAssertEqual([ConflictChoice.ours, .theirs, .both].map { text.solving(0, with: $0) }, ["a", "c", "a\nc"].map { Data($0.utf8) })
   }
@@ -1239,6 +1249,39 @@ final class RepositorySyncTests: XCTestCase {
     XCTAssertEqual(try conflict("file"), .unclear)
     try fixture.write("Install\n=======\n", to: "file")
     XCTAssertEqual(try conflict("file"), .edited)
+  }
+
+  func testMarksAreAsLongAsTheRepositorySays() throws {
+    try fixture.write("file conflict-marker-size=9\n", to: ".gitattributes")
+    try makeConflict()
+    XCTAssertEqual(try preview("side").conflicts, [.init(path: "file", partCount: 2)])
+    XCTAssertEqual(try merge("side"), .conflicts)
+    XCTAssertTrue(try XCTUnwrap(text("file")).contains("<<<<<<<<< HEAD"))
+    XCTAssertEqual(try parts("file").map(\.ours), [["main"], ["main too"]])
+  }
+
+  func testALineOfThisSideIsNotTakenForTheMarkOfWhatWasBefore() throws {
+    try fixture.write("before\n", to: "file")
+    try fixture.commit("Before")
+    try git("branch", "side")
+    for (branch, text) in [("main", "a\n||||||| b\nc\n"), ("side", "side\n")] {
+      try git("switch", "--quiet", branch)
+      try fixture.write(text, to: "file")
+      try fixture.commit(branch)
+    }
+    try git("switch", "--quiet", "main")
+    XCTAssertEqual(try merge("side"), .conflicts)
+    XCTAssertEqual(try conflict("file"), .unclear)
+    try git("merge", "--abort")
+    try git("switch", "--quiet", "side")
+    try git("config", "merge.conflictStyle", "diff3")
+    try fixture.write("another\n", to: "file")
+    try fixture.commit("Another")
+    try git("switch", "--quiet", "--create", "other", "side~1")
+    try fixture.write("other\n", to: "file")
+    try fixture.commit("Other")
+    XCTAssertEqual(try merge("side"), .conflicts)
+    XCTAssertEqual(try parts("file").map { [$0.ours, $0.theirs] }, [[["other"], ["another"]]])
   }
 
   func testOtherUnfinishedWorkIsRecognizedAndCancelled() throws {

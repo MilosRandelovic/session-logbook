@@ -48,7 +48,8 @@ extension RepositoryReader {
     let merge = { try git($0, at: directory, acceptedStatus: 1, storage: $1) }
     let conflicts = try trying(toMerge: tip, into: head, at: directory, by: merge) { tree, conflicts, storage in
       conflicts.map { path in
-        let text = (try? git(["cat-file", "blob", "\(tree):\(path)"], at: directory, storage: storage)).map(ConflictedText.init)
+        let text = try? ConflictedText(
+          git(["cat-file", "blob", "\(tree):\(path)"], at: directory, storage: storage), markLength: markLength(in: path, at: directory))
         return MergePreview.Conflict(path: path, partCount: text.flatMap { $0.parts.isEmpty ? nil : $0.parts.count })
       }
     }
