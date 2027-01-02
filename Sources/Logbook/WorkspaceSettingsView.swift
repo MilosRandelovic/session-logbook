@@ -242,7 +242,7 @@ private struct BranchTokens: View {
       } label: {
         Image(systemName: "plus")
       }.accessibilityLabel("Add protected branch").popover(isPresented: $isAdding, arrowEdge: .bottom) {
-        TextField("Branch name", text: $name).textFieldStyle(.roundedBorder).frame(width: 200).padding(12).onSubmit {
+        TextField("Such as main or release/*", text: $name).textFieldStyle(.roundedBorder).frame(width: 200).padding(12).onSubmit {
           let branch = name.trimmingCharacters(in: .whitespaces)
           guard !branch.isEmpty else { return }
           let finish = { @MainActor in

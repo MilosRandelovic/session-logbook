@@ -107,7 +107,23 @@ public struct LogbookConfiguration: Equatable, Sendable {
     let containing = roots.filter { path.utf8.starts(with: ($0.path + "/").utf8) }.compactMap { root in
       workspaces.first { $0.name == root.name }?.protectedBranches
     }
-    return (listed.isEmpty ? containing : listed).joined().contains { ActivityReconciler.sameIdentity($0, as: branch) }
+    return (listed.isEmpty ? containing : listed).joined().contains { Self.matches(branch, $0) }
+  }
+
+  /// A star stands for any text, also for none. Git allows none in the name of a branch. Like names, patterns are compared by their bytes.
+  private static func matches(_ branch: String, _ pattern: String) -> Bool {
+    let parts = pattern.utf8.split(separator: UInt8(ascii: "*"), omittingEmptySubsequences: false)
+    guard parts.count > 1, let first = parts.first, let last = parts.last else {
+      return ActivityReconciler.sameIdentity(branch, as: pattern)
+    }
+    guard branch.utf8.count >= first.count + last.count, branch.utf8.starts(with: first), branch.utf8.suffix(last.count).elementsEqual(last)
+    else { return false }
+    var rest = Array(branch.utf8.dropFirst(first.count).dropLast(last.count))[...]
+    for part in parts.dropFirst().dropLast() where !part.isEmpty {
+      guard let found = rest.firstRange(of: part) else { return false }
+      rest = rest[found.upperBound...]
+    }
+    return true
   }
 
   /// By the paths of the repositories. Those for which nothing is written down are left out.

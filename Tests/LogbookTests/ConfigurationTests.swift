@@ -101,6 +101,23 @@ final class ConfigurationTests: XCTestCase {
     XCTAssertEqual(isProtected("/home/elsewhere"), [])
   }
 
+  func testAStarProtectsEveryBranchThatFits() {
+    let root = WorkspaceRoot(id: "1", path: "/home/a", name: "a", addedAt: Date(timeIntervalSince1970: 0))
+    for (pattern, expected) in [
+      ("release/*", ["release/1", "release/1/fix"]), ("*", ["main", "release/1", "release/1/fix", "release", "fix", "fi"]),
+      ("*/1*", ["release/1", "release/1/fix"]), ("r*/fix", ["release/1/fix"]), ("fi*ix", []), ("re*ea*1", ["release/1"]),
+      ("release", ["release"]), ("Release/*", []),
+    ] {
+      let configuration = LogbookConfiguration(workspaces: [
+        .init(name: "a", root: "~/a", protectedBranches: [pattern], repositories: [.init(name: "app")])
+      ])
+      let protected = ["main", "release/1", "release/1/fix", "release", "fix", "fi"].filter {
+        configuration.isProtected($0, ofRepositoryAt: "/home/a/app", in: [root])
+      }
+      XCTAssertEqual(protected, expected, pattern)
+    }
+  }
+
   func testSaysWhichRemoteEachRepositoryShouldHave() {
     var workspace = LogbookConfiguration.Workspace(
       name: "a", root: "~/a", remote: "h:{name}",
