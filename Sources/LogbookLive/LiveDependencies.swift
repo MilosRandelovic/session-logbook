@@ -1,4 +1,5 @@
 import CSQLite
+import Darwin
 import Foundation
 import Logbook
 import LogbookCore
@@ -45,9 +46,19 @@ package enum LiveDependencies {
   }
 
   private static func gitDiscovery(runtime: LogbookRuntime) -> GitDiscovery {
-    GitDiscovery(
+    allowManyOpenFiles()
+    return GitDiscovery(
       runtime: runtime,
       concurrentRepositories: GitDiscovery.concurrentRepositories(processorCount: ProcessInfo.processInfo.activeProcessorCount))
+  }
+
+  /// A scan keeps the folders of every repository open until it is done. macOS lets an app open only a few hundred files unless it asks for
+  /// more, which a few dozen repositories with worktrees would use up.
+  private static func allowManyOpenFiles() {
+    var limit = rlimit()
+    guard getrlimit(RLIMIT_NOFILE, &limit) == 0 else { return }
+    limit.rlim_cur = max(limit.rlim_cur, min(limit.rlim_max, rlim_t(OPEN_MAX)))
+    setrlimit(RLIMIT_NOFILE, &limit)
   }
 
   package static var repositoryReader: RepositoryReader { RepositoryReader(runtime: runtime) }
